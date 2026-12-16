@@ -46,7 +46,9 @@ jobs:
     # and sends every GET route one request (src/scripts/route-smoke.ts).
     services:
       postgres:
-        image: postgres:16-alpine
+        # The Docker Official Image from Amazon's public registry: Docker Hub rate-limits anonymous pulls from
+        # GitHub's runners (429), which stopped this job before its first test.
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
