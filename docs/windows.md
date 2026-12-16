@@ -54,7 +54,7 @@ package, and the whole suite (`npm test`) runs once before a change is handed ov
 anything is listed. Two kinds:
 
 - **No installer at all yet.** Postgres needs `vcruntime140.dll` and
-  `msvcp140.dll`, which Windows does not include. Microsoft lets licensed
+  `msvcp140.dll`, and the second needs `vcruntime140_1.dll`; Windows includes none of them. Microsoft lets licensed
   Visual Studio users redistribute them. Until the owner's licence and the
   notice are in the record, the build refuses.
 - **No public release.** LGPL sources and their provenance, licence texts,

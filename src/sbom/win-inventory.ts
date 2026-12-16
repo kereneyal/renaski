@@ -42,7 +42,7 @@ const PG_LIBS: readonly WinLib[] = [
   { id: 'zlib', name: 'zlib', files: /^zlib1\.dll$/, license: 'Zlib', supplier: 'Jean-loup Gailly and Mark Adler', source: 'https://zlib.net/' },
   { id: 'zstd', name: 'Zstandard', files: /^libzstd\.dll$/, license: 'BSD-3-Clause OR GPL-2.0-only', supplier: 'Meta Platforms', source: 'https://github.com/facebook/zstd' },
   { id: 'lz4', name: 'LZ4', files: /^liblz4\.dll$/, license: 'BSD-2-Clause', supplier: 'Yann Collet', source: 'https://github.com/lz4/lz4' },
-  { id: 'msvc-runtime', name: 'Microsoft Visual C++ runtime', files: /^(?:vcruntime140|msvcp140)\.dll$/, license: 'LicenseRef-Microsoft-Visual-Studio-Distributable', supplier: 'Microsoft Corporation', source: 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist' },
+  { id: 'msvc-runtime', name: 'Microsoft Visual C++ runtime', files: /^(?:vcruntime140|vcruntime140_1|msvcp140)\.dll$/, license: 'LicenseRef-Microsoft-Visual-Studio-Distributable', supplier: 'Microsoft Corporation', source: 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist' },
 ];
 
 /** Electron's own files at the top of the app; any other name there belongs to nobody. electron-builder renames electron.exe and its crash helper, electron_wer.dll. */
