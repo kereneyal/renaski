@@ -1,8 +1,8 @@
-<img src="./desktop/icon/Renaski-1024.png" alt="Renaski" width="128" height="128">
-
-# Renaski
-
-## Your career search. One private workspace.
+<h1 align="center">
+  <img src="./desktop/icon/Renaski-1024.png" alt="Renaski" width="140" height="140"><br>
+  Renaski<br>
+  <sub><sup>Your career search. One private workspace.</sup></sub>
+</h1>
 
 Discover relevant roles, understand your fit, manage applications, and prepare evidence-backed interview stories from one local workspace.
 
