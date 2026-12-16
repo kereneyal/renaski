@@ -1,10 +1,10 @@
 <h1 align="center">
-  <img src="./desktop/icon/Renaski-1024.png" alt="Renaski" width="140" height="140"><br>
+  <img src="./desktop/icon/Renaski-1024.png" alt="Renaski" width="96" height="96"><br>
   Renaski<br>
-  <sub><sup>Your career search. One private workspace.</sup></sub>
+  <sub><sup>A career workspace to figure out what’s next and make your next move.</sup></sub>
 </h1>
 
-Discover relevant roles, understand your fit, manage applications, and prepare evidence-backed interview stories from one local workspace.
+Discover relevant roles, understand your fit, manage applications, and prepare evidence-backed interview stories, all in one local app.
 
 > Renaski is under active development. You can explore and run the source locally. The macOS app for Apple silicon and Intel is in the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12).
 
