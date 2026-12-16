@@ -169,7 +169,7 @@ At the inspected baseline:
 - the desktop pipeline can prepare architecture-specific artifacts, bind evidence to exact inputs and run an explicit Developer ID release-candidate signing path;
 - the release tooling fails closed when required evidence does not match.
 
-The project does not yet prove public adoption, job-search outcomes, a public download or production readiness. Frozen RC3 images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image ran on physical Intel hardware. RC3 is technically validated but has not yet been publicly released.
+The project does not yet prove public adoption, job-search outcomes or production readiness. The v2.63.12 macOS images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image ran on physical Intel hardware. They are published as the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12).
 
 ## What failed and what I learned
 
@@ -196,7 +196,7 @@ My contribution is the product system and the decisions behind it, not a claim t
 | State | Examples |
 | --- | --- |
 | Shipped in source | Discovery, fit, pipeline, Career Master, resume workflows, interview preparation, backups, multilingual application shell |
-| Validated | Selected source startup paths, controlled Job Discovery behavior, backup and restore drills, frozen signed and notarized RC3 images, clean-account arm64 install, native Intel x64 install, release-channel and drill-isolation corrections |
+| Validated | Selected source startup paths, controlled Job Discovery behavior, backup and restore drills, signed and notarized macOS images, clean-account arm64 install, native Intel x64 install, release-channel and drill-isolation corrections |
 | Experimental | FFmpeg replacement work |
 | Planned | Authorized macOS publication, public outcome measurement, native Windows desktop package |
 

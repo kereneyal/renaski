@@ -6,7 +6,6 @@ This roadmap describes product and publication priorities. It is not a release c
 
 ## Now
 
-- Complete the owner review of the clean source snapshot before any visibility change.
 - Keep the README, case study, installation guide, privacy document, architecture, notices, and governance files reconciled with the source.
 - Keep the FFmpeg replacement work out of the source baseline until its failed x64 check is resolved.
 
@@ -19,11 +18,10 @@ This roadmap describes product and publication priorities. It is not a release c
 - Replace the remaining identifiers of the previous product, such as environment-variable names and the request user agent, with a tested migration.
 - Produce synthetic screenshots, a short README GIF, and a 90-150 second demo.
 - Validate every screenshot, fixture, log, and document for PII before commit.
-- Decide whether the clean source snapshot is ready to become public.
 
 ## Later
 
-- Resolve the remaining publication hold and incomplete clean-account scenarios before offering a public macOS download.
+- Complete the remaining clean-account scenarios for the macOS app.
 - If binary publication is approved, publish both images, corresponding source, notices, SBOMs and manifests as one sealed set.
 - Evaluate a native Windows desktop package, installer, credential storage, signing, and QA path.
 - Measure activation, repeat use, decision quality, evidence reuse, and interview-preparation value with external users.

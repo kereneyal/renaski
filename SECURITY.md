@@ -31,7 +31,7 @@ Renaski runs locally, but it processes untrusted content and can connect to conf
 
 ## Supported versions
 
-Before the first signed public release, security support applies to the current source snapshot on the default branch. After releases begin, this section must name the supported release line and update policy.
+Security support applies to the latest release and to the current source on the default branch.
 
 ## Disclosure process
 

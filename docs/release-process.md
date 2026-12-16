@@ -64,9 +64,9 @@ A further FFmpeg replacement experiment has one failed x64 check. It is not part
 
 Release candidates now fail closed unless their packaged manifest names the `release` channel. The signed-app drill takes its profile from an isolated synthetic home and blocks external links. The desktop icon is bound to the approved Quantum Sphinx digest.
 
-Frozen RC3 images now exist for arm64 and x64. Both are signed, notarized and stapled. The artifact-set tool binds the final stapled images to Apple's accepted submissions and the measured signed images. The arm64 image passed a clean-account install and relaunch check; the x64 image passed native install and relaunch on physical Intel hardware.
+The v2.63.12 images for arm64 and x64 are signed, notarized and stapled. The artifact-set tool binds the final stapled images to Apple's accepted submissions and the measured signed images. The arm64 image passed a clean-account install and relaunch check; the x64 image passed native install and relaunch on physical Intel hardware.
 
-RC3 is technically validated but has not yet been publicly released. These results do not authorize publication, and no uploader or GitHub Release has been used.
+The images were published on 2026-12-16 as the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12), under an owner authorization for that release only.
 
 ## Binary release
 

@@ -1,6 +1,6 @@
 # Getting started with Renaski
 
-These instructions describe the source-based local installation. There is no authorized public desktop download yet.
+These instructions describe the source-based local installation. For the macOS app, see the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12).
 
 ## Before you start
 
@@ -10,7 +10,7 @@ Renaski runs on your computer and opens its dashboard in a browser. The source i
 - Windows on the current GitHub-hosted x64 runner;
 - Ubuntu Linux on x64.
 
-The frozen RC3 x64 image was installed, launched, quit and launched again on physical Intel Mac hardware. RC3 is technically validated but has not yet been publicly released. This is bounded release evidence, not a claim that every workflow has been validated on Intel. Linux arm64 packages exist in the dependency set, but Linux arm64 is not currently a documented or CI-validated public target.
+The x64 image was installed, launched, quit and launched again on physical Intel Mac hardware. These images are published as the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12). This is bounded release evidence, not a claim that every workflow has been validated on Intel. Linux arm64 packages exist in the dependency set, but Linux arm64 is not currently a documented or CI-validated public target.
 
 You need Node.js 22 or newer. Node.js 24 LTS is recommended. You do not need to install PostgreSQL, Docker, or an AI provider for the first start.
 
@@ -69,7 +69,7 @@ The Linux directory name is an open item: the rename, its migration and the upgr
 
 ## Current distribution status
 
-The repository contains the source application and an embedded database path. RC3 images for arm64 and x64 are signed, notarized and stapled, but publication is not authorized. Native Windows and Linux desktop packages are not available. Installation from source remains the public-preview path until the owner approves a binary release.
+The repository contains the source application and an embedded database path. Signed and notarized macOS images for arm64 and x64 are in the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12). Native Windows and Linux desktop packages are not available. On those systems, install from source.
 
 ## If startup fails
 

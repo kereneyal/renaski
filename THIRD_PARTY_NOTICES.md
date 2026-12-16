@@ -69,7 +69,7 @@ SOFTWARE.
 
 ## Components of the desktop package
 
-The macOS package also redistributes these components. No desktop package is stored in or published from this repository.
+The macOS package also redistributes these components. The packages are attached to the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12); none is stored in the source tree.
 
 | Component | Recorded version | License |
 | --- | --- | --- |
@@ -94,14 +94,14 @@ The macOS package also redistributes these components. No desktop package is sto
 
 ## Before binary distribution
 
-For the two frozen RC3 images the owner attested the LGPL compliance method and accepted the risk of redistributing the EnterpriseDB archive. Neither is an independent legal opinion or a vendor approval. Any other build needs its own review:
+For the two v2.63.12 images the owner attested the LGPL compliance method and accepted the risk of redistributing the EnterpriseDB archive. Neither is an independent legal opinion or a vendor approval. Any other build needs its own review:
 
 - resolve or conservatively document libuuid;
 - include complete Electron and Chromium notices;
 - regenerate the npm report from the final lockfile;
 - verify every version and digest after the final build.
 
-RC3 is technically validated but has not yet been publicly released.
+These images are published as the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12).
 
 The packaged application uses Electron's Chromium FFmpeg build. The repository now pins corresponding-source inputs and includes replacement tooling and instructions. A separate replacement experiment is not part of this source.
 
