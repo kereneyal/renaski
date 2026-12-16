@@ -71,18 +71,28 @@ function parse(d: Buffer): PeInfo | null {
   return { machine: MACHINES[d.readUInt16LE(pe + 4)] ?? 'other', imports: [...names].sort(), signed: directory(4).size > 0 };
 }
 
-/** A string of the version resource (`ProductVersion`, `CompanyName`…), or null when the file has none. */
+/**
+ * A string of the version resource (`ProductVersion`, `CompanyName`…), or null
+ * when the file has none or leaves it empty. Each entry states the length of
+ * its value before its name, and starts its value on a 4-byte boundary of the resource.
+ */
 export function peVersionString(d: Buffer, name: string): string | null {
-  const info = d.indexOf(Buffer.from('VS_VERSION_INFO\0', 'utf16le'));
-  if (info < 0) return null;
+  const title = Buffer.from('VS_VERSION_INFO\0', 'utf16le');
+  // A program may also hold the words in its code: each place is tried until one reads as a resource.
+  for (let marker = d.indexOf(title); marker >= 0; marker = d.indexOf(title, marker + 2)) {
+    const value = marker >= 6 ? stringOfResource(d, marker - 6, name) : null;
+    if (value) return value;
+  }
+  return null;
+}
+
+function stringOfResource(d: Buffer, resource: number, name: string): string | null {
+  const end = Math.min(d.length, resource + d.readUInt16LE(resource));
   const key = Buffer.from(`${name}\0`, 'utf16le');
-  const at = d.indexOf(key, info);
+  const at = d.subarray(0, end).indexOf(key, resource);
   if (at < 0) return null;
-  // The value follows on a 4-byte boundary counted from the start of the resource; the padding is one zero pair at most.
-  let start = at + key.length;
-  if (d.readUInt16LE(start) === 0) start += 2;
-  let end = start;
-  while (end + 1 < d.length && d.readUInt16LE(end) !== 0) end += 2;
-  const value = d.toString('utf16le', start, end).trim();
-  return value.length > 0 && value.length < 300 ? value : null;
+  const length = d.readUInt16LE(at - 4) * 2;
+  const start = resource + Math.ceil((at + key.length - resource) / 4) * 4;
+  if (length === 0 || start + length > end) return null;
+  return d.toString('utf16le', start, start + length).replace(/\0[\s\S]*$/, '').trim() || null;
 }

@@ -83,6 +83,10 @@
       "what": "ICU 67.1, libxslt and the Microsoft files have no recorded licence text for the Windows versions."
     },
     {
+      "id": "d3dcompiler-terms",
+      "what": "Electron ships Microsoft's d3dcompiler_47.dll; the terms it is passed on under, and their text, are not recorded."
+    },
+    {
       "id": "signing",
       "what": "No code-signing certificate: Windows SmartScreen warns about an unsigned installer."
     },

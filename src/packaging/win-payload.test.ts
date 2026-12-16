@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { icnsEntries, icoFromIcns } from '../brand/ico';
 import { PeError, peVersionString, readPe } from './pe';
 import { forbiddenPath } from './rules';
+import { syntheticPe, syntheticVersion } from './win-fixtures';
 import { planWinPrune, unresolvedImports } from './win-postgres';
 import { WinPayloadError, addMsvcRuntime, appImportProblems } from './win-postgres-io';
 import { parseWindowsRecord, runtimeFileProblems, runtimeProblems } from './win-record';
@@ -14,40 +15,6 @@ import { parseWindowsRecord, runtimeFileProblems, runtimeProblems } from './win-
 const ROOT = path.resolve(__dirname, '..', '..');
 const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const record = parseWindowsRecord(read('third-party/windows/record.json'));
-
-/** A minimal PE32+ with one section, importing `imports` (and `delayed` at first call). */
-export function syntheticPe(imports: string[], opts: { machine?: number; delayed?: string[]; signed?: boolean } = {}): Buffer {
-  const d = Buffer.alloc(0x1000);
-  d.write('MZ', 0, 'latin1');
-  d.writeUInt32LE(0x80, 0x3c);
-  d.writeUInt32LE(0x4550, 0x80);
-  d.writeUInt16LE(opts.machine ?? 0x8664, 0x84);
-  d.writeUInt16LE(1, 0x86);
-  d.writeUInt16LE(240, 0x94);
-  const opt = 0x98;
-  d.writeUInt16LE(0x20b, opt);
-  d.writeUInt32LE(16, opt + 108);
-  const section = opt + 240;
-  d.writeUInt32LE(0xc00, section + 8);
-  d.writeUInt32LE(0x1000, section + 12);
-  d.writeUInt32LE(0xc00, section + 16);
-  d.writeUInt32LE(0x400, section + 20);
-  let text = 0xa00;
-  const name = (n: string): number => {
-    d.write(`${n}\0`, text, 'latin1');
-    const rva = text - 0x400 + 0x1000;
-    text += n.length + 1;
-    return rva;
-  };
-  d.writeUInt32LE(0x1000, opt + 112 + 8);
-  imports.forEach((n, i) => d.writeUInt32LE(name(n), 0x400 + i * 20 + 12));
-  if (opts.delayed) {
-    d.writeUInt32LE(0x1300, opt + 112 + 13 * 8);
-    opts.delayed.forEach((n, i) => d.writeUInt32LE(name(n), 0x700 + i * 32 + 4));
-  }
-  if (opts.signed) d.writeUInt32LE(64, opt + 112 + 4 * 8 + 4);
-  return d;
-}
 
 function folder(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'renaski-win-'));
@@ -60,8 +27,8 @@ test('a PE file: machine, imports (delayed ones too) and signature; other bytes 
   assert.equal(readPe(syntheticPe([], { machine: 0xaa64 }))?.machine, 'arm64');
   assert.equal(readPe(Buffer.from('#!/bin/sh\n'.repeat(20))), null);
   assert.throws(() => readPe(syntheticPe(['a.dll']).subarray(0, 0x300)), PeError);
-  const version = Buffer.concat([Buffer.from('VS_VERSION_INFO\0\0\0', 'utf16le'), Buffer.from('ProductVersion\0\x001.15\0', 'utf16le')]);
-  assert.equal(peVersionString(version, 'ProductVersion'), '1.15');
+  const version = Buffer.concat([Buffer.from('some code'), Buffer.from('VS_VERSION_INFO\0', 'utf16le'), syntheticVersion({ FileDescription: '', FileVersion: '9.9', ProductVersion: '1.15' })]);
+  assert.deepEqual(['ProductVersion', 'FileVersion', 'FileDescription', 'CompanyName'].map((n) => peVersionString(version, n)), ['1.15', '9.9', null, null]);
   assert.equal(peVersionString(Buffer.from('nothing'), 'ProductVersion'), null);
 });
 
@@ -81,9 +48,10 @@ test('pruning follows the import tables: a module that cannot load goes with its
     libOther: ['iconv.lib'],
     controls: [{ name: 'plperl.control', text: "module_pathname = '$libdir/plperl'" }, { name: 'xml2.control', text: "module_pathname = '$libdir/pgxml'" }],
     extensionFiles: ['plperl.control', 'plperl--1.0.sql', 'xml2.control', 'xml2--1.1.sql'],
+    catalogs: ['tr/LC_MESSAGES/postgres-16.mo'],
     supplied: new Set(['msvcp140.dll']),
   });
-  assert.deepEqual(plan.remove, ['bin/wx.dll', 'lib/iconv.lib', 'lib/libpq.dll', 'lib/plperl.dll', 'share/extension/plperl--1.0.sql', 'share/extension/plperl.control']);
+  assert.deepEqual(plan.remove, ['bin/wx.dll', 'lib/iconv.lib', 'lib/libpq.dll', 'lib/plperl.dll', 'share/extension/plperl--1.0.sql', 'share/extension/plperl.control', 'share/locale/tr/LC_MESSAGES/postgres-16.mo']);
   assert.deepEqual(plan.unloadable, [{ path: 'lib/plperl.dll', missing: 'perl538.dll' }]);
 });
 

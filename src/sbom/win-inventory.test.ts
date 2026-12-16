@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { syntheticVersion } from '../packaging/win-fixtures';
 import { parseWindowsRecord } from '../packaging/win-record';
 import { loadThirdParty } from './third-party-io';
 import { WIN_PG, buildWindowsInventory, statedVersion } from './win-inventory';
@@ -10,7 +11,7 @@ import { buildWindowsNotices } from './win-notices';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const options = { record: parseWindowsRecord(fs.readFileSync(path.join(ROOT, 'third-party/windows/record.json'), 'utf8')), thirdParty: loadThirdParty(ROOT).index };
-const versioned = (v: string): string => Buffer.from(`VS_VERSION_INFO\0\0\0ProductVersion\0\0${v}\0`, 'utf16le').toString('latin1');
+const versioned = (v: string): string => syntheticVersion({ ProductVersion: v }).toString('latin1');
 
 function app(t: TestContext, extra: Record<string, string> = {}): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'renaski-wininv-'));

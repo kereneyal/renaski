@@ -14,9 +14,9 @@ import { controlModule } from './native-prune';
  * C++ runtime does not, whatever a developer's machine has.
  */
 const WINDOWS_SYSTEM = new Set([
-  'advapi32.dll', 'bcrypt.dll', 'bcryptprimitives.dll', 'cfgmgr32.dll', 'comctl32.dll', 'comdlg32.dll', 'crypt32.dll', 'cryptui.dll', 'd3d11.dll', 'd3d12.dll', 'd3d9.dll', 'dbghelp.dll', 'dcomp.dll', 'dhcpcsvc.dll', 'dwmapi.dll',
-  'dwrite.dll', 'dxgi.dll', 'dxva2.dll', 'fontsub.dll', 'gdi32.dll', 'hid.dll', 'imm32.dll', 'iphlpapi.dll', 'kernel32.dll', 'mf.dll', 'mfplat.dll', 'mfreadwrite.dll', 'msi.dll', 'msvcrt.dll', 'ncrypt.dll', 'netapi32.dll', 'ntdll.dll', 'ole32.dll',
-  'oleacc.dll', 'oleaut32.dll', 'pdh.dll', 'powrprof.dll', 'propsys.dll', 'psapi.dll', 'rpcrt4.dll', 'secur32.dll', 'setupapi.dll', 'shcore.dll', 'shell32.dll', 'shlwapi.dll', 'uiautomationcore.dll', 'urlmon.dll', 'user32.dll', 'userenv.dll',
+  'advapi32.dll', 'bcrypt.dll', 'bcryptprimitives.dll', 'bthprops.cpl', 'cfgmgr32.dll', 'comctl32.dll', 'comdlg32.dll', 'crypt32.dll', 'cryptui.dll', 'd3d11.dll', 'd3d12.dll', 'd3d9.dll', 'dbghelp.dll', 'dcomp.dll', 'dhcpcsvc.dll', 'dwmapi.dll',
+  'dwrite.dll', 'dxgi.dll', 'dxva2.dll', 'fontsub.dll', 'gdi32.dll', 'hid.dll', 'imm32.dll', 'iphlpapi.dll', 'kernel32.dll', 'mf.dll', 'mfplat.dll', 'mfreadwrite.dll', 'mmdevapi.dll', 'msi.dll', 'msvcrt.dll', 'ncrypt.dll', 'netapi32.dll', 'ntdll.dll', 'ole32.dll',
+  'oleacc.dll', 'oleaut32.dll', 'pdh.dll', 'powrprof.dll', 'propsys.dll', 'psapi.dll', 'rpcrt4.dll', 'secur32.dll', 'setupapi.dll', 'shcore.dll', 'shell32.dll', 'shlwapi.dll', 'tbs.dll', 'uiautomationcore.dll', 'urlmon.dll', 'user32.dll', 'userenv.dll',
   'usp10.dll', 'uxtheme.dll', 'version.dll', 'wer.dll', 'wevtapi.dll', 'winhttp.dll', 'wininet.dll', 'winmm.dll', 'winspool.drv', 'wintrust.dll', 'winusb.dll', 'wldap32.dll', 'ws2_32.dll', 'wtsapi32.dll',
 ]);
 /** API sets are names Windows itself maps; the universal C runtime is behind the `crt` ones, and part of Windows 10 and later. */
@@ -63,6 +63,12 @@ export interface WinPruneInput {
   controls: readonly { name: string; text: string }[];
   /** Every file name in native/share/extension. */
   extensionFiles: readonly string[];
+  /**
+   * Every file under native/share/locale: the server's messages in other
+   * languages. Renaski's cluster speaks the C locale and the macOS bundle has
+   * none of them. Upstream's also carry their translators' own home folders.
+   */
+  catalogs: readonly string[];
   /** Names the build supplies itself (the Microsoft runtime): not a reason to drop a module. */
   supplied: ReadonlySet<string>;
 }
@@ -97,9 +103,10 @@ export function planWinPrune(input: WinPruneInput): WinPrunePlan {
     ...input.lib.filter((l) => dead.has(l.path) || CLIENT_COPIES.has(base(l.path))).map((l) => l.path),
     ...input.libOther.map((n) => `lib/${n}`),
     ...scripts.map((n) => `share/extension/${n}`),
+    ...input.catalogs.map((n) => `share/locale/${n}`),
   ];
   return { remove: [...new Set(remove)].sort(), unloadable };
 }
 
 /** The reviewed result for @embedded-postgres/windows-x64 16.16.0-beta.19: how many files go, and the digest of their sorted names. */
-export const EXPECTED_WIN_REMOVED = { count: 60, sha256: '3893f1006841c50478fdf0e7a81bc5aee7fe8500eea129bfb5f75151552e48a7' };
+export const EXPECTED_WIN_REMOVED = { count: 514, sha256: '6405a229cdeda514a27eb835007d1a3c6cc1dc9e1f156284b2cc5618501cfeda' };

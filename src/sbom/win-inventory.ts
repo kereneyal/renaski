@@ -45,8 +45,8 @@ const PG_LIBS: readonly WinLib[] = [
   { id: 'msvc-runtime', name: 'Microsoft Visual C++ runtime', files: /^(?:vcruntime140|msvcp140)\.dll$/, license: 'LicenseRef-Microsoft-Visual-Studio-Distributable', supplier: 'Microsoft Corporation', source: 'https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist' },
 ];
 
-/** Electron's own files at the top of the app; any other name there belongs to nobody. */
-const ELECTRON_FILES = /^(?:Renaski\.exe|chrome_(?:100|200)_percent\.pak|resources\.pak|icudtl\.dat|snapshot_blob\.bin|v8_context_snapshot\.bin|electron_wer\.dll|libEGL\.dll|libGLESv2\.dll|vulkan-1\.dll|dxcompiler\.dll|dxil\.dll|version|locales\/[A-Za-z0-9-]+\.pak)$/;
+/** Electron's own files at the top of the app; any other name there belongs to nobody. electron-builder renames electron.exe and its crash helper, electron_wer.dll. */
+const ELECTRON_FILES = /^(?:Renaski\.exe|chrome_(?:100|200)_percent\.pak|resources\.pak|icudtl\.dat|snapshot_blob\.bin|v8_context_snapshot\.bin|Renaski_wer\.dll|libEGL\.dll|libGLESv2\.dll|vulkan-1\.dll|dxcompiler\.dll|dxil\.dll|version|locales\/[A-Za-z0-9-]+\.pak)$/;
 const ELECTRON_LICENCES = ['LICENSE.electron.txt', 'LICENSES.chromium.html'];
 
 /** Data files the app carries from other projects, as inventory.ts records them for macOS. */
@@ -144,14 +144,18 @@ export function buildWindowsInventory(root: string, { record, thirdParty }: WinI
   const electronRef = `native:electron@${electron}`;
   const licences = ELECTRON_LICENCES.map((n) => `resources/licenses/${n}`).filter(has);
   const chromium = licences.filter((f) => f.endsWith('.html'));
+  const chromiumText = chromium.map((f) => fs.readFileSync(path.join(root, f), 'utf8').toLowerCase()).join('');
   add({ ref: electronRef, type: 'framework', name: 'Electron', version: electron, arch: 'x64', license: 'MIT', supplier: 'OpenJS Foundation and Electron contributors', source: 'https://www.electronjs.org/', evidence: 'package.json', licenseFiles: licences });
   if (!bound) find('blocker', 'electron-unbound', electronRef, `the package carries Electron ${electron}, the Windows record is for ${record.electron.version}`);
   const part = (id: string, name: string, file: RegExp, license: string, supplier: string, source: string): void => {
     const own = entries.filter((e) => file.test(e.path));
     if (own.length === 0) return;
     const entry = bound ? entryFor(thirdParty, id) : undefined;
-    const version = entry?.version ?? 'unknown';
-    add({ ref: `native:${id}`, type: 'library', name, version, arch: 'x64', license, supplier, source, evidence: 'third-party-record', licenseFiles: [...(entry?.files.map((f) => `${THIRD_PARTY_PREFIX}${f}`) ?? []), ...(entry ? [] : chromium)], correspondingSource: entry?.correspondingSource ?? [], resolution: entry ? 'derived' : 'unresolved', notes: entry ? [`The file states no version; this is the one Electron ${electron} is built from.`] : [] });
+    // A vendor's own statement in the file counts before the record.
+    const stated = statedVersion(peVersionString(fs.readFileSync(own[0]!.abs), 'ProductVersion'));
+    const version = stated !== 'unknown' ? stated : (entry?.version ?? 'unknown');
+    const covered = chromiumText.includes(name.split(' ')[0]!.toLowerCase()) ? chromium : [];
+    add({ ref: `native:${id}`, type: 'library', name, version, arch: 'x64', license, supplier, source, evidence: stated !== 'unknown' ? 'binary-string' : 'third-party-record', licenseFiles: [...(entry?.files.map((f) => `${THIRD_PARTY_PREFIX}${f}`) ?? []), ...covered], correspondingSource: entry?.correspondingSource ?? [], resolution: stated !== 'unknown' ? 'exact' : entry ? 'derived' : 'unresolved', notes: entry && stated === 'unknown' ? [`The file states no version; this is the one Electron ${electron} is built from.`] : [] });
     for (const e of own) owners.set(e.path, `native:${id}`);
   };
   part('ffmpeg', 'FFmpeg (ffmpeg.dll)', /^ffmpeg\.dll$/, 'LGPL-2.1-or-later', 'FFmpeg developers, built by Electron', 'https://ffmpeg.org/');

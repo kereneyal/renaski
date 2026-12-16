@@ -46,12 +46,14 @@ export function pruneWindowsPostgres(native: string, record: WindowsRecord, expe
   const extensionFiles = fs.readdirSync(ext);
   const libFiles = fs.readdirSync(path.join(native, 'lib'));
   const lib = peFiles(native, path.join(native, 'lib'));
+  const locale = path.join(native, 'share', 'locale');
   const plan = planWinPrune({
     bin: peFiles(native, path.join(native, 'bin')),
     lib,
     libOther: libFiles.filter((n) => !lib.some((l) => l.path === `lib/${n}`)),
     controls: extensionFiles.filter((n) => n.endsWith('.control')).map((name) => ({ name, text: fs.readFileSync(path.join(ext, name), 'utf8') })),
     extensionFiles,
+    catalogs: fs.readdirSync(locale, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => path.relative(locale, path.join(e.parentPath, e.name)).split(path.sep).join('/')),
     supplied: new Set(record.msvcRuntime.files.map((f) => f.name)),
   });
   const have = { count: plan.remove.length, sha256: digestOf(plan.remove) };
@@ -64,6 +66,7 @@ export function pruneWindowsPostgres(native: string, record: WindowsRecord, expe
     bytes += fs.statSync(file).size;
     fs.rmSync(file);
   }
+  fs.rmSync(locale, { recursive: true });
   return { removed: plan.remove, unloadable: plan.unloadable, bytes };
 }
 
@@ -97,6 +100,10 @@ export function appImportProblems(app: string, nativeInApp: string): string[] {
     { files: all.filter((b) => inPg(b.path)), beside: fs.readdirSync(path.join(app, nativeInApp, 'bin')) },
     { files: all.filter((b) => !inPg(b.path)), beside: fs.readdirSync(app) },
   ];
-  for (const g of groups) for (const m of unresolvedImports(g.files, g.beside)) problems.push(`${m.path} needs ${m.missing}, which is neither in the package nor part of Windows`);
+  for (const g of groups) {
+    const askers = new Map<string, string[]>();
+    for (const m of unresolvedImports(g.files, g.beside)) askers.set(m.missing, [...(askers.get(m.missing) ?? []), m.path]);
+    for (const [missing, by] of askers) problems.push(`${by[0]}${by.length > 1 ? ` and ${by.length - 1} more` : ''} needs ${missing}, which is neither in the package nor part of Windows`);
+  }
   return problems;
 }
