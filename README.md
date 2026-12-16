@@ -1,3 +1,5 @@
+<img src="./desktop/icon/Renaski-1024.png" alt="Renaski" width="128" height="128">
+
 # Renaski
 
 ## Your career search. One private workspace.
