@@ -4,7 +4,7 @@
 
 Discover relevant roles, understand your fit, manage applications, and prepare evidence-backed interview stories from one local workspace.
 
-> Renaski is under active development. You can explore and run the source locally. There is no public desktop download yet.
+> Renaski is under active development. You can explore and run the source locally. The macOS app for Apple silicon and Intel is in the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12).
 
 ## What Renaski helps you do
 
@@ -77,13 +77,13 @@ See [Privacy](./docs/privacy.md) for the full data-flow summary.
 | Career Master and evidence-backed interview stories | Shipped in source |
 | Quantum Sphinx application shell and desktop icon | Shipped in source; rights remain file-specific |
 | Source snapshot | Assembled without private history and scanned for secrets and personal data |
-| Frozen macOS RC3 images for Apple silicon and Intel | Privately validated; signed, notarized and stapled |
-| Clean-account installation, relaunch and Keychain isolation | Validated for the RC3 arm64 image |
-| Native Intel installation and relaunch | Validated for the RC3 x64 image on physical Intel hardware |
-| Public macOS download | Not available; publication is not authorized |
+| macOS images for Apple silicon and Intel | Published; signed, notarized and stapled |
+| Clean-account installation, relaunch and Keychain isolation | Validated for the arm64 image |
+| Native Intel installation and relaunch | Validated for the x64 image on physical Intel hardware |
+| Public macOS download | Available: [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12) |
 | Native Windows or Linux desktop package | Not available |
 
-RC3 is technically validated but has not yet been publicly released. The two images are covered by a recorded owner legal and security clearance, which is an owner decision and not independent legal advice.
+The two images are covered by a recorded owner legal and security clearance, which is an owner decision and not independent legal advice.
 
 "Shipped in source" means the capability exists in the repository. It does not prove user adoption, business impact, or readiness for binary distribution.
 
@@ -113,7 +113,7 @@ See [Getting started](./docs/getting-started.md) and [Troubleshooting](./docs/tr
 
 The source application is intended to run on macOS, Windows, and Linux. The packaged desktop application currently targets macOS only. Windows source startup does not mean that a Windows desktop installer exists.
 
-The frozen x64 RC3 image was installed and launched on physical Intel Mac hardware. That check covered installation, first launch, quit and relaunch. It does not establish full workflow parity with Apple silicon. The final Linux data-directory migration remains an open publication item.
+The x64 image was installed and launched on physical Intel Mac hardware. That check covered installation, first launch, quit and relaunch. It does not establish full workflow parity with Apple silicon. The final Linux data-directory migration remains an open publication item.
 
 ## Project documentation
 

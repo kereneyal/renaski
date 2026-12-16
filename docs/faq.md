@@ -22,7 +22,7 @@ The source installation has been exercised on GitHub-hosted Windows x64 runners 
 
 ## Is there a Mac application?
 
-Frozen RC3 images exist for Apple silicon and Intel macOS. They are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image was installed and launched on a physical Intel Mac. RC3 is technically validated but has not yet been publicly released. There is no approved public download. Use the source installation for the public preview.
+Yes, for macOS on Apple silicon and Intel: see the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12). The images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image was installed and launched on a physical Intel Mac. On Windows and Linux, use the source installation.
 
 ## Where is my data stored?
 
