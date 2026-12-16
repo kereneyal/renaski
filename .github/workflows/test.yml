@@ -46,7 +46,9 @@ jobs:
     # and sends every GET route one request (src/scripts/route-smoke.ts).
     services:
       postgres:
-        image: postgres:16-alpine
+        # The Docker Official Image from Amazon's public registry: Docker Hub rate-limits anonymous pulls from
+        # GitHub's runners (429), which stopped this job before its first test.
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
@@ -210,8 +212,9 @@ jobs:
           server_bin=$(npx tsx -e "const path = require('node:path'); const { binaries, platformPackage } = require('./src/local/postgres-setup'); const pkg = platformPackage(process.platform, process.arch); if (!pkg) throw new Error('no bundled PostgreSQL for ' + process.platform + '-' + process.arch); const { initdb } = binaries(path.resolve(path.dirname(require.resolve(pkg)), '..'), process.platform); console.log(path.join(path.dirname(initdb), 'postgres'));")
           server=$("$server_bin" --version | sed -nE 's/^postgres \(PostgreSQL\) ([0-9]+\.[0-9]+)$/\1/p')
           if [ -z "$server" ]; then echo "server version: unreadable"; exit 1; fi
-          docker pull --quiet "postgres:${server}" > /dev/null
-          docker run --detach --name pg-dump-client --network host --entrypoint sleep "postgres:${server}" infinity > /dev/null
+          image="public.ecr.aws/docker/library/postgres:${server}" # the registry the service above uses, and why
+          docker pull --quiet "$image" > /dev/null
+          docker run --detach --name pg-dump-client --network host --entrypoint sleep "$image" infinity > /dev/null
           bin="$RUNNER_TEMP/pg-dump-bin"
           mkdir -p "$bin"
           printf '#!/bin/sh\nexec docker exec -i pg-dump-client pg_dump "$@"\n' > "$bin/pg_dump"
