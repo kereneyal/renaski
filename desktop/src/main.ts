@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, Menu, session, shell, type Session } from 'electron';
+import { app, BrowserWindow, Menu, session, shell, systemPreferences, type Session } from 'electron';
 import {
   allowedRequest,
   DATA_SUBDIRS,
@@ -20,6 +20,7 @@ import {
   shellSecretStore,
   type DashboardReady,
 } from '../../src/desktop-shell/policy';
+import { holdMs, START_SURFACE, START_SYMBOL, START_WORDMARK, startMode, startPageHtml, type StartMode } from '../../src/desktop-shell/start-page';
 
 /*
  * The desktop shell (ADR 1064, P1-3, P1-4): one window on the dashboard the
@@ -38,6 +39,10 @@ import {
  * - The window reaches the dashboard's origin and nothing else; links leave
  *   for the person's browser only as http(s) or mailto.
  * - Quitting asks the launcher to stop (its stop file) and waits for it.
+ * - While the launcher works the window shows the start page
+ *   (`src/desktop-shell/start-page.ts`): the Quantum Sphinx motion on a
+ *   first launch, the still identity after that. The launcher never waits
+ *   for it.
  */
 
 // desktop/dist/desktop/src/main.js → the repository root, or the same folders inside a packaged app's
@@ -64,6 +69,8 @@ let launcher: ChildProcess | null = null;
 let current: DashboardReady | null = null;
 let quitting = false;
 let dataDir = '';
+/** The start page in the window: what it plays, and when it was first on screen (null: not yet). */
+let startPage: { mode: StartMode; shownAt: number | null } = { mode: 'still', shownAt: null };
 
 /** QA runs (RENASKI_DESKTOP_QA=1, in a QA build only) record outside links instead of opening the person's browser. */
 const QA = CHANNEL === 'local-qa' && process.env.RENASKI_DESKTOP_QA === '1';
@@ -172,12 +179,63 @@ function harden(ses: Session): void {
   });
 }
 
+/** Written once the first-launch motion has been on screen, so it does not play again. */
+const motionMarker = (): string => path.join(dataDir, 'shell', 'startup-motion-shown');
+
+/** The start page for this launch. A missing brand file or an unreadable setting costs the picture, never the start. */
+function startPageUrl(): string {
+  try {
+    const hasDatabase = fs.existsSync(path.join(dataDir, 'postgres', 'PG_VERSION'));
+    const mode = startMode({
+      hasDatabase,
+      alreadyShown: fs.existsSync(motionMarker()),
+      reducedMotion: systemPreferences.getAnimationSettings().prefersReducedMotion,
+    });
+    const read = (file: string): string => fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const html = startPageHtml({ mode, firstLaunch: !hasDatabase, symbolSvg: read(START_SYMBOL), wordmarkSvg: read(START_WORDMARK) });
+    startPage = { mode, shownAt: null };
+    return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+  } catch (err) {
+    log(`plain start page: ${err instanceof Error ? err.message : 'unknown error'}`);
+    return page('Starting Renaski…', 'Starting the database and the dashboard. The first start takes longer.');
+  }
+}
+
+/** The start page is on screen: its clock starts, and a motion is marked as shown. */
+function startPageShown(): void {
+  startPage.shownAt = performance.now();
+  log(`start page: ${startPage.mode}`);
+  // What the drill reads back.
+  (globalThis as { __renaskiStartPage?: StartMode }).__renaskiStartPage = startPage.mode;
+  if (startPage.mode !== 'motion') return;
+  try {
+    fs.writeFileSync(motionMarker(), '', { mode: 0o600 });
+  } catch {
+    // It would play once more; nothing else depends on the file.
+  }
+}
+
+/** Lets a first-launch identity settle (1.8 s from its first frame at most, start-page.ts:holdMs), then fades the page while the dashboard loads. */
+async function leaveStartPage(): Promise<void> {
+  const contents = window?.webContents;
+  if (!contents) return;
+  const wait = holdMs(startPage.mode, startPage.shownAt === null ? null : performance.now() - startPage.shownAt);
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  if (contents.isDestroyed()) return;
+  if (startPage.mode === 'motion') {
+    // The symbol has just had its entrance: the dashboard's own mark does not make a second one on this page.
+    contents.once('did-navigate', () => void contents.insertCSS('.qs-awakening { animation: none !important; }').catch(() => undefined));
+  }
+  void contents.executeJavaScript("document.body.classList.add('leaving')").catch(() => undefined);
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
     title: PROFILE === 'production' ? 'Renaski' : 'Renaski Desktop (development)',
     show: true,
+    backgroundColor: START_SURFACE,
     webPreferences: {
       partition: PARTITION,
       contextIsolation: true,
@@ -213,7 +271,8 @@ function createWindow(): BrowserWindow {
   win.on('closed', () => {
     window = null;
   });
-  void win.loadURL(page('Starting Renaski…', 'Starting the database and the dashboard. The first start takes longer.'));
+  contents.once('dom-ready', startPageShown);
+  void win.loadURL(startPageUrl());
   return win;
 }
 
@@ -225,6 +284,11 @@ async function showDashboard(ready: DashboardReady): Promise<void> {
   if (previous && previous.origin !== ready.origin) await ses.cookies.remove(previous.url, sessionCookie(previous).name);
   await ses.cookies.set(sessionCookie(ready));
   log(`dashboard ready on ${ready.origin}`);
+  if (!previous) {
+    await leaveStartPage();
+    // Renaski stopped, or its dashboard moved, while the page was leaving: that event shows its own page.
+    if (current !== ready) return;
+  }
   await window?.loadURL(ready.url);
 }
 

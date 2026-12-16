@@ -113,7 +113,9 @@ async function launch() {
   const win = await app.firstWindow();
   await win.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//, { timeout: READY_MS });
   await win.waitForLoadState('domcontentloaded');
-  return { app, win };
+  // Which start page this launch showed (desktop/src/main.ts).
+  const start = await app.evaluate(() => globalThis.__renaskiStartPage ?? null);
+  return { app, win, start };
 }
 
 function request(url, headers = {}) {
@@ -192,6 +194,8 @@ async function main() {
   const url = first.win.url();
   const origin = new URL(url).origin;
   check('the window loaded the dashboard on 127.0.0.1', /^http:\/\/127\.0\.0\.1:\d+\/$/.test(origin + '/'));
+  check('a first launch plays the startup motion (start-page.ts)', first.start === 'motion');
+  check('a first launch opens Welcome', new URL(url).pathname === '/welcome');
   check('the page answered (not a refusal)', (await first.win.evaluate(() => document.body?.innerText?.length ?? 0)) > 0);
   if (PACKAGED) {
     const facts = await first.app.evaluate(({ app }) => ({ arch: process.arch, packaged: app.isPackaged, node: process.versions.node, electron: process.versions.electron, version: app.getVersion() }));
@@ -340,6 +344,7 @@ async function main() {
 
   // --- a killed shell, then a new launch ------------------------------------
   const killed = await launch();
+  check('a later launch does not play it again', killed.start === 'still');
   const killedLauncher = await launcherPid(killed.app);
   const killedToken = (await cookieOf(killed.app))[0]?.value;
   check('a new launch makes a new token', killedToken && killedToken !== token);
