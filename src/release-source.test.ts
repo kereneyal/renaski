@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { APP_ROOT } from './app-root';
-import { releasesApiUrl, releasesPageUrl } from './release-source';
+import { releaseIsFor, releasesApiUrl, releasesPageUrl } from './release-source';
 
 // ADR 1064, B9: the update check asks this install's own repository, and nothing when none is named.
 
@@ -35,4 +35,17 @@ test('releasesPageUrl: the GitHub Releases page of the repository package.json n
   assert.equal(releasesPageUrl('git+https://github.com/someone/thing'), 'https://github.com/someone/thing/releases');
   assert.equal(releasesPageUrl('https://gitlab.com/a/b'), null);
   assert.equal(releasesPageUrl(undefined), null);
+});
+
+test('a release is offered only where one of its installers runs; one with no installer is source, for everyone', () => {
+  const windows = ['Renaski-Setup-2.64.0-x64.exe', 'SHA256SUMS'];
+  const mac = ['Renaski-2.64.0-arm64.dmg', 'SHA256SUMS'];
+  assert.equal(releaseIsFor('darwin', windows), false);
+  assert.equal(releaseIsFor('win32', windows), true);
+  assert.equal(releaseIsFor('win32', mac), false);
+  assert.equal(releaseIsFor('darwin', mac), true);
+  for (const p of ['darwin', 'win32', 'linux'] as const) {
+    assert.equal(releaseIsFor(p, [...mac, ...windows]), true);
+    assert.equal(releaseIsFor(p, []), true);
+  }
 });

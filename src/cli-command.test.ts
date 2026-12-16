@@ -66,3 +66,12 @@ test('everything else is left to execFile: other systems, a name not on PATH, a 
   const odd = { 'C:\\tools\\gemini.cmd': '@echo off\r\ngemini-native.exe %*' };
   assert.deepEqual(resolveCliCommand('C:\\tools\\gemini.cmd', lookup(odd)), { file: 'C:\\tools\\gemini.cmd', prefix: [] });
 });
+
+test('inside the desktop app a shim runs on the app’s binary as Node, never as a second Renaski; a node.exe beside the shim wins', () => {
+  const shim = 'C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd';
+  const script = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js';
+  const app = { node: 'C:\\Users\\me\\AppData\\Local\\Programs\\renaski\\Renaski.exe', electron: true };
+  assert.deepEqual(resolveCliCommand('claude', lookup({ [shim]: CMD_SHIM }, app)), { file: app.node, prefix: [script], env: { ELECTRON_RUN_AS_NODE: '1' } });
+  const beside = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node.exe';
+  assert.deepEqual(resolveCliCommand('claude', lookup({ [shim]: CMD_SHIM, [beside]: '' }, app)), { file: beside, prefix: [script] });
+});

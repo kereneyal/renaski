@@ -1,4 +1,5 @@
 /** @jsxImportSource hono/jsx */
+import { desktopMode } from '../../local/desktop-mode';
 import { currencyOf, periodOf, salaryFloorUsd } from '../../currency';
 import { Hono, type Context } from 'hono';
 import { idParam } from '../params';
@@ -466,6 +467,7 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
       current: APP_VERSION,
       latest: settings.latestVersion,
       checkedAt: settings.latestCheckedAt,
+      installed: desktopMode(process.env),
     },
     sourceHealthAlerts: settings.sourceHealthAlerts,
     disabledSources: settings.disabledSources,

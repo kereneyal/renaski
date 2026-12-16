@@ -373,7 +373,7 @@ function baseUrlHost(base: string): string {
 async function probeCliBin(bin: string): Promise<AiProviderStatus> {
   try {
     const command = cliCommand(bin);
-    const { stdout } = await execFileAsync(command.file, [...command.prefix, '--version'], { timeout: PROBE_TIMEOUT_MS });
+    const { stdout } = await execFileAsync(command.file, [...command.prefix, '--version'], { timeout: PROBE_TIMEOUT_MS, ...(command.env && { env: { ...process.env, ...command.env } }) });
     return { ok: true, detail: stdout.trim().split('\n')[0] ?? '' };
   } catch (err) {
     // "not found" was the only sentence this had, whatever happened — a

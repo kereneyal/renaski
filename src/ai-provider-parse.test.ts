@@ -817,3 +817,9 @@ test("Ollama's stream: a cut-off, an error line, a stream that stopped, an empty
   assert.equal(ollamaError('{"error":"model \'x\' not found"}'), "model 'x' not found");
   assert.equal(ollamaError('not json'), null);
 });
+
+test('buildCliEnv on Windows adds the profile folders a CLI reads its sign-in from, and still no credential', () => {
+  const source = { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me', APPDATA: 'C:\\r', TEMP: 'C:\\t', DATABASE_URL: 'postgresql://x', ELECTRON_RUN_AS_NODE: '1' };
+  assert.deepEqual(buildCliEnv([], source, 'win32'), { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me', APPDATA: 'C:\\r', TEMP: 'C:\\t' });
+  assert.deepEqual(buildCliEnv([], source, 'darwin'), { PATH: 'C:\\Windows' });
+});

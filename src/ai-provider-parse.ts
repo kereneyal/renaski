@@ -429,6 +429,10 @@ function helperUsage(m: CliModelUsage): AiUsage {
 const CLI_BASE_ENV_KEYS = [
   'PATH', 'HOME', 'SHELL', 'TERM', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
 ] as const;
+/** What a command line tool on Windows needs to find its own settings, its temp folder and its helpers; no credential among them. */
+const CLI_WINDOWS_ENV_KEYS = [
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramData', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME',
+] as const;
 
 /**
  * `claude -p` turns extended thinking on, and on "copy this resume into JSON"
@@ -481,9 +485,10 @@ export const CLI_PROVIDER_ENV_KEYS: Partial<Record<AiProviderId, readonly string
 export function buildCliEnv(
   providerKeys: readonly string[],
   source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const key of [...CLI_BASE_ENV_KEYS, ...providerKeys]) {
+  for (const key of [...CLI_BASE_ENV_KEYS, ...(platform === 'win32' ? CLI_WINDOWS_ENV_KEYS : []), ...providerKeys]) {
     const value = source[key];
     if (value !== undefined) env[key] = value;
   }

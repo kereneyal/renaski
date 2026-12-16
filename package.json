@@ -59,6 +59,7 @@
     "drill:sources": "tsx src/scripts/source-catalog-drill.ts",
     "drill:discover": "npm run build && node dist/scripts/discover-drill.js",
     "drill:desktop": "tsx src/scripts/desktop-access-drill.ts",
+    "drill:sealed": "tsx src/scripts/sealed-drill.ts",
     "drill:migrations": "tsx src/scripts/migration-drill.ts",
     "drill:parity": "tsx src/scripts/db-parity-drill.ts",
     "test:telegram": "tsx src/scripts/test-telegram.ts",

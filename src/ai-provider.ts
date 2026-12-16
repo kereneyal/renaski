@@ -622,7 +622,7 @@ class CliProvider implements AiProvider {
         killSignal: 'SIGKILL',
         maxBuffer: CLI_MAX_BUFFER,
         cwd: this.spec.cwd,
-        env: buildCliEnv(this.spec.envKeys, this.envSource(req)),
+        env: { ...buildCliEnv(this.spec.envKeys, this.envSource(req)), ...command.env },
       });
       // Nothing is ever written to a CLI's stdin. Closed at once, a CLI that
       // reads it when it is not a terminal (Codex, the Gemini CLI) meets its

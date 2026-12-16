@@ -6,7 +6,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { localPaths } from './data-dir';
-import { LOCAL_DB_USER, PREFERRED_PORT, databaseUrl, parseDbState, type DbState } from './db-state';
+import { LOCAL_DB_USER, PREFERRED_PORT, databaseUrl, isSealedDbState, openDbState, parseDbState, sealDbState, type DbState } from './db-state';
+import { scramVerifier } from '../secrets/seal';
 import {
   CONF_LINES,
   NO_ANSWER,
@@ -50,7 +51,12 @@ export interface LocalDatabase {
 
 const SymlinkListSchema = z.array(z.object({ source: z.string(), target: z.string() }));
 
-export async function startLocalDatabase(dataDir: string): Promise<LocalDatabase> {
+/**
+ * `key`: a Windows desktop profile's protection key. With one, the database's
+ * password is never on disk in the clear: db.json holds it sealed, and initdb is
+ * given its verifier. Without one, as `npm start` and macOS have always had it.
+ */
+export async function startLocalDatabase(dataDir: string, key?: Buffer): Promise<LocalDatabase> {
   if (process.platform !== 'win32' && process.getuid?.() === 0) {
     throw new LocalDatabaseError('Postgres does not run as root. Start Renaski as your normal user, or use Docker on a server.');
   }
@@ -67,19 +73,19 @@ export async function startLocalDatabase(dataDir: string): Promise<LocalDatabase
   fs.mkdirSync(path.dirname(paths.postgresLog), { recursive: true });
 
   const clusterExists = fs.existsSync(path.join(paths.pgdata, 'PG_VERSION'));
-  let state = readState(paths.state);
+  let state = readState(paths.state, key);
   if (!state && clusterExists) {
     // A new password would not open the database the old one created.
     throw new LocalDatabaseError(
       `${paths.state} is missing or unreadable, and the database it describes exists. Put db.json back from a backup, or move the ${paths.pgdata} folder away to start with an empty database.`,
     );
   }
-  state ??= await createState(paths.state);
-  if (!clusterExists) await createCluster(bins, paths, state);
+  state ??= await createState(paths.state, key);
+  if (!clusterExists) await createCluster(bins, paths, state, key !== undefined);
   await clearLeftover(bins.pgCtl, paths.pgdata);
   if (!(await portIsFree(state.port))) {
     state.port = await anyFreePort();
-    writeState(paths.state, state);
+    writeState(paths.state, state, key);
   }
 
   const started = await run(bins.pgCtl, pgCtlStartArgs(paths.pgdata, paths.postgresLog, state.port));
@@ -180,28 +186,39 @@ function repairSymlinks(root: string): void {
   }
 }
 
-function readState(file: string): DbState | null {
+function readState(file: string, key: Buffer | undefined): DbState | null {
   const text = readText(file);
-  return text ? parseDbState(text) : null;
+  if (!text) return null;
+  if (!key) {
+    if (isSealedDbState(text)) throw new LocalDatabaseError(`${file} belongs to the Renaski app, and its password opens only inside it.`);
+    return parseDbState(text);
+  }
+  // A password that has been on disk in the clear is not adopted: sealing it now would not take it back.
+  if (parseDbState(text)) throw new LocalDatabaseError(`${file} holds an unprotected database password, which the Windows app does not use. Nothing was changed.`);
+  try {
+    return openDbState(text, key);
+  } catch {
+    throw new LocalDatabaseError(`The database password in ${file} does not open: the file was changed, or its protection key is another one. Nothing was changed.`);
+  }
 }
 
 /** Written beside and renamed over, so a crash never leaves half a db.json. */
-function writeState(file: string, state: DbState): void {
+function writeState(file: string, state: DbState, key: Buffer | undefined): void {
   const partial = `${file}.partial`;
-  fs.writeFileSync(partial, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(partial, `${key ? sealDbState(state, key) : JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(partial, file);
 }
 
-async function createState(file: string): Promise<DbState> {
+async function createState(file: string, key: Buffer | undefined): Promise<DbState> {
   const port = (await portIsFree(PREFERRED_PORT)) ? PREFERRED_PORT : await anyFreePort();
   const state: DbState = { port, user: LOCAL_DB_USER, password: randomBytes(PASSWORD_BYTES).toString('base64url') };
-  writeState(file, state);
+  writeState(file, state, key);
   return state;
 }
 
-async function createCluster(bins: PgBinaries, paths: ReturnType<typeof localPaths>, state: DbState): Promise<void> {
+async function createCluster(bins: PgBinaries, paths: ReturnType<typeof localPaths>, state: DbState, verifierOnly: boolean): Promise<void> {
   const existed = fs.existsSync(paths.pgdata);
-  fs.writeFileSync(paths.initdbPassword, `${state.password}\n`, { mode: 0o600 });
+  fs.writeFileSync(paths.initdbPassword, `${verifierOnly ? scramVerifier(state.password) : state.password}\n`, { mode: 0o600 });
   try {
     const result = await run(bins.initdb, initdbArgs(paths.pgdata, state.user, paths.initdbPassword, process.platform), true);
     if (result.code !== 0) {

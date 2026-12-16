@@ -106,8 +106,12 @@ export function legacyDataDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv,
   return joinFor(platform, appDataRoot(platform, env, home), platform === 'darwin' || platform === 'win32' ? LEGACY_NAMESPACE : LEGACY_LINUX_DIR);
 }
 
-/** A desktop profile's data folder when APPLYPACK_DATA_DIR does not move it. */
+/**
+ * A desktop profile's data folder when APPLYPACK_DATA_DIR does not move it. On Windows it is under LOCALAPPDATA: a
+ * database and a key bound to one machine must not follow a roaming profile to another. The legacy install stays where it is.
+ */
 function desktopDataDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string, profile: DesktopProfile): string {
+  if (platform === 'win32') return path.win32.join(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'), DESKTOP_DATA_DIRS[profile]);
   return joinFor(platform, appDataRoot(platform, env, home), DESKTOP_DATA_DIRS[profile]);
 }
 
@@ -224,6 +228,8 @@ export interface IsolationContext {
   home: string;
   /** True in the worker and the dashboard the launcher started: they are handed its database URL. */
   underLauncher: boolean;
+  /** Whether this process runs on the app's own Electron binary (`postgres-setup.ts:packagedRuntime`). */
+  packaged?: boolean;
   /**
    * How the file system is asked about the data folder. Absent: this
    * process's own, when `platform` is the one it runs on; a check for
@@ -316,7 +322,9 @@ export function isolationProblems(env: NodeJS.ProcessEnv, ctx: IsolationContext)
 
   const store = env[SECRET_STORE_ENV]?.trim().toLowerCase() ?? '';
   if (store === 'memory') problems.push(`${SECRET_STORE_ENV}=memory would lose every key at the next start`);
-  else if (store && store !== 'keychain' && store !== 'file') problems.push(`${SECRET_STORE_ENV} must be keychain or file`);
+  else if (store && store !== 'keychain' && store !== 'file' && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be keychain, file or sealed`);
+  // The Windows app never keeps a secret in the clear: there is no other store to fall back to.
+  else if (ctx.platform === 'win32' && ctx.packaged && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be sealed in the Windows app; it keeps no secret unprotected`);
 
   const expectedService = DESKTOP_KEYCHAIN_SERVICES[profile];
   if (service && service !== expectedService) {

@@ -16,6 +16,8 @@ export interface CliCommand {
   file: string;
   /** Arguments that go before the call's own: the script a shim runs. */
   prefix: string[];
+  /** Variables the command needs besides its caller's: inside the Windows app, what makes the app's own binary act as Node. */
+  env?: Readonly<Record<string, string>>;
 }
 
 /** What a `.cmd` shim's last line runs: `"%dp0%\node_modules\…\cli.js" %*` (cmd-shim), `"%~dp0\…"` in older npm. */
@@ -32,6 +34,8 @@ export interface CliLookup {
   env: NodeJS.ProcessEnv;
   /** The Node running Renaski — what a shim's script runs under. */
   node: string;
+  /** Whether that Node is the desktop app's Electron binary: started without ELECTRON_RUN_AS_NODE it would open a second Renaski. */
+  electron?: boolean;
   exists(file: string): boolean;
   read(file: string): string;
 }
@@ -50,7 +54,11 @@ export function resolveCliCommand(bin: string, lookup: CliLookup): CliCommand {
   if (!found) return plain;
   if (!/\.(cmd|bat)$/i.test(found)) return { file: found, prefix: [] };
   const script = shimScript(lookup.read(found), path.win32.dirname(found));
-  return script ? { file: lookup.node, prefix: [script] } : plain;
+  if (!script) return plain;
+  // npm's own rule for a shim: the Node beside it, when there is one.
+  const beside = path.win32.join(path.win32.dirname(found), 'node.exe');
+  if (lookup.exists(beside)) return { file: beside, prefix: [script] };
+  return { file: lookup.node, prefix: [script], ...(lookup.electron && { env: { ELECTRON_RUN_AS_NODE: '1' } }) };
 }
 
 function onPath(name: string, lookup: CliLookup): string | null {
@@ -75,6 +83,7 @@ export function cliCommand(bin: string): CliCommand {
     platform: process.platform,
     env: process.env,
     node: process.execPath,
+    electron: Boolean(process.versions.electron),
     exists: (file) => fs.existsSync(file),
     read: (file) => fs.readFileSync(file, 'utf8'),
   });

@@ -1,3 +1,4 @@
+import { heldMessage } from '../secrets/master-key';
 import { isLauncherMessage, type LauncherMessage } from './supervise';
 
 /*
@@ -26,6 +27,11 @@ export function receiveDesktopToken(timeoutMs: number): Promise<string> {
       reject(new Error('desktop mode needs the launcher: no IPC channel'));
       return;
     }
+    const early = heldMessage('desktop-auth');
+    if (early) {
+      resolve((early as { token?: unknown }).token as string);
+      return;
+    }
     const timer = setTimeout(() => {
       process.off('message', onMessage);
       reject(new Error('the launcher sent no desktop access token'));
@@ -43,6 +49,10 @@ export function receiveDesktopToken(timeoutMs: number): Promise<string> {
 /** Stop when the launcher asks, or when it is gone (killed, or its terminal closed). */
 export function onLauncherStop(stop: (reason: string) => void): void {
   if (!process.send) return;
+  if (heldMessage('shutdown')) {
+    stop('launcher');
+    return;
+  }
   process.on('message', (message) => {
     if (isLauncherMessage(message, 'shutdown')) stop('launcher');
   });

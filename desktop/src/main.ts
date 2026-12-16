@@ -1,3 +1,5 @@
+import { setWindowsIdentity, watchWindowsStops, windowsKey } from './windows';
+import { keyMessage } from '../../src/secrets/master-key';
 import { fork, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -125,19 +127,24 @@ const LICENCES_FILE = 'licenses/THIRD_PARTY_NOTICES.txt';
  * replacement steps are one click away (LGPL-2.1 §6, licences in the package). Only the standard menus and this item.
  */
 function installMenuAndCredits(): void {
+  const windows = process.platform === 'win32';
   app.setAboutPanelOptions({
-    credits: 'FFmpeg (libffmpeg) and GNU libiconv are licensed under LGPL-2.1-or-later. Their corresponding source and the licence texts: Help > Third-party licences.',
+    credits: windows
+      ? 'FFmpeg (ffmpeg.dll), GNU libiconv and GNU gettext (libintl) are licensed under LGPL-2.1-or-later. Their corresponding source and the licence texts: Help > Third-party licences.'
+      : 'FFmpeg (libffmpeg) and GNU libiconv are licensed under LGPL-2.1-or-later. Their corresponding source and the licence texts: Help > Third-party licences.',
   });
   const licences = path.join(process.resourcesPath, LICENCES_FILE);
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: 'appMenu' },
+      // The application menu is macOS's; on Windows Quit is under File, and About under Help.
+      { role: windows ? 'fileMenu' : 'appMenu' },
       { role: 'editMenu' },
       { role: 'viewMenu' },
       { role: 'windowMenu' },
       {
         role: 'help',
         submenu: [
+          ...(windows ? [{ role: 'about' as const }] : []),
           {
             label: 'Third-party licences',
             click: () => {
@@ -292,7 +299,8 @@ async function showDashboard(ready: DashboardReady): Promise<void> {
   await window?.loadURL(ready.url);
 }
 
-function startLauncher(): void {
+/** `key`: on Windows, what the profile's secrets are sealed with; it goes to the launcher over IPC and nowhere else. */
+function startLauncher(key?: Buffer): void {
   const parent = process.env;
   const env = launcherEnv({
     platform: process.platform,
@@ -306,6 +314,7 @@ function startLauncher(): void {
   // The launcher's only argument is `start`; the token comes back over this IPC channel.
   const child = fork(LAUNCHER, ['start'], { cwd: ROOT, env, execPath: process.execPath, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   launcher = child;
+  if (key) child.send(keyMessage(key));
   (globalThis as { __renaskiLauncherPid?: number }).__renaskiLauncherPid = child.pid;
   child.stdout?.on('data', (chunk: Buffer) => {
     logFile?.write(chunk);
@@ -330,6 +339,11 @@ function startLauncher(): void {
     launcher = null;
     current = null;
     if (quitting) return;
+    // Windows: a clean stop nobody asked for here is the installer's stop file; the app leaves with its launcher.
+    if (process.platform === 'win32' && code === 0) {
+      app.quit();
+      return;
+    }
     fail(`Renaski stopped (${code === null ? `signal ${signal}` : `exit code ${code}`}). The terminal shows what it said. Close this window and start it again.`);
   });
 }
@@ -362,7 +376,7 @@ function stopLauncher(): Promise<void> {
 // it — never in a folder of the legacy install or of the developer's other apps.
 try {
   // The application-data folder of the home this process was started with (policy.ts:shellAppDataDir).
-  dataDir = shellDataDir(shellAppDataDir(process.platform, os.homedir(), app.getPath('appData')), PROFILE, CHANNEL, process.env.RENASKI_DESKTOP_DATA_DIR);
+  dataDir = shellDataDir(shellAppDataDir(process.platform, os.homedir(), app.getPath('appData'), process.env.LOCALAPPDATA), PROFILE, CHANNEL, process.env.RENASKI_DESKTOP_DATA_DIR);
   prepareDataDir(dataDir);
   app.setPath('userData', path.join(dataDir, 'shell'));
   app.setPath('sessionData', path.join(dataDir, 'shell'));
@@ -398,6 +412,10 @@ if (!dataDir || !app.requestSingleInstanceLock()) {
     });
   });
   app.on('window-all-closed', () => app.quit());
+  if (process.platform === 'win32') {
+    setWindowsIdentity(PROFILE === 'development');
+    watchWindowsStops(dataDir, () => launcher !== null);
+  }
   void app.whenReady().then(() => {
     installMenuAndCredits();
     const dockIcon = devDockIcon(app.isPackaged, process.platform, ROOT);
@@ -410,10 +428,9 @@ if (!dataDir || !app.requestSingleInstanceLock()) {
     }
     harden(session.fromPartition(PARTITION));
     window = createWindow();
-    try {
-      startLauncher();
-    } catch (err) {
-      fail(`Renaski could not start: ${err instanceof Error ? err.message : 'unknown error'}.`);
-    }
+    const start = process.platform === 'win32' ? windowsKey(dataDir).then((key) => {
+      if (!quitting) startLauncher(key);
+    }) : Promise.resolve().then(() => startLauncher());
+    start.catch((err: unknown) => fail(`Renaski could not start: ${err instanceof Error ? err.message.replace(/\.$/, '') : 'unknown error'}.`));
   });
 }

@@ -224,7 +224,7 @@ describe('secretStoreKindFor', () => {
   it('takes the override and rejects an unknown one', () => {
     assert.equal(secretStoreKindFor('darwin', { APPLYPACK_SECRET_STORE: 'file' }), 'file');
     assert.equal(secretStoreKindFor('linux', { APPLYPACK_SECRET_STORE: ' Memory ' }), 'memory');
-    assert.throws(() => secretStoreKindFor('linux', { APPLYPACK_SECRET_STORE: 'db' }), /keychain, file or memory/);
+    assert.throws(() => secretStoreKindFor('linux', { APPLYPACK_SECRET_STORE: 'db' }), /keychain, sealed, file or memory/);
   });
 
   it('puts the file in the data folder, outside the database folder a snapshot copies', () => {

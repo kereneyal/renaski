@@ -5,6 +5,7 @@ import path from 'node:path';
 import { dataDirFor, localPaths } from './data-dir';
 import { DesktopConfigError, resolveDesktopConfig } from './desktop-mode';
 import { loadEnvironment } from './environment';
+import { MasterKeyError, SEALED_STORE, armMasterKey, keyMessage, masterKey } from '../secrets/master-key';
 import { DESKTOP_HOST, newDesktopToken } from '../web/desktop-access';
 import { LocalDatabaseError, commandLineOf, databaseAnswers, pidAlive, portIsFree, startLocalDatabase, type LocalDatabase } from './postgres';
 import { firstLinePid } from './postgres-setup';
@@ -49,6 +50,8 @@ const say = (line = '') => process.stdout.write(`${line}\n`);
  * this terminal. A new launch makes a new one.
  */
 let desktopToken: string | null = null;
+/** On Windows, the key this profile's secrets are sealed with, handed over by the app (secrets/master-key.ts). In memory only. */
+let profileKey: Buffer | undefined;
 /** The port the dashboard bound in desktop mode: it binds whatever the system hands it. */
 let desktopPort: number | null = null;
 
@@ -65,6 +68,7 @@ async function main(): Promise<void> {
   if (major < MIN_NODE_MAJOR) {
     fail(`Renaski needs Node.js ${MIN_NODE_MAJOR} or newer, and this is ${process.versions.node}. Install the LTS from https://nodejs.org.`);
   }
+  if (process.env.APPLYPACK_SECRET_STORE === SEALED_STORE) armMasterKey();
   // Before the data folder is resolved: APPLYPACK_DATA_DIR may live in .env — except in desktop mode, which reads
   // no .env and refuses, before any folder, database or secret is touched, a configuration that could reach
   // another install's data or credentials (ADR 1064, P1-1). The launcher is never "under a launcher" itself.
@@ -88,6 +92,15 @@ async function main(): Promise<void> {
   const command = process.argv[2] ?? 'start';
   if (command === 'stop') return stopRunning(paths);
   if (command !== 'start' && command !== 'db') fail(`Unknown command "${command}". Use npm start, npm run db or npm run stop.`);
+  if (process.env.APPLYPACK_SECRET_STORE === SEALED_STORE) {
+    // Before any folder or database is made: without the key there is nothing to open and nothing to create.
+    try {
+      profileKey = await masterKey();
+    } catch (err) {
+      if (err instanceof MasterKeyError) fail(`Renaski did not start: ${err.message}.`);
+      throw err;
+    }
+  }
   await run(command === 'db', dataDir, paths);
 }
 
@@ -119,7 +132,7 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
   if (!ownDatabase) {
     say(firstRun ? 'Creating the database (first run)…' : 'Starting the database…');
     try {
-      database = await startLocalDatabase(dataDir);
+      database = await startLocalDatabase(dataDir, profileKey);
     } catch (err) {
       releaseLock(paths);
       if (err instanceof LocalDatabaseError) fail(err.message);
@@ -166,6 +179,7 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
       const proc = fork(path.join(ROOT, child.script), [], { cwd: ROOT, env, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
       child.process = proc;
       child.ready = false;
+      if (profileKey) proc.send(keyMessage(profileKey));
       // The token goes to the dashboard alone, over its IPC channel, before it may listen.
       if (desktopToken && child.name === 'dashboard') {
         const auth: LauncherMessage = { type: 'desktop-auth', token: desktopToken };
@@ -264,6 +278,8 @@ function runScript(file: string, args: string[], env: NodeJS.ProcessEnv): Promis
   return new Promise((resolve) => {
     let stderr = '';
     const proc = fork(file, args, { cwd: ROOT, env, silent: true, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
+    // The encrypted copy is made with a key from the secret store.
+    if (profileKey) proc.send(keyMessage(profileKey));
     proc.stdout?.resume();
     proc.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
     proc.on('error', (err) => resolve({ status: 1, stderr: err.message }));
