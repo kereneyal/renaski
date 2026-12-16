@@ -1,0 +1,100 @@
+{
+  "format": "renaski-lgpl-sources/1",
+  "note": "The pinned corresponding source of the LGPL-2.1-or-later libraries Renaski Desktop ships (ADR 1064, P3 legal remediation). Every URL is fetched by `npm run lgpl:sources` and held to its sha256 before use; the archives themselves are written to a folder outside Git and are never committed.",
+  "ffmpeg": {
+    "name": "FFmpeg (libffmpeg.dylib, shipped in Electron Framework)",
+    "version": "git-2026-08-25-e5441fe421",
+    "repository": "https://chromium.googlesource.com/chromium/third_party/ffmpeg",
+    "commit": "9db86ce5b5b454dfc96c435f9f0723012980c37f",
+    "treeSha1": "92494155280ad804b8f3da29425fb0b32b6c27e4",
+    "chromium": "156.0.8078.129",
+    "electron": {
+      "version": "45.6.1",
+      "rawBase": "https://raw.githubusercontent.com/electron/electron/v45.6.1/",
+      "patchesOrder": "patches/ffmpeg/.patches",
+      "patchesOrderSha256": "ce83f6f81be482f90bf5b9a4d82ccffa8ed55744707169c4ab4265d782b8ec4c",
+      "patches": [
+        {
+          "name": "patches/ffmpeg/link_with_loader_path.patch",
+          "sha256": "e2f63a2036ffa803db9a50dfec74c4f5628abc476cb44a5ede9d7e775bc7b238"
+        },
+        {
+          "name": "patches/ffmpeg/cherry-pick-f4bee18dadeb.patch",
+          "sha256": "058d8da4c2c7ca0ca6a78a6b70b8f9d7f599f2b8244aadd8a14283e0988c36e6"
+        },
+        {
+          "name": "patches/ffmpeg/cherry-pick-5eed87f44b0a.patch",
+          "sha256": "f036e4f0c6d131ec832c3727bb0dc5da51810cedcc146c0c8128c3a89e2e4ade"
+        },
+        {
+          "name": "patches/ffmpeg/cherry-pick-fb424c4f78d1.patch",
+          "sha256": "37bf2d50981a61f42cb3907aa9e3e612eecb5322c6a0ca53a6c68b3415df868f"
+        },
+        {
+          "name": "patches/ffmpeg/cherry-pick-42a2a7a2b2ce.patch",
+          "sha256": "bfb1114ccb772126576e172c03abbc883fde5aa1d49b878a06e61101f56c06bd"
+        }
+      ],
+      "buildFiles": [
+        {
+          "name": "DEPS",
+          "sha256": "8bafc14427a06d31e63967d9b0e8939f56be404a2749fe94017042c7af151abb"
+        },
+        {
+          "name": "build/args/all.gn",
+          "sha256": "89633a4ccffbdf434013490990e92d74d9f00ed35fd48db5b81bf84dcd51013f"
+        },
+        {
+          "name": "build/args/ffmpeg.gn",
+          "sha256": "17335efaaf176bdbc1e329206ff610591b7fab0082b6ff267d567416d7611327"
+        },
+        {
+          "name": "build/args/release.gn",
+          "sha256": "b4490cee911e0ed136a6d095c69a7914cb3f4aa2d5517e3f987a2b5f45d3cd56"
+        }
+      ],
+      "requiredArgs": {
+        "proprietary_codecs": "false",
+        "ffmpeg_branding": "\"Chromium\"",
+        "is_component_ffmpeg": "true"
+      }
+    },
+    "sourceArchive": {
+      "note": "What `npm run lgpl:sources` writes for these pins, byte for byte: the gzip and the uncompressed tar it holds. The script refuses an archive that differs. Recorded 2026-12-14 from two identical runs on the branch that ships the codec-free FFmpeg; against the archive of 2026-12-13 only the README differs (it now describes the codec-free build the package carries).",
+      "file": "ffmpeg-git-2026-08-25-e5441fe421-electron-v45.6.1-source.tar.gz",
+      "bytes": 18197895,
+      "entries": 11125,
+      "sha256": "c3825cdae20d07b35d32df1c9c2f63f3b2dfe5c713db6cbb7e960b207cb78ff9",
+      "tarSha256": "69007addb94d55570da3705a399c645b87c6db0503624dbb31cfb98e864bc2de"
+    },
+    "codecFreeBinary": {
+      "note": "The FFmpeg library the package carries (owner's codec decision, 2026-12-14; docs/desktop-release/codec-free-feasibility.md): Electron 45.6.1's official codec-free asset (ffmpeg-v45.6.1-darwin-<arch>.zip, built with build/args/ffmpeg.gn), checked by the zip digest from the release's SHASUMS256.txt and by the dylib digest once extracted. desktop:build puts it in place of the framework's library before signing and refuses it unless src/sbom/lgpl-sources.ts codecFreeLibraryProblems finds nothing.",
+      "arm64": {
+        "url": "https://github.com/electron/electron/releases/download/v45.6.1/ffmpeg-v45.6.1-darwin-arm64.zip",
+        "zipSha256": "24cb698bdf550f4358aaf67245ef9c9212b021e0d7f76c78378903690a536e5c",
+        "dylibSha256": "4e06417d9c77ca9bfc998ca86200d3d17cef681f550806a41e6747374023c2d9"
+      },
+      "x64": {
+        "url": "https://github.com/electron/electron/releases/download/v45.6.1/ffmpeg-v45.6.1-darwin-x64.zip",
+        "zipSha256": "22b5597146a76b286d573eb1cb5aac4e4cfb51f479ff659594906604e70702bf",
+        "dylibSha256": "573c1be7cf62b687587ab1d74ebb9778801498ec572fc7d8ad85d4d3d3a9736a"
+      },
+      "forbiddenSymbols": [
+        "_ff_h264_decoder",
+        "_ff_aac_decoder",
+        "_ff_hevc_decoder",
+        "_ff_h264_parser",
+        "_ff_aac_parser"
+      ]
+    }
+  },
+  "libiconv": {
+    "name": "GNU libiconv",
+    "version": "1.19",
+    "url": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.tar.gz",
+    "sha256": "88dd96a8c0464eca144fc791ae60cd31cd8ee78321e67397e25fc095c4a19aa6",
+    "bytes": 5921103,
+    "signatureUrl": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.tar.gz.sig",
+    "signatureSha256": "30374a9cf2846418fc34977eb2b92094c3edb76021d57de541699e2b5e32dc9b"
+  }
+}

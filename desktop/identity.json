@@ -1,0 +1,18 @@
+{
+  "status": "final",
+  "appId": "io.github.kereneyal.renaski",
+  "productName": "Renaski",
+  "proposal": {
+    "appId": "io.github.kereneyal.renaski",
+    "basis": "github-namespace",
+    "domain": null,
+    "domainOwner": null,
+    "ownershipDeclaredByOwner": false,
+    "githubAccount": "kereneyal",
+    "accountControlDeclaredByOwner": true
+  },
+  "preserved": {
+    "dataFolders": ["Renaski Desktop", "Renaski Desktop Dev"],
+    "keychainServices": ["Renaski-Desktop", "Renaski-Desktop-Dev"]
+  }
+}

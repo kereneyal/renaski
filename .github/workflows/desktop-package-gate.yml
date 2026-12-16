@@ -1,0 +1,85 @@
+name: Desktop package gate
+
+# ADR 1064. Started by hand only (Actions → Desktop package gate → Run
+# workflow). On a fresh runner it stages the desktop payload from this commit
+# through the allowlist and runs the fail-closed gate over it. It builds no
+# installer and uploads nothing: the payload, the manifest and the checksums
+# stay on the runner, and only counts and the manifest's digest reach the
+# summary.
+#
+# CI holds no personal data, not even as hashes: every term here is an
+# invented word. A pass proves the gate works on this commit; it is never a
+# release clearance. Before a release the same scan runs on the person's own
+# machine with their private terms (ADR 1064, "Release").
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-package-gate-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: stage + scan the desktop payload
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Gate tests (synthetic fixtures)
+        run: npx tsx --test src/packaging/packaging.test.ts
+
+      - name: Build
+        run: npm run build
+
+      - name: Stage the payload from the clean checkout
+        run: npm run package:stage -- --source "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/payload" --commit "$GITHUB_SHA"
+
+      # The gate must stay able to say no: plant synthetic forbidden files in a
+      # copy and fail this step unless the scan blocks them (exit 1).
+      - name: Negative self-test (planted synthetic files must block)
+        run: |
+          cp -R "$RUNNER_TEMP/payload" "$RUNNER_TEMP/planted"
+          printf '{"port":5434,"user":"applypack","password":"synthetic"}\n' > "$RUNNER_TEMP/planted/db.json"
+          mkdir -p "$RUNNER_TEMP/planted/snapshots" && printf 'x' > "$RUNNER_TEMP/planted/snapshots/2026-01-01.jcbk"
+          printf 'note: Zebrafinch Quillworth\n' > "$RUNNER_TEMP/planted/dist/planted-note.js"
+          set +e
+          npm run -s package:scan -- --dir "$RUNNER_TEMP/planted" --synthetic-terms "Zebrafinch Quillworth" > "$RUNNER_TEMP/planted.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/planted.txt"
+          test "$code" -eq 1
+          grep -q 'db.json' "$RUNNER_TEMP/planted.txt"
+          grep -q 'snapshots/2026-01-01.jcbk' "$RUNNER_TEMP/planted.txt"
+          grep -q 'dist/planted-note.js:1  private term' "$RUNNER_TEMP/planted.txt"
+
+      - name: Scan the payload with synthetic terms (fails closed)
+        run: |
+          set +e
+          npm run -s package:scan -- --dir "$RUNNER_TEMP/payload" --synthetic-terms "Zebrafinch Quillworth, Quellvarin Ostrobeck" --manifest "$RUNNER_TEMP/manifest.json" --checksums "$RUNNER_TEMP/SHA256SUMS"
+          code=$?
+          set -e
+          {
+            echo "### Desktop package gate (synthetic terms only, not a release clearance)"
+            echo "- commit: \`$GITHUB_SHA\`"
+            echo "- exit: $code (0 clean, 1 blocked, 2 not performed)"
+            if [ -f "$RUNNER_TEMP/manifest.json" ]; then
+              echo "- files inspected: $(node -p "require(process.argv[1]).files" "$RUNNER_TEMP/manifest.json")"
+              echo "- manifest sha256: \`$(sha256sum "$RUNNER_TEMP/manifest.json" | cut -d' ' -f1)\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"

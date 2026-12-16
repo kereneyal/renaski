@@ -1,0 +1,50 @@
+name: Feature request
+description: Propose an outcome for a documented user problem
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem and desired outcome. Do not include real career data.
+  - type: textarea
+    id: problem
+    attributes:
+      label: User problem
+      description: Who experiences the problem, and what happens today?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: What should the user be able to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Privacy, security, and external-service implications
+      description: Identify data that may be stored, sent, deleted, or migrated.
+  - type: dropdown
+    id: status
+    attributes:
+      label: Proposed maturity
+      options:
+        - Experimental
+        - Planned
+        - Shipped after validation
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy confirmation
+      options:
+        - label: This request contains only synthetic or redacted examples.
+          required: true

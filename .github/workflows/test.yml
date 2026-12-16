@@ -1,0 +1,344 @@
+name: CI
+
+# Cost policy (ADR 1022). Every push and every PR runs the
+# essential set only: Ubuntu, Node 22 (the lowest Node `engines` allows) — the
+# `test` job and `npm start` on Ubuntu. Node 24, macOS, Windows and the Docker
+# image run on a manual start (Actions → CI → Run workflow, pick a scope) and
+# in full on a `v*` tag: the release gate, a condition of every version.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'What to run: essential (Ubuntu, Node 22), full (the release gate), or one of windows / macos / docker'
+        type: choice
+        default: full
+        options: [essential, full, windows, macos, docker]
+
+# A newer push to the same branch cancels the run still going: the push run
+# and the pull_request run of one branch share the group, so a PR's commit is
+# tested once. `main` and tags are never cancelled — every commit there keeps
+# its result.
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+# Runs on pull requests from forks too: no job needs a secret or a write token.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # The name stays the one a required check may already name; Node 24 adds a suffix.
+    name: lint:types + tests + prisma validate${{ matrix.node == 24 && ' (Node 24)' || '' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'essential' || inputs.scope == 'full' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The full gate also runs Node 24, the runtime image's.
+        node: ${{ fromJSON((startsWith(github.ref, 'refs/tags/v') || inputs.scope == 'full') && '[22, 24]' || '[22]') }}
+    # The unit tests never touch it; the route smoke at the end migrates it
+    # and sends every GET route one request (src/scripts/route-smoke.ts).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Dummy values so config.ts zod parse doesn't blow up if a test
+      # transitively imports it. Tests themselves never connect to any
+      # external service.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      ANTHROPIC_API_KEY: sk-ci-dummy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The shipped dependencies only: a high or critical advisory fails the
+      # build. `overrides` in package.json is where a transitive fix goes when
+      # the parent has not released one yet (deepmerge-ts under prisma).
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      # Every tracked file read for a credential's shape, and a tracked .env
+      # refused (ADR 1011). A finding names the file and line, never the value.
+      - name: Secret scan
+        run: npm run secrets:scan
+
+      # The shipped dependencies as CycloneDX, kept with the run (ADR 1011).
+      - name: Software bill of materials
+        run: npm run sbom
+
+      - name: Keep the SBOM
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-cyclonedx-node${{ matrix.node }}
+          path: sbom.cdx.json
+          if-no-files-found: error
+
+      # Verifies prisma/schema.prisma parses and is valid. The migrations are
+      # compared with the schema after `migrate deploy`, below.
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      # Fails if schema.prisma is not formatted (run `npx prisma format`
+      # locally). No fallback — a soft check that reformats and passes
+      # would never gate anything.
+      - name: Format-check Prisma schema
+        run: npx prisma format --check
+
+      - name: Type check (tsc --noEmit)
+        run: npm run lint:types
+
+      # ADR 1064 P1-3: the development Electron shell type-checks against the
+      # launcher's policy. The Electron binary is not downloaded: nothing runs it here.
+      - name: Desktop shell type check
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --prefix desktop --no-audit --no-fund && npm run --prefix desktop typecheck
+
+      - name: Run tests (node --test via tsx)
+        run: npm test
+
+      # An export nothing imports, or one used only in its own file, fails
+      # here; a seam a test reaches for is fine (src/scripts/dead-exports.ts).
+      - name: Unused exports
+        run: npm run exports:audit
+
+      # The stylesheet is generated and committed (npm run css). A class a page
+      # uses and the file lacks styles nothing: v2.41.0 shipped the Text /
+      # Document switch with no pressed state.
+      - name: Stylesheet matches the classes in use
+        run: npm run css && git diff --exit-code src/web/public/tailwind.css
+
+      # The wiring: every GET route and the first run's POSTs, in-process,
+      # against the migrated service database. claude_code as the engine so
+      # the one background scan the upload starts fails fast on a missing
+      # binary instead of calling out.
+      - name: Migrate the service database
+        run: npx prisma migrate deploy
+
+      # The database the migrations just built against the schema: a schema
+      # change committed without its migration (or the reverse) exits 2.
+      - name: Migrations match the schema
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+
+      - name: Build
+        run: npm run build
+
+      - name: Route smoke
+        run: npm run smoke:routes
+        env:
+          AI_PROVIDER: claude_code
+
+      # ADR 1005: the rows the smoke wrote, backed up encrypted, restored into
+      # a scratch database from the same migrations and compared table by
+      # table; a tampered file and a wrong key refused.
+      - name: Restore drill
+        env:
+          # ADR 1070: a drill opens only the database it is told to, by name.
+          APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
+          RENASKI_DRILL_DATABASE: localhost:5432/ci
+        run: npm run drill:restore
+
+      # ADR 1004: the approval queue's SQL guarantees (one row per key, a yes
+      # only to the words shown, one run however many clicks) on the service
+      # database.
+      - name: Approval drill
+        env:
+          # ADR 1070: a drill opens only the database it is told to, by name.
+          APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
+          RENASKI_DRILL_DATABASE: localhost:5432/ci
+        run: npm run drill:approvals
+
+      # ADR 1056: on a database of its own. It empties the tables it uses and
+      # refuses one that holds jobs, and the smoke has just written some.
+      - name: Source catalog drill
+        env:
+          APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
+          RENASKI_DRILL_DATABASE: localhost:5432/source_drill
+        run: |
+          echo 'CREATE DATABASE source_drill;' | npx prisma db execute --stdin
+          export DATABASE_URL="${DATABASE_URL%/*}/source_drill"
+          npx prisma migrate deploy
+          npm run drill:sources -- --throwaway
+
+      # ADR 1065: cross-profile concurrent ingestion, atomic candidate rollback,
+      # and real per-profile Postgres advisory lock on runManualDiscovery.
+      - name: Discover drill
+        env:
+          # ADR 1070: a drill opens only the database it is told to, by name.
+          APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
+          RENASKI_DRILL_DATABASE: localhost:5432/ci
+        run: npm run drill:discover
+
+      # The drill compares `pg_dump --schema-only` text, so the client must be
+      # the bundled server's own major.minor (src/scripts/pg-dump-select.ts):
+      # an older or newer pg_dump may print or drop what the server keeps for
+      # itself (16.16's internal pg_attver, CVE-2026-6460). The bundle ships no
+      # pg_dump and the runner's is another major, so the official postgres
+      # image of exactly the version read off the bundle here (never `latest`)
+      # serves it, first on the PATH; a version that does not match stops the
+      # job before the drill.
+      - name: pg_dump of the drill's server version
+        run: |
+          set -euo pipefail
+          server_bin=$(npx tsx -e "const path = require('node:path'); const { binaries, platformPackage } = require('./src/local/postgres-setup'); const pkg = platformPackage(process.platform, process.arch); if (!pkg) throw new Error('no bundled PostgreSQL for ' + process.platform + '-' + process.arch); const { initdb } = binaries(path.resolve(path.dirname(require.resolve(pkg)), '..'), process.platform); console.log(path.join(path.dirname(initdb), 'postgres'));")
+          server=$("$server_bin" --version | sed -nE 's/^postgres \(PostgreSQL\) ([0-9]+\.[0-9]+)$/\1/p')
+          if [ -z "$server" ]; then echo "server version: unreadable"; exit 1; fi
+          docker pull --quiet "postgres:${server}" > /dev/null
+          docker run --detach --name pg-dump-client --network host --entrypoint sleep "postgres:${server}" infinity > /dev/null
+          bin="$RUNNER_TEMP/pg-dump-bin"
+          mkdir -p "$bin"
+          printf '#!/bin/sh\nexec docker exec -i pg-dump-client pg_dump "$@"\n' > "$bin/pg_dump"
+          chmod +x "$bin/pg_dump"
+          client=$("$bin/pg_dump" --version)
+          echo "server version: $server"
+          echo "pg_dump --version: $client"
+          case "$client" in
+            "pg_dump (PostgreSQL) $server" | "pg_dump (PostgreSQL) $server "*) echo "exact match: yes" ;;
+            *) echo "exact match: NO"; exit 1 ;;
+          esac
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # ADR 1067: the unwired migration runner against `prisma migrate deploy`,
+      # on a throwaway cluster of the bundled PostgreSQL (never the service
+      # database). The pg_dump comparison uses the client the step above put
+      # first on the PATH; DRILL_REQUIRE_PG_DUMP=1 makes the drill refuse any
+      # other before it compares a dump.
+      - name: Migration runner drill
+        env:
+          DRILL_REQUIRE_PG_DUMP: '1'
+        run: npm run drill:migrations
+
+  docker:
+    # The server option (docker compose) builds this image, and nothing else
+    # in CI did: the Dockerfile could rot unseen between releases. Built,
+    # never pushed.
+    # Release gate and manual runs only: the image changes rarely, and the build
+    # is the slowest Ubuntu job.
+    name: docker build and startup smoke
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.scope == 'full' || inputs.scope == 'docker' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build --tag applypack:ci .
+
+      # ADR 1071: the image starts against an empty database through the migration runner, restarts on the same
+      # volume with nothing new applied, and stops at a failing migration. Synthetic credentials; its own network,
+      # volume and containers, removed on exit.
+      - name: Startup smoke (empty database, restart, failing migration)
+        run: bash scripts/docker-smoke.sh applypack:ci
+
+  local-start:
+    # The default install (ADR 0054): `npm start` with the built-in database,
+    # on the systems people run it on — the only job that runs on macOS and
+    # Windows. The smoke reaches the database through db.json, as a script
+    # does on a laptop.
+    # Every push: Ubuntu, Node 22. The full gate adds Node 24, macOS and
+    # Windows (a macOS minute is billed as ten, a Windows minute as two); a
+    # manual run can ask for one of them alone.
+    name: npm start without Docker (${{ matrix.os }}, Node ${{ matrix.node }})
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'docker' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(
+          ((startsWith(github.ref, 'refs/tags/v') || inputs.scope == 'full') && '[{"os":"ubuntu-latest","node":22},{"os":"ubuntu-latest","node":24},{"os":"macos-latest","node":24},{"os":"windows-latest","node":24}]')
+          || (inputs.scope == 'macos' && '[{"os":"macos-latest","node":24}]')
+          || (inputs.scope == 'windows' && '[{"os":"windows-latest","node":24}]')
+          || '[{"os":"ubuntu-latest","node":22}]') }}
+    env:
+      APPLYPACK_NO_OPEN: '1'
+      # The upload the smoke makes starts a scan: fail fast, never call out.
+      AI_PROVIDER: claude_code
+      CLAUDE_CODE_BIN: applypack-ci-no-such-binary
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: npm start, the route smoke, npm run stop
+        shell: bash
+        run: |
+          export APPLYPACK_DATA_DIR="$RUNNER_TEMP/applypack-data"
+          npm start > "$RUNNER_TEMP/start.log" 2>&1 &
+          for i in $(seq 1 240); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4747/)" = "303" ]; then
+              echo "the dashboard answered after ${i}s"
+              break
+            fi
+            if [ "$i" = 240 ]; then
+              cat "$RUNNER_TEMP/start.log"
+              cat "$APPLYPACK_DATA_DIR/logs/postgres.log" || true
+              exit 1
+            fi
+            sleep 1
+          done
+          npm run smoke:routes
+          npm run stop
+          # ADR 1005: the second start takes the day's encrypted backup.
+          export APPLYPACK_SECRET_STORE=file
+          npm run db > "$RUNNER_TEMP/db.log" 2>&1 &
+          for i in $(seq 1 120); do
+            if ls "$APPLYPACK_DATA_DIR"/snapshots/*.jcbk >/dev/null 2>&1; then echo "the day's backup was taken after ${i}s"; break; fi
+            if [ "$i" = 120 ]; then cat "$RUNNER_TEMP/db.log"; exit 1; fi
+            sleep 1
+          done
+          npm run stop
+          npm run backup -- --verify "$(ls "$APPLYPACK_DATA_DIR"/snapshots/*.jcbk | head -1)"
+          cat "$RUNNER_TEMP/start.log"
+          node -e "
+            const fs = require('node:fs'), path = require('node:path');
+            const dir = process.env.APPLYPACK_DATA_DIR;
+            for (const file of ['applypack.pid', path.join('postgres', 'postmaster.pid')]) {
+              if (fs.existsSync(path.join(dir, file))) { console.error('left behind: ' + file); process.exit(1); }
+            }
+            console.log('stopped cleanly');
+          "
+
+      # ADR 1064 P1-2: the desktop launcher in throwaway folders, attacked —
+      # no cookie, a wrong one, a rebinding Host, a foreign Origin, a proxy, a
+      # WebSocket upgrade — then restarted and run beside the other profile.
+      # Synthetic only; nothing leaves 127.0.0.1.
+      - name: Desktop access drill
+        shell: bash
+        run: npm run drill:desktop

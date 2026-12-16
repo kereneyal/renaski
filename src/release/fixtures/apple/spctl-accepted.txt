@@ -1,0 +1,3 @@
+/synthetic/Renaski-fixture.dmg: accepted
+source=Notarized Developer ID
+origin=Developer ID Application: Synthetic Example (ABCDE12345)

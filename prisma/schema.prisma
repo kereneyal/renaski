@@ -1,0 +1,2564 @@
+// Prisma 7 (ADR 1071): the client is generated into src/generated/prisma as
+// CommonJS TypeScript and compiled with the rest of src; it talks to Postgres
+// through `pg` (@prisma/adapter-pg), so no query engine ships. The address
+// the CLI uses is in prisma.config.ts; the app's comes from config.ts.
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AtsType {
+  GREENHOUSE
+  LEVER
+  ASHBY
+  LARAJOBS_RSS
+  REMOTEOK
+  REMOTIVE
+  ARBEITNOW
+  HN_HIRING
+  WORKABLE
+  SMARTRECRUITERS
+  WEWORKREMOTELY
+  GOLANGPROJECTS
+  JOBICY
+  HN_JOBS
+  WORKINGNOMADS
+  HIMALAYAS
+  RECRUITEE
+  BREEZY
+  BAMBOOHR
+  PINPOINT
+  RIPPLING
+  FOURDAYWEEK
+  // Stage 3b: DOU.ua RSS, one row per query string (category / city / remote / search).
+  DOU
+  // Stage 3b: Djinni RSS, one row per filter string (primary_keyword / employment / region).
+  DJINNI
+  SOLIDJOBS
+  DEVITJOBS
+  LANDINGJOBS
+  JOBTECH
+  PERSONIO
+  TEAMTAILOR
+  ADZUNA
+  FRANCETRAVAIL
+  // §17 stage A: a generic RSS/Atom job feed, atsToken = the feed URL. The
+  // vendor-shaped types above are preferred whenever one of them resolves;
+  // this is the rung below them (ADR 0036).
+  FEED
+  // §17 stage C: a careers page with nothing machine-readable on it. atsToken
+  // is the page URL. It never yields a Job — it hashes the page's text and
+  // says "this changed, have a look", which is what a person checking daily
+  // actually does (ADR 0036).
+  CAREER_PAGE
+  // A careers page that draws its jobs in the browser: the HTML is a loading
+  // shell with no board, no feed and almost no text (TASKS N8). atsToken is
+  // the page URL. The row is watched and never active — the tick has nothing
+  // to read — and the user pastes the page's text to see what changed.
+  BROWSER_PAGE
+  // ADR 0062: rows the user brought in a file (/jobs/import). atsToken is the
+  // source's name as a slug. The row is never active — the tick has nothing
+  // to read — and its jobs carry many employers, each named per row.
+  IMPORT
+  // ADR 0062: a folder on this computer that a tool writes files of rows
+  // into. atsToken is the folder's absolute path; `sourceConfig` holds the
+  // name filter and the column mapping; `source_file` is its ledger. Read on
+  // the tick like any source, with no request made.
+  FOLDER
+  // Phase 8.2: pasted by hand on /jobs/new. One inactive Company row per
+  // employer; runAllFetchers never touches it.
+  MANUAL
+}
+
+enum JobStatus {
+  NEW
+  ALERTED
+  APPLIED
+  DISMISSED
+  SAVED
+}
+
+// ADR 0031: the arrangement a posting names. UNKNOWN = nothing said, not "on-site".
+enum Workplace {
+  REMOTE
+  HYBRID
+  ONSITE
+  UNKNOWN
+}
+
+enum CronRunStatus {
+  RUNNING
+  OK
+  FAILED
+}
+
+enum CandidateStatus {
+  PENDING
+  PROMOTED
+  IGNORED
+  DEAD
+}
+
+model Company {
+  id        Int      @id @default(autoincrement())
+  name      String
+  atsType   AtsType
+  atsToken  String
+  active    Boolean  @default(true)
+  careerUrl String?
+  createdAt DateTime @default(now())
+  jobs      Job[]
+
+  // F4 source health (ADR 0019). Written by the fetchOne wrapper from the
+  // RAW pre-filter result, so the profile filter can never look like a
+  // broken board. Status vocabulary: ok | empty | slug_gone | auth |
+  // rate_limit | server | network | bad_payload | unknown.
+  lastFetchStatus     String?
+  // Streak is inverted on purpose: ok and empty reset it, EVERYTHING else
+  // increments — an error kind added later cannot fall out of it silently.
+  consecutiveFailures Int       @default(0)
+  // Advances only on `ok` (>= 1 posting). An ageing lastOkAt on a reachable
+  // source is the second signal: SmartRecruiters answers 200 + totalFound:0
+  // for every id, so `empty` alone never proves a board is alive.
+  lastOkAt            DateTime?
+  // When the source was last read, whatever it answered: "Last fetch" on
+  // Companies. The newest stored posting stood in for it, and a board read
+  // fine whose postings the filter turned away read "—" for ever (#547).
+  lastFetchedAt       DateTime?
+
+  // §17 stage A — the watchlist (ADR 0036). A company the user chose by
+  // hand, checked on its own interval and shown apart from the rest.
+  watched     Boolean   @default(false)
+  // hour | day | week. Presets, not cron: the interval rides on the hourly
+  // heartbeat and is bounded below by it and by the user's own schedule.
+  checkEvery  String    @default("hour")
+  // When this row is next due. NULL = due now, which is what a fresh row and
+  // a "Check now" both mean. Written after every attempt, failed ones too.
+  nextCheckAt DateTime?
+  // matches | all. `all` keeps and alerts every posting the company puts up,
+  // whatever the base filter and the fit threshold say.
+  alertPolicy String    @default("matches")
+
+  // §17 stage C — the change watch, for CAREER_PAGE rows only. The hash of
+  // the page's text as we last reported it, and when we last said so. The
+  // hash advances only when an alert is actually sent, so a change seen
+  // inside the once-a-day window waits rather than being lost.
+  lastContentHash         String?
+  lastContentAlertAt      DateTime?
+  // A change seen and not reported yet: outside the alert hours, before the
+  // digest time, while Alerts are off, or after a failed send. Kept on the
+  // row because the page may not be read again at an hour that may send it
+  // (a weekly check, a 304), and sent from the top of the fetch tick.
+  pendingContentHash      String?
+  // When the current pending hash was observed. NULL on legacy pending rows,
+  // whose age cannot be reconstructed truthfully.
+  pendingContentChangedAt DateTime?
+
+  // TASKS N8 — BROWSER_PAGE rows: the lines of the page's text as the user
+  // last pasted it (watchlist/paste.ts), the lines that were new against the
+  // paste before, and when. Nothing reads them but the watchlist row.
+  // ADR 0035 (TASKS S31): the validators the last committed read of this
+  // source carried — { url, etag, lastModified, count } — so a restart does
+  // not cost one full read per source, and the worker and "Fetch now" in the
+  // dashboard share them. Written only once the jobs they came with are stored.
+  validator Json?
+
+  // The site's own `Crawl-delay` for our token, read from its robots.txt when
+  // a FEED or CAREER_PAGE row is added (ADR 0035's trigger: rows on any host).
+  // The tick waits at least this long after reading the row; null = none.
+  crawlDelayMs Int?
+
+  pastedLines String[]  @default([])
+  pastedNew   String[]  @default([])
+  pastedAt    DateTime?
+
+  // ADR 0062 — a source whose rows the user brings: `{ mapping, include }`,
+  // which column is the title, the link, the text (datasets/map.ts) and, for
+  // a folder, which file names count. Parsed with zod on every read; NULL on
+  // every other kind of source.
+  sourceConfig Json?
+  sourceFiles  SourceFile[]
+
+  // ADR 1056 — where this row came from and who may switch it. What it covers
+  // is not here: that is source-catalog/registry.ts, by type and token.
+  // `<ATS type>:<token>` when the registry knows the row.
+  catalogKey      String?
+  // system | starter_pack | manual | legacy. legacy = not provably anyone's,
+  // and treated as the person's. The default errs the same way.
+  sourceOrigin    String  @default("manual")
+  // The reconciler may switch this row. Set only on proof it is the system's.
+  locationManaged Boolean @default(false)
+  // The person switched it: nothing here switches it back.
+  manualOverride  Boolean @default(false)
+  // Kept and read whatever the searches say.
+  pinned          Boolean @default(false)
+
+  dismissedPostings      DismissedPosting[]
+  discoverSourceListings DiscoverSourceListing[]
+  discoverSourceRuns     DiscoverSourceRun[]
+
+  @@unique([atsType, atsToken])
+  @@index([active, nextCheckAt])
+  @@map("company")
+}
+
+// ADR 0062 — the ledger of a FOLDER source: one row per file of rows seen in
+// the folder. A file is read once; one whose size or time changed is read
+// again. Renaski never writes into the folder, so this table is where a
+// folder's state lives. Rows go with their source.
+model SourceFile {
+  id        Int       @id @default(autoincrement())
+  companyId Int
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  // The path inside the folder, `/` between its parts on every system.
+  relPath   String
+  // Bytes. A file too large for the column is recorded at the column's
+  // largest value: it is far past what is ever read.
+  size      Int
+  mtime     DateTime
+  // Of the bytes as read; NULL for a file that was never read.
+  sha256    String?
+  // By the file's name: json | jsonl | csv | tsv for a tool's rows,
+  // html | txt | md | pdf | docx for a saved posting (folder-scan.ts:FileKind).
+  kind      String
+  // done | waiting | skipped | failed (datasets/folder-scan.ts:FileStatus).
+  status    String
+  // Why it waits, was skipped or failed, in words for the per-file list.
+  detail    String?
+  // Rows of it handed to the pipeline as jobs.
+  jobCount  Int       @default(0)
+  // Rows of it read so far. A file longer than one look takes waits with this
+  // short of its end, and a file that only grew is read on from here
+  // (folder-scan.ts:judgeFile). 0 unless `sha256` is the hash of the bytes
+  // those rows were read from.
+  rowsRead  Int       @default(0)
+  // The last look that listed it, and the last one that read it.
+  seenAt    DateTime
+  readAt    DateTime?
+  // The first look that did not list it (#478); NULL while it is in the
+  // folder. A row whose file brought no job is deleted a while after.
+  goneAt    DateTime?
+
+  // #448: rows of it a search's filter or a mute turned away, and those the
+  // re-apply window did, with when the soonest such window closes. NULL
+  // turnedAway = read before these were counted. `rulesKey` is the rules they
+  // were judged under (folder-scan.ts:rulesKey): a `done` file with rows
+  // turned away is read again when it differs, or once that window closed.
+  turnedAway       Int?
+  windowTurnedAway Int       @default(0)
+  windowEndsAt     DateTime?
+  rulesKey         String?
+
+  @@unique([companyId, relPath])
+  @@map("source_file")
+}
+
+// #474 — what is kept of a Dismissed posting once the weekly cleanup deletes
+// it: its source, its id and when it was first seen (the job's `fetchedAt`),
+// no text. The tick reads the key as already stored, so a source that still
+// lists the posting does not bring it back to be scored and dismissed again.
+// Deleted 180 days after `seenAt` (jobs/dismissed-store.ts), and with its
+// source.
+model DismissedPosting {
+  companyId  Int
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  externalId String
+  seenAt     DateTime
+
+  @@id([companyId, externalId])
+  @@map("dismissed_posting")
+}
+
+model Job {
+  id                     Int       @id @default(autoincrement())
+  companyId              Int
+  company                Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  externalId             String
+  // ADR 0056: who hires, when the source is not the employer — an aggregator
+  // names the company in a field of its own (Remotive's company_name, Adzuna's
+  // company.display_name …). A vendor board, a feed and a pasted posting ARE
+  // the employer, so it stays NULL there. `employerKey` is employer.ts:
+  // employerKey of whoever hires (this, else the company row's name), written
+  // with every insert; NULL only when an aggregator did not say. Mutes and the
+  // re-apply window match on it.
+  employer               String?
+  employerKey            String?
+  // The file inside a folder source this job came from (ADR 0062), as the
+  // ledger names it; NULL for every other source.
+  sourceFile             String?
+  title                  String
+  url                    String
+  location               String
+  description            String    @db.Text
+  // #162 stage 3 (ADR 0043): when the description was replaced with the
+  // company's own listing, the text it was stored with stays here and the
+  // swap is dated. NULL = never refreshed; "Restore the original" swaps back.
+  descriptionOriginal    String?   @db.Text
+  descriptionRefreshedAt DateTime?
+  postedAt               DateTime
+  // #458: false when the source gave no date (`NormalizedJob.undated`, a
+  // paste), so `postedAt` is when the posting was first seen — the job page
+  // says so and the Posted filter files it under "Date unknown". Rows stored
+  // before the column say true: nothing recorded where their date came from.
+  postedAtKnown          Boolean   @default(true)
+  fetchedAt              DateTime  @default(now())
+
+  // ADR 0031: the structured reading of `location`, which itself is never
+  // rewritten. REMOTE → countries are where the candidate may live;
+  // HYBRID / ONSITE → where the office is. `regions` holds only the markers
+  // the source named (EU, EUROPE, WORLDWIDE, …), never groups derived from
+  // countries. locationSource: structured (the source's own fields) | parsed
+  // (src/location.ts) | null (nothing recognised). A bare "Remote" is
+  // REMOTE with empty countries — the facet shows it as "Unknown".
+  workplace      Workplace @default(UNKNOWN)
+  countries      String[]  @default([])
+  regions        String[]  @default([])
+  locationSource String?
+
+  fitScore        Int?
+  // The posting's OWN numbers (plan §5.1): `salaryCurrency` is ISO-4217 and
+  // `salaryPeriod` one of year|month|week|day|hour. Both null on every row
+  // stored before this change, which means USD a year — what the model used
+  // to convert to silently. src/currency.ts does the arithmetic now.
+  salaryMin       Int?
+  salaryMax       Int?
+  salaryCurrency  String?
+  salaryPeriod    String?
+  // Stage 3e (ADR 0034), France Travail's licence as columns: the offer as
+  // received (art. 5.3, shown whole), the board's last update (art. 4), and
+  // when the daily mirror last asked the board about it (art. 5.2).
+  sourcePayload   Json?
+  sourceUpdatedAt DateTime?
+  sourceCheckedAt DateTime?
+  techMatch       String[]
+  redFlags        String[]
+  summary         String?   @db.Text
+  status          JobStatus @default(NEW)
+  alertedAt       DateTime?
+  // TASKS §16: set when a match was scored outside the alert window, so the
+  // next heartbeat inside it delivers a grouped message instead of twelve
+  // separate ones at 03:00. The row stays NEW and its verdicts are already
+  // in job_score; cleared when it goes out.
+  alertHeldAt     DateTime?
+
+  // Application tracking (Phase 3.4). pipelineStage is orthogonal to status:
+  //   status        = inbox state (NEW / ALERTED / SAVED / DISMISSED / APPLIED)
+  //   pipelineStage = funnel state once you have actually applied
+  // E.g. status=APPLIED + pipelineStage='ghosted' is a valid combo.
+  appliedAt        DateTime?
+  recruiterContact String?
+  pipelineStage    String?
+  applicationNotes String?   @db.Text
+
+  // Stage C: which resume this application went out with. The text snapshot is
+  // not redundant with the FK — "Upload a new version" rewrites the bytes of
+  // the SAME resume row, so an id alone would name v3 and hand back v5's
+  // words. Same reasoning (and same shape) as ResumeMatch.resumeText.
+  appliedResumeId      Int?
+  appliedResume        Resume? @relation(fields: [appliedResumeId], references: [id], onDelete: SetNull)
+  appliedResumeVersion Int?
+  appliedResumeText    String? @db.Text
+
+  // Phase 7.1: labels of Profile.priorityRules that matched this job at
+  // classify-time and bumped fitScore to the rule's floor. Empty when no
+  // rule applied. Surfaced as a badge on /jobs/:id.
+  priorityRulesApplied String[] @default([])
+
+  // F1 (ADR 0016): last liveness-ladder verdict. liveness is
+  // active | expired | uncertain; livenessCode is the machine reason.
+  liveness          String?
+  livenessCode      String?
+  livenessCheckedAt DateTime?
+
+  // F3 (ADR 0018): SimHash of the description, and the earlier job at ANOTHER
+  // company this one near-duplicates. Annotation only — nothing is merged or
+  // hidden, so a wrong link costs a confusing note and nothing else.
+  descriptionSimhash BigInt?
+  crossListedOfJobId Int?
+  crossListedOf      Job?    @relation("CrossListing", fields: [crossListedOfJobId], references: [id], onDelete: SetNull)
+  crossListings      Job[]   @relation("CrossListing")
+
+  resumeMatches        ResumeMatch[]
+  verifications        JobVerification[]
+  documents            JobDocument[]
+  researchFacts        ResearchFact[]
+  interviewRounds      InterviewRound[]
+  interactions         Interaction[]
+  outreachDrafts       OutreachDraft[]
+  offer                Offer?
+  briefs               PostingBrief[]
+  coverLetters         CoverLetter[]
+  stageEvents          JobStageEvent[]
+  tasks                Task[]
+  notices              Notice[]
+  scores               JobScore[]
+  screenings           Screening[]
+  pack                 ApplicationPack?
+  duplicateLeft        DuplicateDecision[]   @relation("DuplicateLeft")
+  duplicateRight       DuplicateDecision[]   @relation("DuplicateRight")
+  // ADR 1059: the hiring intelligence briefs read from this job's posting.
+  hiringBriefs         HiringBrief[]
+  discoverListings     DiscoverListing[]
+  assistedApplyPackets AssistedApplyPacket[]
+
+  @@unique([companyId, externalId])
+  // Postgres does not index the referencing side of a foreign key: without
+  // these, every job delete scans job for cross-listings and every resume
+  // delete scans job for applications (audit 2026-09-10, DATA-2).
+  @@index([crossListedOfJobId])
+  @@index([appliedResumeId])
+  @@index([status, fetchedAt])
+  // Delivery reads the held rows on every heartbeat; almost always none.
+  @@index([alertHeldAt])
+  @@index([pipelineStage, appliedAt])
+  // The dedup scan reads fingerprints from the last 90 days.
+  @@index([fetchedAt, descriptionSimhash])
+  // /jobs facets: `countries hasSome` / `regions hasSome` use the GIN indexes.
+  @@index([countries], type: Gin)
+  @@index([regions], type: Gin)
+  @@index([workplace])
+  // The mute gate, the re-apply window and the /jobs hiding (ADR 0056).
+  @@index([employerKey])
+  @@map("job")
+}
+
+// ADR 0028: what ONE active search thought of one posting. The classifier
+// returns every search's verdict in a single reply, and each entry lands here.
+// Job.fitScore and the other classifier columns keep the BEST-OF row, so every
+// list, sort, badge and digest written against Job renders unchanged — the
+// profile that won is named here, not there.
+model JobScore {
+  id        Int     @id @default(autoincrement())
+  jobId     Int
+  job       Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  profileId Int
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  fitScore             Int
+  locationMatch        Boolean
+  techMatch            String[]
+  redFlags             String[]
+  summary              String?  @db.Text
+  // Labels of this profile's priorityRules that lifted the score (phase 7.1).
+  priorityRulesApplied String[] @default([])
+  // ADR 1012: how the code summed the score — each dimension's grade, quote,
+  // weight and credit, the weights' version and the model's own number.
+  // NULL for a verdict scored on the model's number alone.
+  breakdown            Json?
+
+  scoredAt DateTime @default(now())
+
+  // One verdict per (posting, search) — a re-classify updates in place.
+  @@unique([jobId, profileId])
+  // The /jobs chips filter by profile and rank by that profile's score.
+  @@index([profileId, fitScore])
+  @@map("job_score")
+}
+
+model CronRun {
+  id           Int           @id @default(autoincrement())
+  name         String
+  startedAt    DateTime      @default(now())
+  finishedAt   DateTime?
+  status       CronRunStatus @default(RUNNING)
+  stats        Json?
+  errorMessage String?
+
+  @@index([name, startedAt])
+  @@index([startedAt])
+  @@map("cron_run")
+}
+
+// The search funnel's daily rollup (src/funnel.ts): every fetch tick's
+// counters summed per UTC day. Kept after the runs themselves are pruned at
+// 90 days, so the funnel can look further back than the run list.
+model FunnelDay {
+  day       DateTime @id @db.Date
+  counts    Json
+  updatedAt DateTime @updatedAt
+
+  @@map("funnel_day")
+}
+
+// One AI attempt (ADR 0055): which engine and model, for which feature, how it
+// ended, and what the vendor said it spent — metadata only, never a prompt or
+// a reply. A token count the vendor did not report is NULL, never 0. Money is
+// in micro-dollars: ours from src/ai-prices.ts, and the vendor's own figure
+// beside it. `billing` decides the total a row joins; the three are never added.
+model AiCall {
+  id                 Int      @id @default(autoincrement())
+  at                 DateTime @default(now())
+  durationMs         Int
+  engine             String
+  // Asked for ('' = the CLI's default), and what the vendor says ran.
+  model              String
+  resolvedModel      String?
+  feature            String
+  outcome            String
+  viaFallback        Boolean  @default(false)
+  billing            String
+  inputTokens        Int?
+  cacheWriteTokens   Int?
+  cacheWrite1hTokens Int?
+  cacheReadTokens    Int?
+  outputTokens       Int?
+  webSearches        Int?
+  costMicroUsd       Int?
+  reportedMicroUsd   Int?
+  priceAsOf          String?
+  // What the call was for, where the caller knows; no foreign key, so the
+  // history outlives a deleted job or resume.
+  jobId              Int?
+  resumeId           Int?
+  // The application pack whose preparation made the call (ADR 0063, #487);
+  // NULL for every other call and for the calls made before the column.
+  packId             Int?
+
+  @@index([at])
+  @@index([jobId])
+  @@index([packId])
+  // The estimate under a button reads the last twenty of one feature.
+  @@index([feature, at])
+  @@map("ai_call")
+}
+
+// #412: the last engine trial per engine and model — scored postings read
+// again on that one engine, beside the scores on record. Only the counts are
+// kept (web/engine-trial.ts:TrialReport); nothing about a posting is.
+model EngineTrial {
+  engine       String
+  // As the classifier slot named it ('' = the CLI's default).
+  model        String
+  at           DateTime @default(now())
+  postings     Int
+  compared     Int
+  agreed       Int
+  falseMatches Int
+  missed       Int
+  meanDistance Float?
+  msPerPosting Int?
+  unparsed     Int
+  failed       Int
+  stale        Int
+  // Pairs whose score on record this same engine and model wrote (#572).
+  sameModel    Int      @default(0)
+
+  @@id([engine, model])
+  @@map("engine_trial")
+}
+
+// Singleton table — always one row with id=1.
+model AppSettings {
+  id                             Int       @id @default(1)
+  telegramEnabled                Boolean   @default(false)
+  activeProfileId                Int?
+  activeProfile                  Profile?  @relation(fields: [activeProfileId], references: [id], onDelete: SetNull)
+  // Classifier mode: 'single' = full classifier only;
+  // 'two_stage' = short prefilter prompt, full classifier only on yes.
+  classifierMode                 String    @default("single")
+  // Phase 3.4 toggles
+  applicationTrackingEnabled     Boolean   @default(true)
+  staleApplicationsDigestEnabled Boolean   @default(true)
+  // Phase 3.2 toggle
+  hnParserEnabled                Boolean   @default(false)
+  // Phase 4.1: list of AtsType values to skip in runAllFetchers, e.g.
+  // ["LEVER","ARBEITNOW"]. Empty array = all enabled. Coexists with
+  // per-Company.active so users can disable a whole source family with
+  // one click without flipping each company toggle.
+  disabledSources                String[]  @default([])
+  // Phase 4.2: discovery toggle (gates auto-creation of CompanyCandidate
+  // rows from HN comments and the weekly probe job).
+  discoveryEnabled               Boolean   @default(false)
+  // Phase 7.7: master pause for new-job ingestion. When false, the hourly
+  // fetch tick and the monthly HN pull exit early ("fetching-paused" in
+  // /runs). Digest, stale nudge, cleanup, discovery probe, and the
+  // dashboard keep running — this is the "stop the pipeline without
+  // touching docker" switch. Default FALSE by user choice: deployments
+  // (and the existing row, backfilled by the migration) start paused;
+  // enable from /settings → "Job fetching" when ready.
+  fetchingEnabled                Boolean   @default(false)
+  // AI engine chain (ADR 0013/0014): { order: [provider ids by priority],
+  // models: { <id>: { classifier, resume } } }. The first usable engine
+  // serves each call; the rest are automatic fallbacks. NULL = follow .env
+  // (AI_PROVIDER seeds a one-engine chain).
+  aiEngine                       Json?
+  // Per-engine credentials (ADR 0027): { <provider id>: "<secret>" }, stored
+  // in plaintext so the dashboard can take a pasted key instead of a .env
+  // edit. NULL / a missing entry = fall back to the .env variable. Read only
+  // through settings.ts:getAiKeys — never joined into AppSettingsView, so a
+  // secret cannot ride along with an ordinary settings read.
+  aiKeys                         Json?
+  // Stage 3e (ADR 0034): credentials for the keyed job sources (Adzuna,
+  // France Travail) — {SOURCE: {field: secret}}, same rules as aiKeys: read
+  // only through its accessor, never rendered in full, never logged.
+  sourceKeys                     Json?
+  // Retired in 2.21.0: the per-day run counters the ai_call ledger replaced
+  // (ADR 0055). Nothing reads or writes it; the column goes in a later
+  // release, so a rollback to 2.20 still finds it.
+  aiUsage                        Json?
+  // Tell me when a newer version is out (TASKS N9): off by default — it is
+  // one request a week to GitHub's releases API, the only one Renaski
+  // makes about itself. `latestVersion` is the last release it saw.
+  updateCheck                    Boolean   @default(false)
+  // ADR 1056: how far the source catalog acts here (source-catalog/rollout.ts).
+  sourceRollout                  String    @default("ui")
+  // Catalog keys of system sources the person deleted: not created again.
+  sourceDeclined                 String[]  @default([])
+  latestVersion                  String?
+  latestCheckedAt                DateTime?
+  // ADR 0055: a monthly ceiling on BILLED AI money, in cents; null = none.
+  // It warns at 80 % and 100 % on the alert channels and never stops a call.
+  // `aiBudgetAlerted` is the last warning sent, "YYYY-MM:80" / "YYYY-MM:100".
+  aiBudgetCents                  Int?
+  aiBudgetAlerted                String?
+  // TASKS S1: the OpenAI-compatible engine's server, set on the AI tab; null =
+  // OPENAI_BASE_URL from .env (api.openai.com by default). A local server
+  // (Ollama, LM Studio, llama.cpp) needs no key and costs nothing (ADR 0055).
+  openAiBaseUrl                  String?
+  // ADR 0057: the local engine's Ollama root (null = OLLAMA_URL) and the
+  // context window it asks for per call (null = 16 384 tokens).
+  localAiUrl                     String?
+  localContextTokens             Int?
+  // ADR 0056: turn new postings away at a company applied to in the last N
+  // days (30 / 60 / 90 / 180); null = off. `employersFilledAt` is when
+  // init.ts gave the rows stored before Job.employerKey theirs; null = the
+  // next worker boot does it.
+  reapplyDays                    Int?
+  employersFilledAt              DateTime?
+  // F4 (ADR 0019): one digest line when a source crosses the failure
+  // streak. Default TRUE — the alert adds a signal, never suppresses a job.
+  sourceHealthAlerts             Boolean   @default(true)
+  // F8.1: standing angle inputs for the cover-letter card ({ whyCompany,
+  // problem, approach, notes }), saved on every generation so the user
+  // never retypes them. Parse with readCoverAngles (resume/prompts.ts).
+  coverAngles                    Json?
+  // ADR 0025: ordered work columns [{key,label}] between the fixed
+  // 'applied' entry and the fixed rejected/ghosted exits. null = defaults.
+  pipelineStages                 Json?
+  // TASKS §16: when the search runs and when alerts arrive, as one JSON
+  // object — { timezone, fetch: {every,from,to,days}, alerts:
+  // {mode,from,to,days,digestAt} }. NULL means the defaults in
+  // src/user-schedule.ts, which are exactly today's behaviour: hourly,
+  // around the clock, alerts the moment a match is scored. The cron is
+  // untouched; this is read by a pure gate on every heartbeat.
+  schedule                       Json?
+  // First-run wizard (docs/onboarding-plan.md §2): NULL sends `/` to
+  // /welcome. Set by the wizard's last step or "Skip setup"; the migration
+  // backfills existing deployments so nobody is walked through setup twice.
+  setupCompletedAt               DateTime?
+  // The wizard steps the person chose to skip (welcome-steps.ts:SKIPPABLE_STEPS):
+  // a skipped step counts as done, so setup does not keep returning to it.
+  welcomeSkipped                 String[]  @default([])
+  // This install's identity, written once at first boot. Its only job is to
+  // seed the cron minute (src/schedule.ts): every deployment ships the same
+  // seed data, so without it every install would tick at the same second
+  // against the same boards. Never leaves the database.
+  instanceId                     String    @default(uuid())
+  // TASKS §19 (ADR 0049): employer mode — a Screening section that ranks a
+  // folder of resumes against one position. Off by default; the routes and
+  // the menu item exist only while it is on, and the worker never reads it.
+  // `screeningRetentionDays` is how long a screening and its files are kept
+  // before the cleanup cron deletes them (ADR 0048).
+  employerMode                   Boolean   @default(false)
+  screeningRetentionDays         Int       @default(90)
+  // ADR 1018: how long the activity log is kept (NULL = for ever, the
+  // default) and how many days a dismissed posting's text stays (was a
+  // fixed 30). Read by the cleanup job.
+  activityRetentionDays          Int?
+  dismissedRetentionDays         Int       @default(30)
+  // ADR 1026: which local notices the person wants, quiet hours and the
+  // digest hour (src/notifications/model.ts:NoticePrefsSchema). NULL = the
+  // defaults.
+  noticePrefs                    Json?
+  // ADR 0061: the language the interface is written in — a code from
+  // src/i18n/locale.ts. NULL = never chosen: English, with the browser's
+  // language offered once (web/language.ts). Interface only; prompts and
+  // what a model writes do not follow it.
+  locale                         String?
+  // ADR 0063: application packs — whether the worker prepares them, for which
+  // postings, how many a day, and what an unattended edit may touch
+  // (src/pack/settings.ts). NULL = off, which is every install until its
+  // owner switches it on.
+  pack                           Json?
+  // #487: the address the person opens the dashboard at, so a message can link
+  // to a job (src/notify/dashboard-link.ts). NULL = messages carry no such link.
+  dashboardUrl                   String?
+  // ADR 1012: the weights of the six fit dimensions (src/fit/weighted.ts),
+  // changed only through an approved scoring.weights.change. NULL = the
+  // spec's 30 / 20 / 15 / 15 / 10 / 10.
+  fitWeights                     Json?
+  // ADR 1038: Gmail search query and bounded scan preferences. OAuth tokens
+  // never go here; they live in the system secret store.
+  gmailScan                      Json?
+  // ADR 1050: the last successful SpeakApp inbox metadata refresh, so a
+  // page-open refresh runs at most once per cooldown (src/speakapp/inbox.ts).
+  // NULL = never refreshed. No recording content lives here.
+  speakappRefreshedAt            DateTime?
+  // ADR 1055 stage 3: when the person last marked Company monitoring as seen
+  // ("Mark as seen" on the Overview). NULL = never; the Overview then counts
+  // the last seven days. A GET never writes it.
+  monitorSeenAt                  DateTime?
+  // Compensation & market data sync preferences (src/compensation/model.ts).
+  // APIFY_TOKEN lives in the system secret store, never here.
+  compSync                       Json?
+  // ADR 1060 phase 2: the adaptive engine's switch, cost mode, consents and
+  // update preference — src/adaptive-ai/activation.ts:readAdaptiveSettings.
+  // NULL = off: the engine chain runs exactly as the AI tab set it.
+  adaptiveAi                     Json?
+  // ADR 1065: Comeet public careers-widget adapter kill switch for Job Discovery.
+  // Off by default until pilot provenance and source-policy checks pass.
+  discoverComeetEnabled          Boolean   @default(false)
+  updatedAt                      DateTime  @updatedAt
+
+  @@map("app_settings")
+}
+
+// ADR 0056: a company the user does not want to see. `key` is
+// employer.ts:employerKey of the name, so "Acme, Inc." in one feed and "ACME"
+// in another are one mute. It turns new postings away before any AI and hides
+// the stored ones on /jobs; it never changes a job's status, and deleting the
+// row undoes both.
+model CompanyMute {
+  key       String   @id
+  name      String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@map("company_mute")
+}
+
+model CompanyCandidate {
+  id           Int             @id @default(autoincrement())
+  // Best-guess company name (may be null for slug-only finds).
+  name         String?
+  atsType      AtsType
+  atsToken     String
+  // Where we discovered it: "hn-2026-04", "manual", "greenhouse-list", ...
+  source       String
+  sourceUrl    String?
+  // Free-form one-liner explaining why we flagged it.
+  signal       String?
+  // Last probe result: how many jobs the ATS endpoint returned.
+  jobsSeen     Int             @default(0)
+  status       CandidateStatus @default(PENDING)
+  notes        String?
+  discoveredAt DateTime        @default(now())
+  promotedAt   DateTime?
+
+  @@unique([atsType, atsToken])
+  @@index([status, discoveredAt])
+  @@map("company_candidate")
+}
+
+/// Where alerts go (ADR 0041): a Telegram bot + chat, or a Discord webhook.
+enum NotificationKind {
+  TELEGRAM
+  DISCORD
+}
+
+model NotificationTarget {
+  id         Int              @id @default(autoincrement())
+  kind       NotificationKind @default(TELEGRAM)
+  name       String
+  /// Telegram only.
+  botToken   String?
+  chatId     String?
+  /// Discord only — a secret: anyone holding it can post to the channel.
+  webhookUrl String?
+  active     Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  lastUsed   DateTime?
+  profiles   Profile[]
+
+  // One row per destination (ADR 0053): the same bot and chat, or the same
+  // webhook, added twice used to be two active rows and every alert twice.
+  // NULLs are distinct to Postgres, so a Telegram row never collides with a
+  // Discord one.
+  @@unique([botToken, chatId])
+  @@unique([webhookUrl])
+  @@map("notification_target")
+}
+
+model Profile {
+  id                   Int                 @id @default(autoincrement())
+  name                 String
+  // Stack tags — case-insensitive substring match on title/description.
+  // stackRequired = REAL TECH (programming languages, frameworks, runtimes).
+  //   The role MUST actually use one of these.
+  // roleTypes     = job category hints (full-stack, backend, frontend).
+  //   Used for the base filter so we don't drop "Senior Full-Stack" jobs
+  //   on title alone — but Claude is told explicitly that a role-type
+  //   keyword by itself is NOT a tech match.
+  stackRequired        String[]
+  roleTypes            String[]            @default([])
+  stackNiceToHave      String[]
+  stackExclude         String[]
+  // Free-form context appended to Claude prompt
+  notes                String?             @db.Text
+  // Seniority tags: senior, staff, lead, principal, mid, junior, etc.
+  seniority            String[]
+  // Where this search hunts (ADR 0032). `countries` are ISO-2 codes and
+  // `regions` group codes from src/countries.json, stored as the user picked
+  // them (a group stays a group, never 27 codes); both empty = anywhere.
+  // `workplace` lists the arrangements the search accepts; empty = any.
+  // `onsiteCities` keeps city-level precision for hybrid / on-site roles.
+  countries            String[]            @default([])
+  regions              String[]            @default([])
+  workplace            Workplace[]         @default([REMOTE])
+  onsiteCities         String[] // e.g. ["Austin, TX","Berlin"]
+  // Stage 4 (ADR 0033): where the candidate LIVES (ISO-2, null = not said)
+  // and whether they would move — no | yes | sponsorship. `countries` is a
+  // wish, `residence` is a fact; the classifier weighs them separately.
+  residence            String?
+  relocation           String              @default("no")
+  // Thresholds
+  minSalaryUsd         Int                 @default(0) // 0 = don't filter on salary
+  // ADR 1008: the floor as the person wrote it (₪30,000 a month). The route
+  // derives minSalaryUsd from it at save time, through src/currency.ts.
+  minSalaryAmount      Int                 @default(0)
+  minSalaryCurrency    String              @default("USD")
+  minSalaryPeriod      String              @default("year")
+  // ADR 1008: phrases that turn a posting away, title or text, before any AI.
+  dealBreakers         String[]            @default([])
+  minFitScore          Int                 @default(70)
+  // Phase 7.1: opinionated post-Claude overrides — array of
+  // { label, techsAny[], regionsAny[], minFitFloor } objects validated
+  // by `parsePriorityRules` in src/priority-rules.ts. When a job matches
+  // a rule (≥1 tech in title/description AND ≥1 region in location),
+  // fitScore is clamped up to the rule's floor and location_match is
+  // forced true. Lets you say "PHP roles posted as remote-US must score
+  // ≥90 even if the JD is bare-bones" without trying to convince Claude.
+  priorityRules        Json                @default("[]")
+  // ADR 0028: several searches run at once. `active` is the switch — a job is
+  // scored against every active profile in ONE classifier call, and each row
+  // gates its own alerts with its own minFitScore. AppSettings.activeProfileId
+  // stays as the PRIMARY (defaults, preselects); the primary is always active.
+  active               Boolean             @default(false)
+  // Where alerts for this profile go. null → broadcast to all active targets.
+  notificationTargetId Int?
+  notificationTarget   NotificationTarget? @relation(fields: [notificationTargetId], references: [id], onDelete: SetNull)
+  // The resume this search hunts with: "jobs I'd apply to with THIS CV".
+  // Preselects the resume on a job page (src/resume/pick.ts). SetNull, not
+  // Cascade — a profile owns regions, thresholds, rules and alert routing
+  // that no resume can speak for, so deleting the file must not delete the
+  // search; the preselect falls back to skill overlap, as before the link.
+  resumeId             Int?
+  resume               Resume?             @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  // Back-relation for AppSettings.activeProfileId
+  activeFor AppSettings[]
+  jobScores JobScore[]
+
+  @@index([active])
+  @@map("profile")
+}
+
+// Phase 8.1: uploaded resumes. `text` is the plain-text extraction
+// (docx/md/txt) every AI call reads; `original` keeps the uploaded bytes
+// for download. The scan fields are filled by scanResume() and stay null
+// until the first successful scan.
+model Resume {
+  id              Int            @id @default(autoincrement())
+  name            String
+  sourceFilename  String
+  mimeType        String
+  original        Bytes
+  // The file the person uploaded, once a Save as vN has put a file Renaski
+  // wrote in `original` (#590): "Download original" hands this one back. NULL
+  // while `original` is still the upload; the next upload clears it.
+  uploadFile      Bytes?
+  uploadName      String?
+  uploadMime      String?
+  text            String         @db.Text
+  // Bumped on "Upload new version"; matches record the version they scored.
+  version         Int            @default(1)
+  isDefault       Boolean        @default(false)
+  // The /target scratch row: replaced in place on every ephemeral compare,
+  // excluded from every list and picker.
+  hidden          Boolean        @default(false)
+  scannedAt       DateTime?
+  title           String?
+  seniority       String?
+  yearsExperience Int?
+  skills          String[]       @default([])
+  // Subset of skills: the 2-5 core languages/frameworks of the candidate's
+  // day-to-day work. Feeds Profile.stackRequired via "Fill from resume".
+  primarySkills   String[]       @default([])
+  roleTypes       String[]       @default([])
+  // The sectors the roles were in ("fintech", "e-commerce", "healthtech"),
+  // read by the scan and compared with the posting brief's industry
+  // (resume/domain.ts, ADR 0046). Empty until the resume is scanned again.
+  industries      String[]       @default([])
+  summary         String?        @db.Text
+  // [{ section, issue, fix }] — job-agnostic ATS / recruiter problems.
+  issues          Json           @default("[]")
+  // The resume as a JSON Resume subset (ADR 0039), read by its own call
+  // (resume/structure.ts, since v1.66.0) when the render page's button asks,
+  // and guarded verbatim against `text` before it is stored. NULL means it was
+  // never read or the guard emptied it; the render page then falls back to
+  // structure-from-text.ts. Never a source of truth — `text` is.
+  structure       Json?
+  // [{ question, answer, answeredAt }] — the metrics the strength review asked
+  // for and the candidate supplied. On the RESUME, not the review row: an
+  // answer is a fact about this document and has to outlive the run that
+  // asked (ADR 0030 phase 3).
+  answers         Json           @default("[]")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  matches         ResumeMatch[]
+  reviews         ResumeReview[]
+  coverLetters    CoverLetter[]
+  // Searches that hunt with this resume (Profile.resumeId).
+  profiles        Profile[]
+  // Applications sent with this resume (Job.appliedResumeId).
+  appliedTo       Job[]
+
+  @@map("resume")
+}
+
+// Phase 8.1: one AI comparison of a resume against a job posting.
+// keywords = [{ term, priority 1-4, requirement must|preferred|nice|context,
+//               primary, status present|add|ask_user|cannot_claim, aliases,
+//               where, note, elsewhere }]
+// actions  = [{ section, where, what, why, priority high|medium|low }]
+// removals = [{ section, where, what, why }] — what to delete or shorten
+// Since phase 9 (ADR 0012) matchScore is computed by src/resume/score.ts from
+// the keyword statuses + alignment — the model never sets the number.
+/// One on-demand strength review of a resume, judged on its own with no job
+/// posting (docs/resumes-plan.md §B). History is kept: a row per run makes the
+/// version-over-version trend free.
+model ResumeReview {
+  id            Int      @id @default(autoincrement())
+  resumeId      Int
+  resume        Resume   @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  // The version that was judged — a review goes stale when the resume moves on.
+  resumeVersion Int      @default(1)
+  model         String
+  // Computed by review-score.ts from the grades; the model never sets it (ADR 0012).
+  reviewScore   Int
+  headline      String   @db.Text
+  // [{ dimension, grade strong|ok|weak, why, evidence[] }]
+  grades        Json
+  // [{ priority, dimension, issue, why, fix, example, ask, quote }]
+  advice        Json
+  strengths     String[] @default([])
+  // ReviewBreakdown from review-score.ts, plus the promptVersion marker.
+  breakdown     Json     @default("{}")
+  createdAt     DateTime @default(now())
+
+  @@index([resumeId, createdAt])
+  @@map("resume_review")
+}
+
+model ResumeMatch {
+  id               Int      @id @default(autoincrement())
+  jobId            Int
+  job              Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeId         Int
+  resume           Resume   @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  resumeVersion    Int      @default(1)
+  // Snapshot of the text that was judged, so highlights stay true after the
+  // resume moves on. `draft` = text came from the in-browser editor, not a
+  // stored version.
+  resumeText       String   @default("") @db.Text
+  // The name of the file that was judged. The launchers' scratch row is
+  // renamed by every upload, so without it every one-off comparison would
+  // show the latest file's name. Real resumes show their live name instead.
+  resumeName       String   @default("")
+  draft            Boolean  @default(false)
+  model            String
+  matchScore       Int
+  summary          String   @db.Text
+  strengths        String[] @default([])
+  redFlags         String[] @default([])
+  // Soft concerns — displayed, never scored (scoring v3). Red flags cost points;
+  // cautions exist so the model has somewhere to put style/domain observations.
+  cautions         String[] @default([])
+  keywords         Json
+  actions          Json
+  removals         Json     @default("[]")
+  // Deterministic score breakdown (ScoreBreakdown in score.ts); {} on pre-9 rows.
+  breakdown        Json     @default("{}")
+  // [{ requirement, status pass|unknown|fail, note }] — gates shown outside the score.
+  hardRequirements Json     @default("[]")
+  createdAt        DateTime @default(now())
+
+  @@index([jobId, createdAt])
+  @@index([resumeId, createdAt])
+  @@map("resume_match")
+}
+
+// Phase 9: candidate facts confirmed or denied by the user in response to
+// "ask_user" keywords. Global (single-user app), keyed by lowercase term.
+// Confirmed facts count as evidence in later matches; denied terms are
+// always cannot_claim and never asked again.
+model CandidateFact {
+  id        Int      @id @default(autoincrement())
+  term      String   @unique // lowercase canonical, e.g. "azure"
+  status    String // confirmed | denied
+  note      String? // user's context: where / when / what
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("candidate_fact")
+}
+
+// F8 (ADR 0021): one generated cover letter, gated by fact-check.ts before it
+// is ever stored (only pass|warn rows exist; a blocked letter is never
+// persisted). `kind` is reserved for F16 email drafts. `editedText` holds the
+// user's manual edit of `text`; gateVerdict/gateNotes track the LAST gate run
+// (generation, or warn-only re-check on a manual save).
+model CoverLetter {
+  id               Int           @id @default(autoincrement())
+  jobId            Int
+  job              Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeId         Int
+  resume           Resume        @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  resumeVersion    Int           @default(1)
+  kind             String        @default("letter")
+  tone             String        @default("warm")
+  // Who the letter greets, as typed on the job page ('' = the team); NULL on
+  // rows from before #581 and from /letter and packs, which ask no one.
+  addressee        String?
+  text             String        @db.Text
+  editedText       String?       @db.Text
+  model            String
+  promptVersion    Int
+  keywordsUsed     String[]      @default([])
+  gapsAcknowledged String[]      @default([])
+  // Whether a stored verification's companySnapshot fed the prompt.
+  usedVerification Boolean       @default(false)
+  // pass | warn from generation; block is reachable only through a manual
+  // edit (generation never persists a blocked letter).
+  gateVerdict      String
+  gateNotes        String[]      @default([])
+  createdAt        DateTime      @default(now())
+  claimReviews     ClaimReview[]
+
+  @@index([jobId, createdAt])
+  @@index([resumeId])
+  @@map("cover_letter")
+}
+
+/// A second model's reading of a text against the verified claims (ADR 1019).
+/// Advice only: it never approves, blocks or edits. It belongs to the exact
+/// text it read (reviewedHash); an edit makes it stale.
+model ClaimReview {
+  id            Int          @id @default(autoincrement())
+  coverLetterId Int?
+  coverLetter   CoverLetter? @relation(fields: [coverLetterId], references: [id], onDelete: Cascade)
+  reviewedHash  String
+  /// ReviewFinding[] (claim-review/model.ts), anchored before it is stored.
+  findings      Json
+  /// How many sentences need a look (nothing backs them, or they say more than their support).
+  needsLook     Int
+  /// Sentences the reply named that are not in the text.
+  dropped       Int          @default(0)
+  claimsGiven   Int
+  model         String
+  promptVersion Int
+  createdAt     DateTime     @default(now())
+
+  @@index([coverLetterId, createdAt])
+  @@map("claim_review")
+}
+
+// F5 (ADR 0024): append-only funnel history — one row per pipelineStage
+// transition, written in the same $transaction as the stage update (the
+// two web write sites only; the worker never writes stages). Never
+// updated; rows leave only via the job's cascade, and cleanup-job skips
+// jobs that have a pipelineStage.
+// ADR 0063: what the worker prepared for one posting with nobody watching —
+// where it stopped and why, or the tailored resume as a file. One row per
+// posting, and the row is the queue as well (status = queued): no second
+// table, no broker. A posting's row goes when the posting does.
+model ApplicationPack {
+  id              Int       @id @default(autoincrement())
+  jobId           Int       @unique
+  job             Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  // queued | running | ready | stopped | failed (src/pack/store.ts)
+  status          String    @default("queued")
+  // Who asked for the preparing this row holds: auto (the tick queued it) |
+  // manual (the person asked — also for a pack the tick queued, once they
+  // start it over). Only auto counts toward the daily limit.
+  trigger         String
+  // The step a running pack is on (src/pack/gate.ts:PREPARE_STEPS) — what
+  // the page says while it waits.
+  step            String?
+  // Where it stopped (src/pack/gate.ts) and the sentence that says why; on a
+  // failed row `why` is what went wrong.
+  stop            String?
+  why             String?   @db.Text
+  // What it read. No foreign keys on purpose: the row keeps saying what it
+  // did after a comparison or a resume is deleted.
+  resumeId        Int?
+  resumeName      String?
+  // The comparison of the resume as it stood, and the one of the tailored
+  // text — the row the Tailor page opens to go on from here.
+  matchId         Int?
+  tailoredMatchId Int?
+  verificationId  Int?
+  coverLetterId   Int?
+  // The text before and after, what was applied, left out or could not be
+  // placed, and the checks that failed (src/pack/view.ts reads it).
+  baseText        String?   @db.Text
+  text            String?   @db.Text
+  edits           Json      @default("{}")
+  scoreBefore     Int?
+  scoreAfter      Int?
+  // The file as prepared: the person's own .docx with the edits written in,
+  // or the clean version with its PDF. Bytes, not a recipe: the resume's file
+  // can be replaced and the renderer changes between releases, and "what did
+  // I send them" has to have one answer a month later.
+  docx            Bytes?
+  pdf             Bytes?
+  // own | clean
+  document        String?
+  fileName        String?
+  // The person said this file went out. From then on the row never changes.
+  sentAt          DateTime?
+  // The grouped "packs ready" message carried it.
+  notifiedAt      DateTime?
+  queuedAt        DateTime  @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+
+  // The runner takes the oldest queued row; the limit counts today's auto rows.
+  @@index([status, queuedAt])
+  @@map("application_pack")
+}
+
+// ADR 1010: a follow-up the person set themselves — "write to the recruiter
+// on Thursday". Internal only (spec §8: tasks and reminders are automatic);
+// nothing here sends anything. A task may name a job or stand alone; it goes
+// with its job.
+model Task {
+  id               Int             @id @default(autoincrement())
+  jobId            Int?
+  job              Job?            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  // ADR 1033: the person a follow-up is about; the task stays when the contact goes.
+  contactId        Int?
+  contact          Contact?        @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  // ADR 1047: the interview round this follow-up came from; the task goes with the round.
+  interviewRoundId Int?
+  interviewRound   InterviewRound? @relation(fields: [interviewRoundId], references: [id], onDelete: Cascade)
+  title            String
+  dueOn            DateTime        @db.Date
+  // high | normal | low (followups/model.ts:PRIORITIES)
+  priority         String          @default("normal")
+  doneAt           DateTime?
+  createdAt        DateTime        @default(now())
+  notices          Notice[]
+
+  @@index([doneAt, dueOn])
+  @@index([jobId])
+  @@index([contactId])
+  @@index([interviewRoundId])
+  @@map("task")
+}
+
+model JobStageEvent {
+  id         Int      @id @default(autoincrement())
+  jobId      Int
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  fromStage  String?
+  toStage    String? // null = stage cleared from the tracking card
+  occurredOn DateTime @db.Date // real-world event day; recordedAt is the write time
+  recordedAt DateTime @default(now())
+  source     String // ui | backfill | correction (F17 adds reply)
+
+  @@index([jobId, recordedAt])
+  @@map("job_stage_event")
+}
+
+// Phase 8.2: ghost-job / scam check of one posting, done with web search.
+// evidence = [{ check, finding, url, signal legit|ghost|scam|neutral|unverified }]
+// ADR 0044: the posting read once, on its own — no resume in the prompt, so
+// the reply is a property of the posting and survives every resume edit.
+// `postingHash` covers title + description, so a refreshed description
+// (ADR 0043) asks for a new brief instead of reusing a stale one.
+model PostingBrief {
+  id            Int      @id @default(autoincrement())
+  jobId         Int
+  job           Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  model         String
+  promptVersion Int
+  postingHash   String
+  brief         Json
+  createdAt     DateTime @default(now())
+
+  // The memo key, not merely an index: two comparisons of one posting
+  // starting together both missed the lookup and both paid for a brief.
+  @@unique([jobId, postingHash, promptVersion])
+  @@map("posting_brief")
+}
+
+model JobVerification {
+  id              Int      @id @default(autoincrement())
+  jobId           Int
+  job             Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  model           String
+  verdict         String // legit | suspicious | fake
+  recommendation  String // apply | caution | skip
+  confidence      Int
+  summary         String   @db.Text
+  evidence        Json
+  redFlags        String[] @default([])
+  companySnapshot String?  @db.Text
+  // #162 stage 3 (ADR 0043): the company's OWN listing for this role when the
+  // careers-page check found one — the page "Refresh the description" reads.
+  postingUrl      String?
+  createdAt       DateTime @default(now())
+
+  @@index([jobId, createdAt])
+  @@map("job_verification")
+}
+
+// ---------------------------------------------------------------------------
+// Employer mode (TASKS §19, ADR 0047–0049). Applicants are NOT Resume rows:
+// the candidate side reads every Resume as the owner's own evidence
+// (store.ts:listOtherResumeSkills), so other people's resumes get tables of
+// their own, scoped to one screening and deleted with it. The worker never
+// reads these; the cleanup cron only deletes what has passed retainUntil.
+// ---------------------------------------------------------------------------
+
+model Screening {
+  id               Int       @id @default(autoincrement())
+  jobId            Int
+  job              Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  title            String
+  // What the screen checks (screening/rubric.ts:RubricSchema, v2): a list of
+  // criteria the person chooses, each with a kind, a mode (gate, scored or
+  // note) and its stars (ADR 0050). Drafted from the posting brief, edited
+  // by the person; a v1 rubric converts on read.
+  rubric           Json
+  // Bumped on every rubric save that changes it; a verdict records the
+  // version it was scored under, and an older one is shown as stale.
+  rubricVersion    Int       @default(1)
+  // The posting as this screening reads it: a snapshot of the Job's
+  // description at creation, editable on the screening page and never
+  // written back to the Job (plan §4). `postingUpdatedAt` is stamped on an
+  // edit, so a verdict older than it reads as scored against other text.
+  postingText      String    @db.Text
+  postingUpdatedAt DateTime?
+  // When the cleanup cron deletes this screening with every applicant file
+  // and verdict (ADR 0048).
+  retainUntil      DateTime
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  applicants  Applicant[]
+  comparisons ScreeningComparison[]
+
+  @@index([retainUntil])
+  @@index([jobId])
+  @@map("screening")
+}
+
+model Applicant {
+  id          Int       @id @default(autoincrement())
+  screeningId Int
+  screening   Screening @relation(fields: [screeningId], references: [id], onDelete: Cascade)
+  // "Applicant №N" — the only identity the model ever sees.
+  number      Int
+  // Name and contact in columns of their own, read off the text before
+  // redaction and shown to the person only. Never in `redactedText`.
+  name        String?
+  email       String?
+  phone       String?
+
+  sourceFilename String
+  mimeType       String
+  original       Bytes
+  // The full extraction — what the person sees on the scorecard.
+  text           String @db.Text
+  // What the model sees (screening/redact.ts): name, contacts, links, date
+  // of birth, age, marital status, gender, citizenship, street address and
+  // graduation years removed. Cannot be switched off.
+  redactedText   String @db.Text
+  // [{ kind, count }] — what the redaction removed, for the audit line.
+  redactions     Json   @default("[]")
+
+  // ok | unreadable. An unreadable file (a scanned PDF, an empty
+  // .docx) is kept as a row so the table can say so; a file whose text is
+  // byte for byte an earlier applicant's is never added. `sameAsId` marks
+  // another document of a person already in the list (same email or phone,
+  // or a near-identical text) — scored like any other, and labelled.
+  parseStatus String
+  parseNote   String?
+  sameAsId    Int?
+  textHash    String
+  simhash     BigInt?
+
+  // The person's own decision — the tool never writes one (ADR 0047):
+  // interview | hold | declined, or NULL. Stamped when it is set.
+  decision        String?
+  decidedAt       DateTime?
+  // The person's own correction to the computed score, with its reason
+  // (ADR 0047 addendum): shown beside the computed number, never folded
+  // into it, and what the table orders by. A referral, a known colleague,
+  // a fact the resume does not carry.
+  scoreAdjustment Int       @default(0)
+  adjustmentNote  String?
+
+  createdAt DateTime @default(now())
+
+  verdicts ScreeningVerdict[]
+  letters  ApplicantLetter[]
+
+  @@unique([screeningId, number])
+  // The same document twice is one row (ADR 0053): the request-time check
+  // reads a snapshot, and two uploads at once both missed it.
+  @@unique([screeningId, textHash])
+  @@index([screeningId, parseStatus])
+  @@map("applicant")
+}
+
+// A cover letter uploaded beside an applicant's resume (TASKS E3, Q9):
+// kept for the person to read on the scorecard, never scored, never sent to
+// a model. It goes with its applicant, and so with the screening's retention.
+model ApplicantLetter {
+  id             Int       @id @default(autoincrement())
+  applicantId    Int
+  applicant      Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  sourceFilename String
+  mimeType       String
+  original       Bytes
+  text           String    @db.Text
+  createdAt      DateTime  @default(now())
+
+  @@index([applicantId])
+  @@map("applicant_letter")
+}
+
+// A shortlist read head to head (plan §5.1): two to five applicants in one
+// call, run twice with the order reversed, so the person sees where the
+// readings differ. Never folded into a score; the table keeps the criteria's
+// order. Cascades with the screening; an applicant deleted meanwhile leaves
+// a comparison the page no longer shows.
+model ScreeningComparison {
+  id            Int       @id @default(autoincrement())
+  screeningId   Int
+  screening     Screening @relation(fields: [screeningId], references: [id], onDelete: Cascade)
+  // The applicants compared, by id, in the table's order.
+  applicantIds  Int[]
+  rubricVersion Int
+  promptVersion Int
+  model         String
+  // screening/comparison.ts:StoredComparison — the two anchored readings, each with the order it was shown in.
+  readings      Json
+  createdAt     DateTime  @default(now())
+
+  @@index([screeningId, createdAt])
+  @@map("screening_comparison")
+}
+
+model ScreeningVerdict {
+  id            Int       @id @default(autoincrement())
+  applicantId   Int
+  applicant     Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  rubricVersion Int
+  promptVersion Int
+  model         String
+  // The model's facts, anchored to the redacted text (screening/prompts.ts:ScreenReplySchema).
+  facts         Json
+  // screening/score.ts:ScreenBreakdown — every point traceable to a fact.
+  breakdown     Json
+  score         Int
+  // high | medium | low — how much of the rubric the text answered.
+  confidence    String
+  // pass | ask | fail — every gate met / some unknown / one failed.
+  gateBucket    String
+  createdAt     DateTime  @default(now())
+
+  @@index([applicantId, createdAt])
+  @@map("screening_verdict")
+}
+
+// ADR 1003: the general activity log (Copilot spec §6.12). One row per thing
+// that happened — who did it, what, to which row, and the correlation ID that
+// ties the steps of one request or job run together. `details` is a small
+// JSON object that src/audit/event.ts has already scrubbed: no secret, no
+// resume or posting text, never more than a few hundred bytes.
+model Event {
+  id            BigInt   @id @default(autoincrement())
+  at            DateTime @default(now())
+  // user | worker | system | ai
+  actor         String
+  // dotted verb, e.g. approval.decided, secret.set (src/audit/event.ts:EVENT_ACTIONS)
+  action        String
+  entityType    String?
+  entityId      String?
+  // References, never content: an id, a hash, a version.
+  beforeRef     String?
+  afterRef      String?
+  correlationId String?
+  model         String?
+  promptVersion Int?
+  details       Json?
+
+  @@index([at])
+  @@index([entityType, entityId, at])
+  @@index([correlationId])
+  @@map("event")
+}
+
+// ADR 1004: an action that needs the person's yes before it runs (spec §6.11,
+// §8). The content is stored whole so the approval screen shows exactly what
+// would go out, and `contentHash` pins it: a change after the decision voids
+// the approval. `idempotencyKey` is unique, so asking twice for the same
+// action is one row, and `executingAt` is claimed atomically, so a double
+// click runs it once.
+model Approval {
+  id             Int       @id @default(autoincrement())
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  // src/approvals/policy.ts:ACTIONS
+  action         String
+  // What it acts on and who would receive it — shown, never parsed.
+  target         String
+  recipient      String?
+  title          String
+  content        String    @db.Text
+  contentHash    String
+  // [{ kind, note }] — what the screen warns about (salary, eligibility, …).
+  risks          Json      @default("[]")
+  // Whether the action can be taken back once done.
+  reversible     Boolean   @default(false)
+  // pending | approved | rejected | executed | failed | expired
+  status         String    @default("pending")
+  idempotencyKey String    @unique
+  requestedBy    String
+  decidedAt      DateTime?
+  decisionNote   String?
+  executingAt    DateTime?
+  executedAt     DateTime?
+  result         String?   @db.Text
+  correlationId  String?
+
+  @@index([status, createdAt])
+  @@map("approval")
+}
+
+// ADR 1006: the candidate truth store (Copilot spec §6.2). One atomic fact
+// about the candidate. Only the person makes a claim `verified`; an import or
+// an AI proposal makes a `draft`, and a change the system proposes to a
+// verified claim goes through the approval queue (ADR 1004). Every change
+// writes a ClaimVersion, so a claim's history can be read back.
+model Claim {
+  id                 Int            @id @default(autoincrement())
+  // experience | achievement | skill | education | certification | project | language | other
+  type               String
+  canonicalText      String         @db.Text
+  employer           String?
+  role               String?
+  project            String?
+  // As the resume writes them: "2021-03", "2021", "Present". Never invented.
+  startDate          String?
+  endDate            String?
+  // [{ value, unit, text }] — the numbers the text states (src/claims/model.ts).
+  metrics            Json           @default("[]")
+  skills             String[]       @default([])
+  // [{ kind: resume|document|link|note, source, quote }]
+  evidence           Json           @default("[]")
+  // 0..1, how sure the importer was it read the line right; null = the person wrote it.
+  confidence         Float?
+  // draft | verified | rejected | retired
+  verificationStatus String         @default("draft")
+  // Other wordings the person approved for this same fact.
+  approvedVariants   String[]       @default([])
+  // normal | confidential | secret — confidential and secret never leave this machine.
+  sensitivity        String         @default("normal")
+  externalUseAllowed Boolean        @default(true)
+  // user | import | ai
+  origin             String
+  // The text's normalized hash: an import does not add the same fact twice.
+  textKey            String
+  version            Int            @default(1)
+  verifiedAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  versions           ClaimVersion[]
+
+  @@index([verificationStatus, type])
+  @@index([textKey])
+  @@map("claim")
+}
+
+model ClaimVersion {
+  id         Int      @id @default(autoincrement())
+  claimId    Int
+  claim      Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  version    Int
+  // The whole claim as it stood after this change (src/claims/model.ts:ClaimFields).
+  snapshot   Json
+  // user | import | ai-approved
+  changedBy  String
+  // What happened: created | edited | verified | rejected | retired | restored | variant
+  change     String
+  approvalId Int?
+  at         DateTime @default(now())
+
+  @@unique([claimId, version])
+  @@map("claim_version")
+}
+
+// ADR 1017: the documents kept for a job (spec §6.8). The exact file, its
+// hash, the text read out of it, the verified claims it uses, and what the
+// person did with it: approved its bytes, then sent it, to whom and how.
+// Nothing here sends; a changed file is a new version, never an overwrite.
+model JobDocument {
+  id           Int       @id @default(autoincrement())
+  jobId        Int
+  job          Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  // resume | cover_letter | other
+  kind         String
+  // Counts up per job and kind.
+  version      Int
+  name         String
+  // upload | pack | letter, and what it was made from ("letter:12", "pack:<finishedAt>")
+  origin       String
+  sourceRef    String?
+  fileName     String
+  mimeType     String
+  bytes        Bytes
+  sha256       String
+  text         String    @db.Text
+  claimIds     Int[]     @default([])
+  // The fact gate's reading when it was kept: pass | warn | block
+  gateVerdict  String
+  gateNotes    String[]  @default([])
+  // draft | approved | sent
+  status       String    @default("draft")
+  approvedHash String?
+  approvedAt   DateTime?
+  sentAt       DateTime?
+  sentTo       String?
+  // ats | email | recruiter | referral | other
+  sentChannel  String?
+  rev          Int       @default(1)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([jobId, kind, version])
+  @@index([jobId])
+  @@map("job_document")
+}
+
+// ADR 1016: interviews and offers (spec §7.11). Rounds are free-form and the
+// notes are the person's own; an offer is what they were told, compared by
+// arithmetic (src/interviews/model.ts). No model reads either, and nothing
+// here sends anything: a thank-you note due is a task on Today.
+model InterviewRound {
+  id             Int                  @id @default(autoincrement())
+  jobId          Int
+  job            Job                  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  name           String
+  // screen | technical | assignment | onsite | manager | hr | references | other
+  kind           String
+  scheduledAt    DateTime?
+  interviewers   String?
+  prep           String?              @db.Text
+  questionsAsked String?              @db.Text
+  feedback       String?              @db.Text
+  // ADR 1047: the reviewed follow-up commitments the person approved, kept
+  // verbatim so each line can become a local follow-up task on explicit click.
+  followUps      String?              @db.Text
+  // pending | passed | failed | withdrawn
+  outcome        String               @default("pending")
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  // ADR 1047: the follow-up tasks the person made from this round's plan.
+  followUpTasks  Task[]
+  // ADR 1048: the interview preparation packs generated for this round.
+  prepPacks      InterviewPrep[]
+  // ADR 1049: the answer-rehearsal attempts recorded for this round.
+  rehearsals     InterviewRehearsal[]
+  // ADR 1050: SpeakApp inbox items the person confirmed onto this round.
+  speakappLinks  SpeakAppRecording[]
+  // ADR 1057: personalized story packs for this round.
+  storyPacks     InterviewStoryPack[]
+  // ADR 1058: text practice sessions for this round.
+  practices      InterviewPractice[]
+
+  @@index([jobId])
+  @@index([scheduledAt])
+  @@map("interview_round")
+}
+
+// ADR 1048: an evidence-backed interview preparation pack, generated on the
+// person's explicit click from the job, company research and approved Career
+// Master evidence. Each generation is a new version (the earlier ones stay for
+// auditability); its sections are editable in place under `rev`. A draft, never
+// a fact: nothing here is sent, becomes a verified claim, or writes Career
+// Master. `evidenceRefs` holds the source context the draft was built from.
+model InterviewPrep {
+  id               Int            @id @default(autoincrement())
+  roundId          Int
+  round            InterviewRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  jobId            Int
+  // One higher per generation for this round; the newest is the current pack.
+  version          Int
+  // Optimistic-lock guard for section edits (same pattern as job_document.rev).
+  rev              Int            @default(0)
+  // The AI model that generated the draft, for auditability.
+  model            String
+  roleSummary      String         @db.Text
+  fitPoints        String         @db.Text
+  likelyQuestions  String         @db.Text
+  suggestedStories String         @db.Text
+  gapsRisks        String         @db.Text
+  questionsToAsk   String         @db.Text
+  // JSON { careerItemIds: number[], researchKeys: string[], jobId }: the exact
+  // evidence the draft was built from, kept so a reviewer can trace it.
+  evidenceRefs     String         @db.Text
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([roundId])
+  @@map("interview_prep")
+}
+
+// ADR 1049: one interview answer-rehearsal attempt. The person picks a likely
+// question (from a prep pack or their own) and types an answer; one explicit
+// click reviews it against their verified Career Master evidence. Each review
+// is a new version for that question, so progress on the same question can be
+// compared. The review is AI-written advice: nothing here is sent, and no
+// factual claim it makes about the candidate is ever promoted to a fact.
+model InterviewRehearsal {
+  id           Int            @id @default(autoincrement())
+  roundId      Int
+  round        InterviewRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  jobId        Int
+  // The prep pack version the question was taken from, or null for a custom one.
+  promptId     Int?
+  // The question verbatim, and a normalised key that groups attempts on one
+  // question so their versions line up for comparison.
+  question     String         @db.Text
+  questionKey  String
+  // One higher per attempt on the same question; the newest is the latest try.
+  version      Int
+  // The candidate's own answer, kept with the review it earned.
+  answer       String         @db.Text
+  // The AI model that produced the review, for auditability.
+  model        String
+  // The six review sections (ADR 1049): structure, relevance, evidence-backed
+  // strengths, unsupported/risky claims, missing coverage, improved draft.
+  structure    String         @db.Text
+  relevance    String         @db.Text
+  strengths    String         @db.Text
+  risky        String         @db.Text
+  missing      String         @db.Text
+  improved     String         @db.Text
+  // JSON { jobId, careerItemIds: number[] }: the exact evidence the review was
+  // allowed to use, kept so a reviewer can trace the evidence boundary.
+  evidenceRefs String         @db.Text
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([roundId])
+  @@index([roundId, questionKey])
+  @@map("interview_rehearsal")
+}
+
+// The person's own account of something they did, for interview preparation;
+// `claimIds` names the verified claims it rests on.
+// ADR 1016 + ADR 1057: a canonical career story — the person's own account of
+// something they did, kept once and reused across interviews. Situation is the
+// career context, task the candidate's own responsibility, action what they
+// did, result the outcome. ADR 1057 adds the conflict, the lessons, the
+// competencies it shows, the Career Master items it rests on and the person's
+// verification; an interview-specific variant never rewrites this row.
+model StarStory {
+  id            Int       @id @default(autoincrement())
+  title         String
+  situation     String?   @db.Text
+  task          String?   @db.Text
+  action        String?   @db.Text
+  result        String?   @db.Text
+  claimIds      Int[]     @default([])
+  // ADR 1057: the real challenge or conflict, and what the person learned.
+  challenge     String?   @db.Text
+  lessons       String?   @db.Text
+  // Competency keys from src/stories/competencies.ts.
+  competencies  String[]  @default([])
+  // Career Master items (career_item.id) the story rests on.
+  careerItemIds Int[]     @default([])
+  // draft | verified | archived — verified is only ever the person's act.
+  status        String    @default("draft")
+  verifiedAt    DateTime?
+  // manual | career | generated — where the first draft came from.
+  origin        String    @default("manual")
+  // One higher per edit; an edit of a verified story returns it to draft.
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status])
+  @@map("star_story")
+}
+
+// ADR 1057: a personalized interview story pack for one round — the brief
+// (winning point, what this interviewer likely weighs, as hypotheses), the
+// stories chosen from the bank and their interview-specific variants. Each
+// generation is a new version; edits land on the version with an optimistic
+// rev. Canonical stories are never written from here.
+model InterviewStoryPack {
+  id              Int            @id @default(autoincrement())
+  roundId         Int
+  round           InterviewRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  jobId           Int
+  version         Int
+  rev             Int            @default(0)
+  model           String
+  // hr | hiring_manager | ceo_founder | cto_vp_rnd | product_peer | other (src/stories/audiences.ts)
+  audience        String
+  interviewerName String?
+  interviewerRole String?
+  // The language the answers are written in, and how long they run.
+  language        String         @default("en")
+  answerLength    String         @default("standard")
+  // JSON: the brief (src/stories/pack.ts:StoryBrief).
+  brief           String         @db.Text
+  // JSON: the pack (src/stories/pack.ts:StoryPackContent) with its quality readout.
+  pack            String         @db.Text
+  // JSON { jobId, storyIds, careerItemIds, researchIds }.
+  evidenceRefs    String         @db.Text
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([roundId])
+  @@map("interview_story_pack")
+}
+
+// ADR 1059: the Hiring Intelligence Brief for one job — the recruiter's
+// perspective read from its posting, every point labelled explicit / strong
+// inference / hypothesis. A new generation is a new version; a draft for the
+// person, never sent, never a claim or a Career Master item.
+model HiringBrief {
+  id           Int      @id @default(autoincrement())
+  jobId        Int
+  job          Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  version      Int
+  model        String
+  language     String   @default("en")
+  // JSON: src/stories/hiring-brief.ts:HiringBrief.
+  brief        String   @db.Text
+  // JSON { careerItemIds, claimIds }: the evidence the call was shown.
+  evidenceRefs String   @db.Text
+  createdAt    DateTime @default(now())
+
+  @@index([jobId])
+  @@map("hiring_brief")
+}
+
+// ADR 1058: a text interview practice for one round — the simulated
+// interviewer's questions, the person's answers and, once finished, the
+// feedback. Kept as history; nothing here is sent or becomes a fact.
+model InterviewPractice {
+  id        Int            @id @default(autoincrement())
+  roundId   Int
+  round     InterviewRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  jobId     Int
+  // The story pack version it practised from, when there was one.
+  packId    Int?
+  audience  String
+  language  String         @default("en")
+  // open | finished
+  status    String         @default("open")
+  // JSON: the turns (src/stories/practice.ts:PracticeTurn[]).
+  turns     String         @db.Text
+  // JSON: the feedback (src/stories/practice.ts:PracticeFeedback), once finished.
+  feedback  String?        @db.Text
+  model     String         @default("")
+  rev       Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([roundId])
+  @@map("interview_practice")
+}
+
+model Offer {
+  id          Int       @id @default(autoincrement())
+  jobId       Int       @unique
+  job         Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  baseSalary  Float?
+  currency    String    @default("USD")
+  // year | month | week | day | hour (currency.ts)
+  period      String    @default("year")
+  // In the offer's money, a year.
+  bonusAnnual Float?
+  equity      String?
+  benefits    String?   @db.Text
+  // remote | hybrid | onsite
+  workMode    String?
+  startDate   DateTime? @db.Date
+  decisionBy  DateTime? @db.Date
+  notes       String?   @db.Text
+  // open | accepted | declined | expired
+  status      String    @default("open")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("offer")
+}
+
+// ADR 1015: the people around a search (spec §6.10, §7.9) — recruiters,
+// hiring managers, employees, agencies — what passed between them and the
+// person, and the drafts the person writes to them. Nothing here sends: a
+// draft is copied and sent by the person, and "I sent it" records an
+// outbound interaction. A contact marked do-not-contact gets no draft, no
+// approval and no "sent". These are other people's details: they stay on
+// this machine and go with the export and the deletion (backlog item 25).
+model Contact {
+  id                 Int             @id @default(autoincrement())
+  name               String
+  title              String?
+  companyName        String?
+  // employer.ts:employerKey of companyName, so a company's page can list its people.
+  employerKey        String?
+  // recruiter | hiring_manager | employee | agency | referral | other
+  kind               String
+  // strong | medium | weak | none
+  strength           String          @default("none")
+  email              String?
+  phone              String?
+  // A link the person opens; never fetched, never messaged through.
+  profileUrl         String?
+  notes              String?         @db.Text
+  doNotContact       Boolean         @default(false)
+  doNotContactReason String?
+  version            Int             @default(1)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  interactions       Interaction[]
+  drafts             OutreachDraft[]
+  tasks              Task[]
+
+  @@index([employerKey])
+  @@map("contact")
+}
+
+model Interaction {
+  id        Int      @id @default(autoincrement())
+  contactId Int
+  contact   Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  jobId     Int?
+  job       Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  // The day it happened, as the person gives it.
+  at        DateTime @db.Date
+  // email | phone | meeting | message | other
+  channel   String
+  // inbound | outbound
+  direction String
+  summary   String   @db.Text
+  // The draft this records, when the person marked one sent.
+  draftId   Int?
+  createdAt DateTime @default(now())
+
+  @@index([contactId, at])
+  @@index([jobId])
+  @@map("interaction")
+}
+
+model OutreachDraft {
+  id           Int       @id @default(autoincrement())
+  contactId    Int
+  contact      Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  jobId        Int?
+  job          Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  // recruiter | employee | thank_you | follow_up
+  purpose      String
+  text         String    @db.Text
+  // draft | approved | sent
+  status       String    @default("draft")
+  // sha256 of the approved words (src/contacts/model.ts:draftHash).
+  approvedHash String?
+  approvedAt   DateTime?
+  sentAt       DateTime?
+  version      Int       @default(1)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([contactId])
+  @@index([jobId])
+  @@map("outreach_draft")
+}
+
+// ADR 1014: research facts about a company (spec §6.7, §7.6). Keyed by who
+// hires (`employerKey`, ADR 0056), so a finding outlives the posting it came
+// from: a job deleted after 30 days leaves its research behind. A finding the
+// AI brought lands unverified and unconfirmed; only the person confirms one or
+// calls it a fact, and only a confirmed fact with a source, still current,
+// may reach a message to someone outside (src/research/model.ts).
+model ResearchFact {
+  id          Int       @id @default(autoincrement())
+  employerKey String
+  companyName String
+  jobId       Int?
+  job         Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  // product | customers | business_model | size_stage | locations | news | growth | risk | team | other
+  subject     String
+  statement   String    @db.Text
+  sourceUrl   String?
+  sourceTitle String?
+  // The source's own date, when it gives one.
+  sourceDate  DateTime?
+  collectedAt DateTime  @default(now())
+  // fact | estimate | unverified
+  kind        String
+  // high | medium | low
+  confidence  String
+  expiresAt   DateTime
+  // user | ai
+  origin      String
+  confirmedAt DateTime?
+  retiredAt   DateTime?
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([employerKey])
+  @@index([jobId])
+  @@map("research_fact")
+}
+
+// ADR 1013: the approved-answers library (spec §7.8). An answer to a question
+// applications keep asking, approved by the person word for word: the hash of
+// the approved text is kept, and any edit returns the answer to draft. An
+// answer about the past rests on verified claims (`claimIds`) and passes the
+// fact gate before it can be approved. Nothing here is sent anywhere; the
+// page offers Copy. Every change writes an AnswerVersion.
+model Answer {
+  id           Int             @id @default(autoincrement())
+  question     String          @db.Text
+  // motivation | experience | strengths | salary | work_authorization | availability | relocation | other
+  topic        String
+  // en | he
+  language     String          @default("en")
+  text         String          @db.Text
+  claimIds     Int[]           @default([])
+  // salary, work authorization, availability and relocation are always sensitive.
+  sensitive    Boolean         @default(false)
+  // draft | approved | retired
+  status       String          @default("draft")
+  // sha256 of the approved text (src/answers/model.ts:answerHash); null until approved.
+  approvedHash String?
+  approvedAt   DateTime?
+  version      Int             @default(1)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  versions     AnswerVersion[]
+
+  @@index([status, topic])
+  @@map("answer")
+}
+
+model AnswerVersion {
+  id        Int      @id @default(autoincrement())
+  answerId  Int
+  answer    Answer   @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  version   Int
+  // The whole answer as it stood after this change.
+  snapshot  Json
+  // user
+  changedBy String
+  // created | edited | approved | retired | restored
+  change    String
+  at        DateTime @default(now())
+
+  @@unique([answerId, version])
+  @@map("answer_version")
+}
+
+// ADR 1026: a local notice — a row in this install's own inbox, never sent
+// anywhere. `dedupKey` makes the same event one notice however often it is
+// seen (src/notifications/model.ts). Only src/notifications/store.ts writes it.
+model Notice {
+  id               Int             @id @default(autoincrement())
+  kind             String // match | pack | follow-up
+  dedupKey         String          @unique
+  title            String
+  company          String?
+  jobId            Int?
+  job              Job?            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  taskId           Int?
+  task             Task?           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  discoverDigestId Int?
+  discoverDigest   DiscoverDigest? @relation(fields: [discoverDigestId], references: [id], onDelete: Cascade)
+  fit              Int?
+  dueOn            DateTime?       @db.Date
+  // Shown from this moment: now, the end of quiet hours, or the digest hour.
+  deliverAfter     DateTime
+  viaDigest        Boolean         @default(false)
+  readAt           DateTime?
+  createdAt        DateTime        @default(now())
+
+  @@index([deliverAfter])
+  @@index([jobId])
+  @@index([taskId])
+  @@index([discoverDigestId])
+  @@map("notice")
+}
+
+// ADR 1034: the person's word on a pair duplicate review offered — one
+// posting (`same`: the later row marked a copy, `linkedJobId` the row whose
+// crossListedOfJobId it set to `linkedTo`, and `previousLink` what that was,
+// so Undo puts it back) or two (`different`: never offered again; a link between the two
+// taken off the same way). The signals as they read then are kept for the
+// calibration. Gone with either job.
+model DuplicateDecision {
+  id           Int      @id @default(autoincrement())
+  jobId        Int
+  job          Job      @relation("DuplicateLeft", fields: [jobId], references: [id], onDelete: Cascade)
+  otherJobId   Int
+  otherJob     Job      @relation("DuplicateRight", fields: [otherJobId], references: [id], onDelete: Cascade)
+  // same | different
+  verdict      String
+  // high | medium | low, as the signals read when the person decided; null = not offered then
+  confidence   String?
+  distance     Int?
+  linkedJobId  Int?
+  linkedTo     Int?
+  previousLink Int?
+  createdAt    DateTime @default(now())
+
+  @@unique([jobId, otherJobId])
+  @@index([otherJobId])
+  @@map("duplicate_decision")
+}
+
+// ADR 1036: a saved search — a name, the filters (`criteria`: keywords,
+// places, workplace, fit floor, company, posted window) and an alert plan
+// (`alertPlan`: off / daily / weekly at an hour) that only marks the search on
+// its own page when a planned look has passed with something new; nothing is
+// sent and no source is read. `lastViewedAt` is when the person pressed
+// "Mark as seen": a job found after it is new.
+model SavedSearch {
+  id           Int       @id @default(autoincrement())
+  name         String
+  criteria     Json
+  alertPlan    Json
+  lastViewedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@map("saved_search")
+}
+
+// ADR 1037: a company the person is aiming at — how interested they are, its
+// sector, a priority and their own private notes. Keyed by who hires
+// (`employerKey`, ADR 0056), as research and contacts are, so the page can put
+// the company's stored jobs, research, contacts and open follow-ups beside it
+// and say what is missing. Nothing here watches the company, reads a source or
+// writes to anyone: a step outside is shown as a plan for the person.
+model TargetCompany {
+  id          Int      @id @default(autoincrement())
+  employerKey String   @unique
+  name        String
+  // exploring | interested | very_interested | paused | not_interested
+  interest    String   @default("interested")
+  sector      String?
+  // high | normal | low
+  priority    String   @default("normal")
+  // The person's own; never on the activity log, never in a prompt.
+  notes       String?  @db.Text
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("target_company")
+}
+
+// ADR 1038: Career Master — the person's own canonical career source (a
+// DOCX import or pasted text) and the structured items read out of it. Each
+// import lands as a new version; the file itself is never rewritten. Every
+// item carries its own evidence level, kept apart from whether the person has
+// reviewed it (`status`): a target, a KPI or a proposal can be confirmed as
+// *recorded accurately* without ever being usable as an achieved result —
+// `src/career/model.ts:isAchievedResult` is the one place that decides which
+// levels count as achieved, and nothing here promotes a level on its own.
+model CareerSource {
+  id         Int      @id @default(autoincrement())
+  version    Int
+  filename   String?
+  rawText    String   @db.Text
+  // draft | ready — the person's own call that this version is fit to use.
+  readiness  String   @default("draft")
+  importedAt DateTime @default(now())
+
+  items            CareerItem[]
+  discoverProfiles DiscoverProfile[]
+
+  @@map("career_source")
+}
+
+model CareerItem {
+  id            Int          @id @default(autoincrement())
+  sourceId      Int
+  source        CareerSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  // role | achievement | project | expertise | skill | metric | context | other
+  kind          String
+  text          String       @db.Text
+  // verified | user_confirmed | target_kpi | strategy_proposal | gap
+  evidenceLevel String
+  employer      String?
+  role          String?
+  startDate     String?
+  endDate       String?
+  // JSON string[] — metrics and skills the item names, as the source spells them.
+  metrics       String       @default("[]") @db.Text
+  skills        String       @default("[]") @db.Text
+  context       String?      @db.Text
+  // The source text this item was read from, verbatim where one was found.
+  sourceQuote   String?      @db.Text
+  // draft | confirmed | rejected — the person's review of THIS item, never auto-set by extraction.
+  status        String       @default("draft")
+  version       Int          @default(1)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([sourceId])
+  @@index([status])
+  @@map("career_item")
+}
+
+// ADR 1050: SpeakApp Interview Inbox state. One row per recording the person
+// has seen, keyed by the SHA-256 recording reference (model.ts:recordingRef) —
+// never the raw recording id, and never any transcript, title or speaker name.
+// It remembers the person's disposition (new / reviewed / linked / dismissed)
+// across restarts, an optional confirmed interview round, and when the
+// recording was first and last seen in a metadata refresh. SpeakApp stays
+// read-only; nothing here is ever written back to SpeakApp.
+model SpeakAppRecording {
+  id               Int             @id @default(autoincrement())
+  // SHA-256 hex of the SpeakApp recording id. Unique, never the raw id.
+  recordingRef     String          @unique
+  // new | reviewed | linked | dismissed (src/speakapp/inbox.ts).
+  state            String          @default("new")
+  // The round the person explicitly confirmed, if any. SetNull keeps the
+  // disposition if the round is later deleted.
+  confirmedRoundId Int?
+  confirmedRound   InterviewRound? @relation(fields: [confirmedRoundId], references: [id], onDelete: SetNull)
+  firstSeenAt      DateTime        @default(now())
+  // The last metadata refresh that still listed this recording.
+  lastSeenAt       DateTime        @default(now())
+  // When the disposition last changed, for ordering the inbox.
+  stateChangedAt   DateTime        @default(now())
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([state])
+  @@index([confirmedRoundId])
+  @@map("speakapp_recording")
+}
+
+// Market compensation and leveling benchmark (src/compensation/). Keyed by who
+// hires (`employerKey`, ADR 0056) so benchmarks line up with jobs, targets and
+// offers. Populated from public APIs (Ratelys), user-configured Apify actors
+// (REST or MCP, e.g. parseforge/levels-fyi-scraper), CSV/JSON imports, or
+// manual entry.
+model CompBenchmark {
+  id              Int      @id @default(autoincrement())
+  employerKey     String
+  companyName     String
+  roleTitle       String
+  level           String?
+  location        String?
+  yearsExperience Float?
+  yearsAtCompany  Float?
+  currency        String   @default("USD")
+  baseSalary      Int
+  stockAnnual     Int      @default(0)
+  bonusAnnual     Int      @default(0)
+  totalComp       Int
+  totalCompUsd    Int?
+  // ratelys | levels_fyi | glassdoor | linkedin | apify | import | manual
+  source          String
+  sourceUrl       String?
+  dedupKey        String   @unique
+  recordedAt      DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([employerKey])
+  @@index([source])
+  @@map("comp_benchmark")
+}
+
+// LinkedIn Profile Health Score scan history (src/linkedin/). Append-only
+// local evaluation of a user-uploaded LinkedIn PDF or pasted profile text,
+// scored deterministically (0-100 across 6 dimensions) and reconciled against
+// verified Career Master items.
+model LinkedInScan {
+  id            Int      @id @default(autoincrement())
+  version       Int
+  filename      String?
+  fileHash      String
+  rawText       String   @db.Text
+  parsed        Json     @default("{}")
+  totalScore    Int
+  dimensions    Json     @default("{}")
+  issues        Json     @default("[]")
+  issuesCount   Int      @default(0)
+  draftHeadline String?  @db.Text
+  draftAbout    String?  @db.Text
+  draftModel    String?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("linkedin_scan")
+}
+
+// ADR 1065: Candidate-facing Job Discovery (Foundation + MVP).
+// Extends Renaski's journey from deterministic job discovery -> fit evaluation
+// -> save to pipeline (Job) -> achievement matching -> Story Pack -> practice.
+model DiscoverProfile {
+  id               Int           @id @default(autoincrement())
+  name             String
+  seedRole         String?
+  careerSourceId   Int?
+  careerSource     CareerSource? @relation(fields: [careerSourceId], references: [id], onDelete: SetNull)
+  includedTitles   String[]      @default([])
+  excludedTerms    String[]      @default([])
+  titlesApproved   Boolean       @default(false)
+  titlesApprovedAt DateTime?
+  countries        String[]      @default(["IL"])
+  regions          String[]      @default([])
+  cities           String[]      @default([])
+  workplace        Workplace[]   @default([])
+  seniority        String[]      @default([])
+  enabledSources   String[]      @default([])
+  active           Boolean       @default(true)
+  lastRunAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  results     DiscoverResult[]
+  runs        DiscoverRun[]
+  schedule    DiscoverSchedule?
+  digests     DiscoverDigest[]
+  suggestions DiscoverProfileSuggestion[]
+
+  @@index([active])
+  @@index([careerSourceId])
+  @@map("discover_profile")
+}
+
+model DiscoverListing {
+  id                   Int               @id @default(autoincrement())
+  canonicalUrl         String
+  canonicalUrlKey      String?
+  title                String
+  normalizedTitle      String
+  employerName         String
+  employerKey          String?
+  primaryLocation      String
+  rawLocation          String
+  normalizedLocation   String
+  city                 String?
+  countries            String[]          @default([])
+  regions              String[]          @default([])
+  workplace            Workplace         @default(UNKNOWN)
+  locationConfidence   String            @default("unknown")
+  department           String?
+  normalizedDepartment String?
+  employmentType       String?
+  seniority            String?
+  descriptionText      String            @db.Text
+  contentHash          String
+  descriptionSimhash   BigInt?
+  postedAt             DateTime?
+  postedAtKnown        Boolean           @default(false)
+  firstSeenAt          DateTime          @default(now())
+  lastSeenAt           DateTime          @default(now())
+  sourceUpdatedAt      DateTime?
+  lifecycle            String            @default("active")
+  consecutiveMisses    Int               @default(0)
+  staleAt              DateTime?
+  closedAt             DateTime?
+  candidateDupOfId     Int?
+  candidateDupOf       DiscoverListing?  @relation("DiscoverCandidateDup", fields: [candidateDupOfId], references: [id], onDelete: SetNull)
+  candidateDups        DiscoverListing[] @relation("DiscoverCandidateDup")
+  savedJobId           Int?
+  savedJob             Job?              @relation(fields: [savedJobId], references: [id], onDelete: SetNull)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  sources DiscoverSourceListing[]
+  results DiscoverResult[]
+
+  @@index([canonicalUrlKey])
+  @@index([employerKey, normalizedTitle])
+  @@index([savedJobId])
+  @@index([candidateDupOfId])
+  @@index([lifecycle, lastSeenAt])
+  @@index([countries], type: Gin)
+  @@map("discover_listing")
+}
+
+model DiscoverSourceListing {
+  id                Int             @id @default(autoincrement())
+  listingId         Int
+  listing           DiscoverListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  companyId         Int
+  company           Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider          String
+  boardToken        String
+  externalId        String
+  sourceUrl         String
+  applyUrl          String?
+  rawLocation       String
+  primaryLocation   String
+  department        String?
+  postedAt          DateTime?
+  postedAtKnown     Boolean         @default(false)
+  sourceUpdatedAt   DateTime?
+  contentHash       String
+  firstSeenAt       DateTime        @default(now())
+  lastSeenAt        DateTime        @default(now())
+  consecutiveMisses Int             @default(0)
+  lifecycle         String          @default("active")
+
+  @@unique([companyId, externalId])
+  @@index([listingId])
+  @@map("discover_source_listing")
+}
+
+model DiscoverResult {
+  id              Int             @id @default(autoincrement())
+  profileId       Int
+  profile         DiscoverProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  listingId       Int
+  listing         DiscoverListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  state           String          @default("NEW")
+  dismissReason   String?
+  matchedTitle    String?
+  matchedLocation String?
+  firstMatchedAt  DateTime        @default(now())
+  lastMatchedAt   DateTime        @default(now())
+  seenAt          DateTime?
+  savedAt         DateTime?
+  dismissedAt     DateTime?
+  fitScore        Int?
+  fitBand         String?
+  fitConfidence   String?
+  fitBreakdown    Json?
+  fitFingerprint  String?
+  fitComputedAt   DateTime?
+
+  deepEvaluations DiscoverFitEvaluation[]
+  deepConsents    DiscoverFitConsent[]
+
+  @@unique([profileId, listingId])
+  @@index([profileId, state, lastMatchedAt])
+  @@index([listingId])
+  @@map("discover_result")
+}
+
+model DiscoverFitEvaluation {
+  id                   Int            @id @default(autoincrement())
+  discoverResultId     Int
+  discoverResult       DiscoverResult @relation(fields: [discoverResultId], references: [id], onDelete: Cascade)
+  profileId            Int
+  listingId            Int
+  status               String         @default("RUNNING")
+  idempotencyKey       String
+  fingerprint          String
+  promptVersion        String
+  privacyDigest        String
+  fitFingerprint       String?
+  fitVersion           String
+  evidenceDigest       String
+  provider             String
+  model                String
+  output               Json?
+  inputTokens          Int?
+  outputTokens         Int?
+  costMicroUsd         Int?
+  accountingState      String         @default("PENDING")
+  reservedCostMicroUsd Int?
+  aiCallId             Int?
+  reconciledAt         DateTime?
+  errorCode            String?
+  errorSummary         String?
+  startedAt            DateTime       @default(now())
+  finishedAt           DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  @@unique([discoverResultId, idempotencyKey])
+  @@index([discoverResultId, createdAt])
+  @@index([accountingState, createdAt])
+  @@map("discover_fit_evaluation")
+}
+
+model DiscoverFitConsent {
+  id               Int            @id @default(autoincrement())
+  discoverResultId Int
+  discoverResult   DiscoverResult @relation(fields: [discoverResultId], references: [id], onDelete: Cascade)
+  tokenDigest      String         @unique
+  idempotencyKey   String
+  fingerprint      String
+  promptVersion    String
+  privacyVersion   String
+  provider         String
+  model            String
+  maxInputTokens   Int
+  maxOutputTokens  Int
+  maxCostMicroUsd  Int?
+  sessionContext   String         @default("default")
+  expiresAt        DateTime
+  consumedAt       DateTime?
+  createdAt        DateTime       @default(now())
+
+  @@index([discoverResultId, createdAt])
+  @@index([expiresAt])
+  @@map("discover_fit_consent")
+}
+
+model DiscoverRun {
+  id               Int             @id @default(autoincrement())
+  profileId        Int
+  profile          DiscoverProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  status           String          @default("RUNNING")
+  startedAt        DateTime        @default(now())
+  finishedAt       DateTime?
+  sourcesQueried   Int             @default(0)
+  sourcesSucceeded Int             @default(0)
+  sourcesFailed    Int             @default(0)
+  jobsFetched      Int             @default(0)
+  jobsMatched      Int             @default(0)
+  jobsNew          Int             @default(0)
+  jobsDeduped      Int             @default(0)
+  errorSummary     String?
+
+  sourceRuns DiscoverSourceRun[]
+
+  @@index([profileId, startedAt])
+  @@map("discover_run")
+}
+
+model DiscoverSourceRun {
+  id          Int         @id @default(autoincrement())
+  runId       Int
+  run         DiscoverRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  companyId   Int
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider    String
+  boardToken  String
+  status      String
+  httpStatus  Int?
+  durationMs  Int         @default(0)
+  jobsFetched Int         @default(0)
+  jobsMatched Int         @default(0)
+  errorKind   String?
+  errorDetail String?
+  ranAt       DateTime    @default(now())
+
+  @@index([runId])
+  @@index([companyId, ranAt])
+  @@map("discover_source_run")
+}
+
+model DiscoverSchedule {
+  id                 Int             @id @default(autoincrement())
+  profileId          Int             @unique
+  profile            DiscoverProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  enabled            Boolean         @default(false)
+  paused             Boolean         @default(false)
+  frequency          String          @default("daily") // daily | weekdays | weekly
+  weekdays           Int[]           @default([1, 2, 3, 4, 5])
+  runHour            Int             @default(9)
+  runMinute          Int             @default(0)
+  timezone           String          @default("UTC")
+  quietStartHour     Int?
+  quietEndHour       Int?
+  missedPolicy       String          @default("skip_to_next") // skip_to_next | run_once_if_missed
+  lastScheduledSlot  String?
+  lastRunAt          DateTime?
+  lastDigestBoundary DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  @@index([enabled, paused])
+  @@map("discover_schedule")
+}
+
+model DiscoverDigest {
+  id                 Int             @id @default(autoincrement())
+  profileId          Int
+  profile            DiscoverProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  runId              Int?
+  slotKey            String
+  boundaryFrom       DateTime?
+  boundaryTo         DateTime
+  newCount           Int             @default(0)
+  strongGoodCount    Int             @default(0)
+  deepEvalCount      Int             @default(0)
+  failedSourcesCount Int             @default(0)
+  summary            Json
+  createdAt          DateTime        @default(now())
+
+  notices Notice[]
+
+  @@unique([profileId, slotKey])
+  @@index([profileId, createdAt])
+  @@map("discover_digest")
+}
+
+model DiscoverProfileSuggestion {
+  id               Int             @id @default(autoincrement())
+  profileId        Int
+  profile          DiscoverProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  ruleVersion      String
+  suggestionKey    String
+  kind             String // add_title | remove_title | add_exclusion | adjust_seniority | adjust_workplace | suppress_pattern
+  payload          Json
+  confidence       String // high | medium
+  expectedEffect   String
+  evidence         Json
+  status           String          @default("PENDING") // PENDING | ACCEPTED | REJECTED | SNOOZED | UNDONE | SUPERSEDED
+  previousSnapshot Json?
+  decidedAt        DateTime?
+  undoneAt         DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([profileId, suggestionKey])
+  @@index([profileId, status, createdAt])
+  @@index([profileId, createdAt])
+  @@map("discover_profile_suggestion")
+}
+
+model AssistedApplyPacket {
+  id                 Int       @id @default(autoincrement())
+  jobId              Int
+  job                Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  // DRAFT | READY_FOR_REVIEW | BLOCKED | APPROVED_FOR_MANUAL_SUBMISSION | EXPIRED | CANCELLED
+  // Intentionally excludes SUBMITTED until external submission is separately approved.
+  status             String    @default("DRAFT")
+  fingerprint        String
+  idempotencyKey     String
+  readinessChecklist Json
+  answerDrafts       Json
+  packetSnapshot     Json
+  approvedAt         DateTime?
+  expiresAt          DateTime
+  cancelledAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([jobId, idempotencyKey])
+  @@index([jobId, status, createdAt])
+  @@map("assisted_apply_packet")
+}

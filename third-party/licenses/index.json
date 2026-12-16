@@ -1,0 +1,390 @@
+{
+  "format": "renaski-third-party-texts/1",
+  "bindings": {
+    "postgresBundle": {
+      "edbArchive": {
+        "name": "postgresql-16.16-1-osx-binaries.zip",
+        "url": "https://get.enterprisedb.com/postgresql/postgresql-16.16-1-osx-binaries.zip",
+        "sha256": "48d4f9870a929d2ac3488620f18271ab5c6e8221574a3d48f58fa66ca569c137"
+      },
+      "npmPackages": {
+        "@embedded-postgres/darwin-arm64@16.16.0-beta.19": "sha512-+GTjq2LGBQxnqcvpudv9RlqEVZHVNzThUWwcrNy4EslucHQAO7DVr6MWKHl28rpczZZnSsf0gHqIMAbJEMTKhw==",
+        "@embedded-postgres/darwin-x64@16.16.0-beta.19": "sha512-LQrE7tMRfnoDLVRytpG31ExH6HeOYpbeujH/2f6TVoph/3fZdHlFrwJefjxHWDQNJmHob8/vRkpy/uxPQ3NKXA=="
+      },
+      "chain": "EDB postgresql-16.16-1-osx-binaries.zip -> zonkyio/embedded-postgres-binaries (scripts/repack-postgres.sh downloads this file from get.enterprisedb.com) -> embedded-postgres 16.16.0-beta.19 (npm)",
+      "components": [
+        "postgresql",
+        "openssl",
+        "icu",
+        "krb5",
+        "libxml2",
+        "libedit",
+        "libiconv",
+        "libuuid",
+        "zlib",
+        "zstd",
+        "lz4"
+      ],
+      "dataDigest": {
+        "sha256": "d67a098de0b1fe0835697ddf672a513d8c19b2ea94437f1611fce8b875110de1",
+        "files": 897,
+        "what": "SHA-256 over 'path NUL sha256' lines, sorted, of every regular file under native/ that is not a Mach-O (src/sbom/bundle-digest.ts): identical for the arm64 and x64 npm packages, before and after the build re-signs the executables"
+      },
+      "prunedDataDigest": {
+        "sha256": "b03ce92db8f067e03d53e258ecc8d993df4f802714049c52ff659e43cf949c2d",
+        "files": 866,
+        "removedFiles": 31,
+        "why": "the same digest after desktop:build removed what cannot load on any machine (src/packaging/native-prune.ts): ten extension modules (Perl, Python and Tcl language handlers and their transforms, which load an interpreter from EDB's installer folder, and xml2's pgxml, which needs a libxslt the package never held) and the 31 control and script files of the extensions that load them; identical for the arm64 and x64 packages"
+      },
+      "compared": "every file of native/ in both npm packages (1024 files each: bin, lib, share) is byte-identical to the same path in this archive; the packages' integrity hashes equal those in package-lock.json; checked 2026-11-24 against the unsigned download, before the build re-signs the executables",
+      "payloadLibraries": {
+        "note": "The two OpenSSL libraries the postgres package carries, pinned twice (src/sbom/openssl-pins.ts). sourceSha256 is the digest of the file as the npm package ships it, unsigned by this build: the arm64 and x64 packages hold the same universal (x86_64 and arm64) file, so one digest each; desktop:build checks the staged files against it before it signs. canonicalSha256 is the digest of the file with its code signature taken out (src/sbom/macho-canonical.ts): the EDB signature in the package, the ad-hoc one desktop:build leaves, and a Developer ID one later all share it, so a change of anything but the signature is a change of the library and the inventory refuses it on every build.",
+        "libssl": {
+          "file": "libssl.3.dylib",
+          "sourceSha256": "65d6dfcd0f30fe05aec4893610a170a0597d982a0ab43b2fcd8c120523896fb3",
+          "canonicalSha256": "767f803de607dec3088b7d870a080619a99bd8ce86e846157774468ba6a03c17"
+        },
+        "libcrypto": {
+          "file": "libcrypto.3.dylib",
+          "sourceSha256": "b36cffbdfb1f39e596f6f13c1b24c6357678c79e4cb8cb4cbf82878d29fa5bd3",
+          "canonicalSha256": "41d803176c08aeac675503ebfc904f3b1be8dd206653be4655c1b65f3c998e3e"
+        }
+      }
+    },
+    "electron": {
+      "version": "45.6.1",
+      "chromium": "156.0.8078.129",
+      "components": [
+        "mantle",
+        "reactiveobjc",
+        "squirrel",
+        "ffmpeg",
+        "swiftshader"
+      ]
+    },
+    "notoSansHebrew": {
+      "component": "noto-sans-hebrew",
+      "folder": "src/web/public/fonts/noto-sans-hebrew",
+      "files": {
+        "METADATA.pb": "14715b15694dcfaa11d8be07fbd6fe08724813f81ca26205e17e172f2031ab34",
+        "NotoSansHebrew-VF.ttf": "7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88",
+        "NotoSansHebrew-VF.woff2": "937bc0ed54225c10244ceeab6bb5c901639076f5d1cbd370bf0754a69f99196f",
+        "OFL.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47"
+      },
+      "evidence": "NotoSansHebrew-VF.ttf and OFL.txt are byte-identical to NotoSansHebrew/googlefonts/variable-ttf/NotoSansHebrew[wdth,wght].ttf and OFL.txt in notofonts/hebrew's release NotoSansHebrew-v3.001 (NotoSansHebrew-v3.001.zip, sha256 df0a71814b4e63644cf40fcc4529111b61266b7a2dafbe95068b29a7520cc3cb) and to google/fonts b78f45779b6f3c26c3a078e30297b2680d3f72ad ofl/notosanshebrew/; NotoSansHebrew-VF.woff2 is its unsubset WOFF2 conversion and METADATA.pb is google/fonts' record (docs/brand/quantum-sphinx/HEBREW_FONT_INTAKE.md)"
+    }
+  },
+  "components": [
+    {
+      "id": "postgresql",
+      "name": "PostgreSQL (server, initdb, pg_ctl, libpq, extensions)",
+      "version": "16.16",
+      "resolution": "exact",
+      "versionEvidence": "every file of the package's native/ folder (1024 files) is byte-identical to bin, lib and share of EDB's postgresql-16.16-1-osx-binaries.zip, whose binary says 'PostgreSQL 16.16'",
+      "license": "PostgreSQL",
+      "files": [
+        "postgresql.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/postgres/postgres/REL_16_16/COPYRIGHT",
+      "sourceRef": "postgres/postgres tag REL_16_16, file COPYRIGHT",
+      "fileSha256": {
+        "postgresql.txt": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "openssl",
+      "name": "OpenSSL",
+      "version": "3.5.9",
+      "resolution": "exact",
+      "versionEvidence": "the library says 'OpenSSL 3.5.9 29 Sep 2026' about itself",
+      "license": "Apache-2.0",
+      "files": [
+        "openssl.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.9/LICENSE.txt",
+      "sourceRef": "openssl/openssl tag openssl-3.5.9, file LICENSE.txt (Apache-2.0)",
+      "fileSha256": {
+        "openssl.txt": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "icu",
+      "name": "ICU",
+      "version": "68.2",
+      "resolution": "exact",
+      "versionEvidence": "the library file names carry 68.2",
+      "license": "ICU",
+      "files": [
+        "icu.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/unicode-org/icu/release-68-2/icu4c/LICENSE",
+      "sourceRef": "unicode-org/icu tag release-68-2, file icu4c/LICENSE",
+      "fileSha256": {
+        "icu.txt": "7915b19db903070778581ae05d8bf4ea241b34a05deb51ca4f5cbb15ea1cbba3"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "krb5",
+      "name": "MIT Kerberos 5 (krb5, k5crypto, gssapi_krb5, krb5support, com_err)",
+      "version": "1.22.3",
+      "resolution": "exact",
+      "versionEvidence": "libkrb5 carries KRB5_BRAND 'krb5-1.22.3-final'; libcom_err is part of the same source tree",
+      "license": "krb5",
+      "files": [
+        "krb5.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/krb5/krb5/krb5-1.22.3-final/NOTICE",
+      "sourceRef": "krb5/krb5 tag krb5-1.22.3-final, file NOTICE",
+      "fileSha256": {
+        "krb5.txt": "a11085f3471c71bead67a61038d45cb60b306434ccaaaeef2f59ffb4b474077e"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "libxml2",
+      "name": "libxml2",
+      "version": "2.15.4",
+      "resolution": "derived",
+      "versionEvidence": "the dylib's Mach-O versions are compatibility 18.0.0, current 18.4.0; upstream meson.build sets darwin_versions to (major+minor+1).0 and (major+minor+1).micro, which for 2.15 gives 18.0.0 and 18.<micro>: micro 4",
+      "license": "MIT",
+      "files": [
+        "libxml2.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/GNOME/libxml2/v2.15.4/Copyright",
+      "sourceRef": "GNOME/libxml2 tag v2.15.4, file Copyright",
+      "fileSha256": {
+        "libxml2.txt": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "libedit",
+      "name": "libedit",
+      "version": "20260512-3.1",
+      "resolution": "derived",
+      "versionEvidence": "the dylib's version is 1.78.0, which is libtool -version-info 0:78:0; of the releases checked, 20240808-3.1 is 0:74:0, 20250104-3.1 is 0:75:0, 20251016-3.1 is 0:76:0 and 20260512-3.1 is 0:78:0; a release with 0:78:0 other than 20260512 is not ruled out. COPYING is identical in 20240808, 20251016 and 20260512",
+      "license": "BSD-3-Clause",
+      "files": [
+        "libedit.txt"
+      ],
+      "source": "https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz",
+      "sourceRef": "libedit-20260512-3.1.tar.gz (sha256 432d5e7ea8b0116dd39f2eca7bc11d0eed77faa6b77ea526ace89907c23ea4a0), file COPYING",
+      "fileSha256": {
+        "libedit.txt": "9da6c9c74987a36c84302982799d17d2f748ba1c1c0c471425716173c1d07649"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "libiconv",
+      "name": "GNU libiconv",
+      "version": "1.19",
+      "resolution": "exact",
+      "versionEvidence": "the library's own constant _libiconv_version is 0x0113, which upstream defines as (major<<8)+minor: 1.19",
+      "license": "LGPL-2.1-or-later",
+      "files": [
+        "libiconv.txt"
+      ],
+      "source": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.tar.gz",
+      "sourceRef": "libiconv-1.19.tar.gz (sha256 88dd96a8c0464eca144fc791ae60cd31cd8ee78321e67397e25fc095c4a19aa6), file COPYING.LIB",
+      "correspondingSource": [
+        "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.tar.gz"
+      ],
+      "fileSha256": {
+        "libiconv.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      },
+      "fetched": "2026-11-24"
+    },
+    {
+      "id": "libuuid",
+      "name": "libuuid",
+      "version": "unknown",
+      "resolution": "unresolved",
+      "versionEvidence": "the library uses /var/lib/libuuid and /usr/sbin/uuidd and is named libuuid.1.1, which is e2fsprogs' libuuid (util-linux's is also BSD-3-Clause); the file carries no version",
+      "license": "BSD-3-Clause",
+      "files": [
+        "libuuid.txt"
+      ],
+      "source": "https://git.kernel.org/pub/scm/fs/ext2/e2fsprogs.git/plain/lib/uuid/COPYING?h=v1.47.4",
+      "sourceRef": "e2fsprogs tag v1.47.4, file lib/uuid/COPYING",
+      "fileSha256": {
+        "libuuid.txt": "9b718a9460fed5952466421235bc79eb49d4e9eacc920d7a9dd6285ab8fd6c6d"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": [],
+      "textStable": "e2fsprogs lib/uuid/COPYING is byte-identical (sha256 9b718a9460fed5952466421235bc79eb49d4e9eacc920d7a9dd6285ab8fd6c6d) in tags v1.42.13, v1.43.9, v1.44.6, v1.45.7, v1.47.0, v1.47.1, v1.47.2, v1.47.3 and v1.47.4 (tag v1.46.7 not found), so the text is the right one for any of them"
+    },
+    {
+      "id": "zlib",
+      "name": "zlib",
+      "version": "1.4",
+      "resolution": "exact",
+      "versionEvidence": "the library says 'deflate 1.4 Copyright 1995-2026 Jean-loup Gailly and Mark Adler'; its Mach-O current version is 1.4.0",
+      "license": "Zlib",
+      "files": [
+        "zlib.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/madler/zlib/v1.4/LICENSE",
+      "sourceRef": "madler/zlib tag v1.4, file LICENSE",
+      "fileSha256": {
+        "zlib.txt": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "zstd",
+      "name": "Zstandard",
+      "version": "1.5.7",
+      "resolution": "exact",
+      "versionEvidence": "the library file name carries 1.5.7",
+      "license": "BSD-3-Clause OR GPL-2.0-only",
+      "files": [
+        "zstd.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/facebook/zstd/v1.5.7/LICENSE",
+      "sourceRef": "facebook/zstd tag v1.5.7, file LICENSE (the BSD licence; the GPL alternative is not used)",
+      "fileSha256": {
+        "zstd.txt": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "lz4",
+      "name": "LZ4",
+      "version": "1.11.1",
+      "resolution": "exact",
+      "versionEvidence": "the library file name carries 1.11.1",
+      "license": "BSD-2-Clause",
+      "files": [
+        "lz4.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/lz4/lz4/v1.11.1/lib/LICENSE",
+      "sourceRef": "lz4/lz4 tag v1.11.1, file lib/LICENSE",
+      "fileSha256": {
+        "lz4.txt": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "mantle",
+      "name": "Mantle",
+      "version": "2a8e2123a393",
+      "resolution": "derived",
+      "versionEvidence": "Electron v45.6.1's DEPS pins Mantle to commit 2a8e2123a3931038179ee06105c9e6ec336b12ea",
+      "license": "MIT",
+      "files": [
+        "mantle.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/Mantle/Mantle/2a8e2123a3931038179ee06105c9e6ec336b12ea/LICENSE.md",
+      "sourceRef": "Mantle/Mantle commit 2a8e2123a3931038179ee06105c9e6ec336b12ea, file LICENSE.md",
+      "fileSha256": {
+        "mantle.txt": "285eede6f638adc9c352be7d66134611e5ea95044095a84de9867fb864e66eab"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "reactiveobjc",
+      "name": "ReactiveObjC",
+      "version": "3.1.0",
+      "resolution": "exact",
+      "versionEvidence": "the framework's Info.plist says 3.1.0; Electron v45.6.1's DEPS pins commit 74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76 and its LICENSE.md is identical to tag 3.1.0's",
+      "license": "MIT",
+      "files": [
+        "reactiveobjc.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/ReactiveCocoa/ReactiveObjC/74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76/LICENSE.md",
+      "sourceRef": "ReactiveCocoa/ReactiveObjC commit 74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76, file LICENSE.md",
+      "fileSha256": {
+        "reactiveobjc.txt": "095fec1a3d6ad029fe0661fa6092a272d50af016b1771992e0bba9b2a73e7763"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "squirrel",
+      "name": "Squirrel.Mac",
+      "version": "fffea30e4a33",
+      "resolution": "derived",
+      "versionEvidence": "Electron v45.6.1's DEPS pins Squirrel.Mac to commit fffea30e4a339a7f7d69a3391314b72548d209bd",
+      "license": "MIT",
+      "files": [
+        "squirrel.txt"
+      ],
+      "source": "https://raw.githubusercontent.com/Squirrel/Squirrel.Mac/fffea30e4a339a7f7d69a3391314b72548d209bd/LICENSE",
+      "sourceRef": "Squirrel/Squirrel.Mac commit fffea30e4a339a7f7d69a3391314b72548d209bd, file LICENSE",
+      "fileSha256": {
+        "squirrel.txt": "f58f48614330755c5dde8672ed8fc49b1c2261718e7c1429112b5f00923d8ae4"
+      },
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "ffmpeg",
+      "name": "FFmpeg (libffmpeg)",
+      "version": "git-2026-08-25-e5441fe421",
+      "resolution": "exact",
+      "versionEvidence": "the library says 'FFmpeg version git-2026-08-25-e5441fe421' and 'libavcodec license: LGPL version 2.1 or later'; Chromium 156.0.8078.129's DEPS pins its ffmpeg repository at 9db86ce5b5b454dfc96c435f9f0723012980c37f",
+      "license": "LGPL-2.1-or-later",
+      "files": [
+        "ffmpeg.txt",
+        "ffmpeg-LICENSE.md"
+      ],
+      "source": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f/COPYING.LGPLv2.1",
+      "sourceRef": "chromium/third_party/ffmpeg commit 9db86ce5b5b454dfc96c435f9f0723012980c37f, files COPYING.LGPLv2.1 and LICENSE.md",
+      "correspondingSource": [
+        "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f",
+        "https://github.com/electron/electron/tree/v45.6.1/patches/ffmpeg",
+        "https://github.com/electron/electron/blob/v45.6.1/build/args/ffmpeg.gn"
+      ],
+      "fileSha256": {
+        "ffmpeg.txt": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "ffmpeg-LICENSE.md": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"
+      },
+      "fetched": "2026-11-24"
+    },
+    {
+      "id": "swiftshader",
+      "name": "SwiftShader (Vulkan)",
+      "version": "1e80438d2b93",
+      "resolution": "derived",
+      "versionEvidence": "Chromium 156.0.8078.129's DEPS pins swiftshader_revision 1e80438d2b93ef36a7c05f8d2b81233bac0e3d16; its licence text is in LICENSES.chromium.html",
+      "license": "Apache-2.0",
+      "files": [],
+      "source": "https://swiftshader.googlesource.com/SwiftShader/+/1e80438d2b93ef36a7c05f8d2b81233bac0e3d16",
+      "sourceRef": "SwiftShader commit 1e80438d2b93ef36a7c05f8d2b81233bac0e3d16",
+      "fileSha256": {},
+      "fetched": "2026-11-24",
+      "correspondingSource": []
+    },
+    {
+      "id": "noto-sans-hebrew",
+      "name": "Noto Sans Hebrew",
+      "version": "3.001",
+      "resolution": "exact",
+      "versionEvidence": "the variable TTF is byte-identical to the one in notofonts/hebrew's release NotoSansHebrew-v3.001, which the shipped METADATA.pb names (commit d2ce986faa9c149e8961c7bceddb8e376760541a)",
+      "license": "OFL-1.1",
+      "files": [
+        "noto-sans-hebrew.txt"
+      ],
+      "source": "https://github.com/notofonts/hebrew/releases/download/NotoSansHebrew-v3.001/NotoSansHebrew-v3.001.zip",
+      "sourceRef": "notofonts/hebrew release NotoSansHebrew-v3.001, file OFL.txt of NotoSansHebrew-v3.001.zip (identical to google/fonts b78f45779b6f3c26c3a078e30297b2680d3f72ad ofl/notosanshebrew/OFL.txt)",
+      "fileSha256": {
+        "noto-sans-hebrew.txt": "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47"
+      },
+      "fetched": "2026-12-11",
+      "correspondingSource": []
+    }
+  ]
+}

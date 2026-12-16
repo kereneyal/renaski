@@ -1,0 +1,355 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { app, BrowserWindow, Menu, session, shell, type Session } from 'electron';
+import {
+  allowedRequest,
+  DATA_SUBDIRS,
+  devDockIcon,
+  externalLink,
+  isDashboardUrl,
+  launcherEnv,
+  readDesktopReady,
+  sessionCookie,
+  shellAppDataDir,
+  shellChannel,
+  shellDataDir,
+  shellProfile,
+  shellSecretStore,
+  type DashboardReady,
+} from '../../src/desktop-shell/policy';
+
+/*
+ * The desktop shell (ADR 1064, P1-3, P1-4): one window on the dashboard the
+ * existing launcher brings up, nothing more. Every decision is in
+ * `src/desktop-shell/policy.ts`; this file wires it to Electron. Run from the
+ * repository it is the development profile; packaged, the production one (a
+ * local QA build may ask for the development one).
+ *
+ * - One instance: a second launch focuses this window and quits.
+ * - The launcher runs on this binary as Node (ELECTRON_RUN_AS_NODE), with an
+ *   environment built key by key, in the development profile's folder.
+ * - Its `desktop-ready` message (IPC only) gives the address and the token;
+ *   the token becomes an HttpOnly, SameSite=Strict cookie for that origin in
+ *   an in-memory session, and never reaches the page's JavaScript, a URL, a
+ *   log or a command line.
+ * - The window reaches the dashboard's origin and nothing else; links leave
+ *   for the person's browser only as http(s) or mailto.
+ * - Quitting asks the launcher to stop (its stop file) and waits for it.
+ */
+
+// desktop/dist/desktop/src/main.js → the repository root, or the same folders inside a packaged app's
+// Resources/app: the package keeps the repository's layout, so the launcher is found the same way in both.
+const ROOT = path.resolve(__dirname, '..', '..', '..', '..');
+const LAUNCHER = path.join(ROOT, 'dist', 'local', 'launcher.js');
+const READY_TIMEOUT_MS = 240_000;
+const STOP_TIMEOUT_MS = 120_000;
+/** An in-memory partition (no `persist:` prefix): the cookie, the cache and the storage leave with the shell. */
+const PARTITION = 'renaski-desktop';
+
+function readAppPackage(): unknown {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+const CHANNEL = shellChannel(readAppPackage(), app.isPackaged);
+const PROFILE = shellProfile(app.isPackaged, CHANNEL, process.env.RENASKI_DESKTOP_PROFILE);
+
+let window: BrowserWindow | null = null;
+let launcher: ChildProcess | null = null;
+let current: DashboardReady | null = null;
+let quitting = false;
+let dataDir = '';
+
+/** QA runs (RENASKI_DESKTOP_QA=1, in a QA build only) record outside links instead of opening the person's browser. */
+const QA = CHANNEL === 'local-qa' && process.env.RENASKI_DESKTOP_QA === '1';
+const opened: string[] = [];
+(globalThis as { __renaskiExternal?: string[] }).__renaskiExternal = opened;
+function openOutside(link: string): void {
+  if (QA) opened.push(link);
+  else void shell.openExternal(link);
+}
+
+function log(line: string): void {
+  process.stdout.write(`[renaski-desktop] ${line}\n`);
+}
+
+function page(title: string, body: string): string {
+  const html = `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px system-ui;margin:3rem;color:#333"><h1 style="font-size:20px">${title}</h1><p>${body}</p>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+/**
+ * The data folder, made by this process before the launcher sees it, owner
+ * only (0700) and checked to be a real folder this user owns. This narrows
+ * the gap between the launcher's path check and its use (P1-1 TOCTOU); it
+ * cannot close it against another process running as this same user, which
+ * could replace the folder between any two steps.
+ */
+function prepareDataDir(dir: string): void {
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+  }
+  const st = fs.lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('the data folder is not a real folder');
+  if (typeof process.getuid === 'function' && st.uid !== process.getuid()) throw new Error('the data folder belongs to another user');
+  // Temporary files, the engine cache, logs and Electron's own files live inside it, owner only.
+  for (const name of DATA_SUBDIRS) {
+    const sub = path.join(dir, name);
+    fs.mkdirSync(sub, { recursive: true, mode: 0o700 });
+    const inner = fs.lstatSync(sub);
+    if (inner.isSymbolicLink() || !inner.isDirectory()) throw new Error(`${name}/ in the data folder is not a real folder`);
+  }
+}
+
+/** The launcher's output, kept in the profile's logs folder (a packaged app has no terminal). It never holds the token: the launcher never prints it. */
+/** The licence file the package carries beside its resources (THIRD_PARTY_NOTICES.txt, written by the build). */
+const LICENCES_FILE = 'licenses/THIRD_PARTY_NOTICES.txt';
+
+/**
+ * The About credits name the LGPL libraries, and the Help menu opens the notices file, so the sources and the
+ * replacement steps are one click away (LGPL-2.1 §6, licences in the package). Only the standard menus and this item.
+ */
+function installMenuAndCredits(): void {
+  app.setAboutPanelOptions({
+    credits: 'FFmpeg (libffmpeg) and GNU libiconv are licensed under LGPL-2.1-or-later. Their corresponding source and the licence texts: Help > Third-party licences.',
+  });
+  const licences = path.join(process.resourcesPath, LICENCES_FILE);
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { role: 'viewMenu' },
+      { role: 'windowMenu' },
+      {
+        role: 'help',
+        submenu: [
+          {
+            label: 'Third-party licences',
+            click: () => {
+              if (!fs.existsSync(licences)) {
+                log('the licence file is not in the package');
+                return;
+              }
+              void shell.openPath(licences).then((error) => {
+                if (error) log(`the licence file did not open: ${error}`);
+              });
+            },
+          },
+        ],
+      },
+    ]),
+  );
+}
+
+function openLog(): fs.WriteStream | null {
+  try {
+    const file = path.join(dataDir, 'logs', 'desktop.log');
+    // One run's log is not allowed to grow without end: past 5 MB it starts again.
+    if (fs.existsSync(file) && fs.statSync(file).size > 5 * 1024 * 1024) fs.rmSync(file);
+    return fs.createWriteStream(file, { flags: 'a', mode: 0o600 });
+  } catch {
+    return null;
+  }
+}
+
+function harden(ses: Session): void {
+  // No camera, microphone, notifications or anything else a page may ask for.
+  ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  // Every request the window makes goes to the dashboard's own origin, or nowhere.
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    const ok = allowedRequest(details.url, current?.origin ?? null);
+    if (!ok) log(`blocked a request outside the dashboard (${new URL(details.url).protocol})`);
+    callback({ cancel: !ok });
+  });
+}
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    title: PROFILE === 'production' ? 'Renaski' : 'Renaski Desktop (development)',
+    show: true,
+    webPreferences: {
+      partition: PARTITION,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      spellcheck: false,
+      // The developer tools are for QA builds; a release has none.
+      devTools: CHANNEL === 'local-qa',
+    },
+  });
+  const contents = win.webContents;
+  contents.on('will-navigate', (event, target) => {
+    if (current && isDashboardUrl(target, current.origin)) return;
+    event.preventDefault();
+    const link = externalLink(target);
+    if (link) openOutside(link);
+  });
+  contents.on('will-redirect', (event, target) => {
+    if (current && isDashboardUrl(target, current.origin)) return;
+    event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    // No second window, ever: a link meant for a new tab opens in the person's browser when it is one.
+    const link = externalLink(url);
+    if (link && !(current && isDashboardUrl(url, current.origin))) openOutside(link);
+    return { action: 'deny' };
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+  win.on('closed', () => {
+    window = null;
+  });
+  void win.loadURL(page('Starting Renaski…', 'Starting the database and the dashboard. The first start takes longer.'));
+  return win;
+}
+
+async function showDashboard(ready: DashboardReady): Promise<void> {
+  const ses = session.fromPartition(PARTITION);
+  const previous = current;
+  current = ready;
+  // A restarted dashboard is a new port: the old origin's cookie goes, the new one is set before anything loads.
+  if (previous && previous.origin !== ready.origin) await ses.cookies.remove(previous.url, sessionCookie(previous).name);
+  await ses.cookies.set(sessionCookie(ready));
+  log(`dashboard ready on ${ready.origin}`);
+  await window?.loadURL(ready.url);
+}
+
+function startLauncher(): void {
+  const parent = process.env;
+  const env = launcherEnv({
+    platform: process.platform,
+    parent,
+    profile: PROFILE,
+    dataDir,
+    secretStore: shellSecretStore(process.platform, CHANNEL, parent.RENASKI_DESKTOP_SECRET_STORE),
+  });
+  if (!fs.existsSync(LAUNCHER)) throw new Error('the launcher is missing from this build');
+  const logFile = openLog();
+  // The launcher's only argument is `start`; the token comes back over this IPC channel.
+  const child = fork(LAUNCHER, ['start'], { cwd: ROOT, env, execPath: process.execPath, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  launcher = child;
+  (globalThis as { __renaskiLauncherPid?: number }).__renaskiLauncherPid = child.pid;
+  child.stdout?.on('data', (chunk: Buffer) => {
+    logFile?.write(chunk);
+    process.stdout.write(chunk);
+  });
+  child.stderr?.on('data', (chunk: Buffer) => {
+    logFile?.write(chunk);
+    process.stderr.write(chunk);
+  });
+  const timer = setTimeout(() => {
+    if (!current) fail('The dashboard did not start in time. The terminal shows what the launcher said.');
+  }, READY_TIMEOUT_MS);
+  child.on('message', (message) => {
+    const ready = readDesktopReady(message);
+    if (!ready) return;
+    clearTimeout(timer);
+    void showDashboard(ready).catch((err: unknown) => fail(`The window could not open the dashboard (${err instanceof Error ? err.message : 'unknown'}).`));
+  });
+  child.on('exit', (code, signal) => {
+    clearTimeout(timer);
+    logFile?.end();
+    launcher = null;
+    current = null;
+    if (quitting) return;
+    fail(`Renaski stopped (${code === null ? `signal ${signal}` : `exit code ${code}`}). The terminal shows what it said. Close this window and start it again.`);
+  });
+}
+
+function fail(message: string): void {
+  log(message);
+  void window?.loadURL(page('Renaski could not run', message));
+}
+
+/** Asks the launcher to stop through the file it watches, and waits for it — and with it the worker, the dashboard and Postgres. */
+function stopLauncher(): Promise<void> {
+  const child = launcher;
+  if (!child || child.exitCode !== null) return Promise.resolve();
+  fs.writeFileSync(path.join(dataDir, 'stop-requested'), '');
+  return new Promise((resolve) => {
+    const force = setTimeout(() => {
+      log('the launcher did not stop in time; ending it');
+      child.kill('SIGTERM');
+      resolve();
+    }, STOP_TIMEOUT_MS);
+    child.once('exit', () => {
+      clearTimeout(force);
+      resolve();
+    });
+  });
+}
+
+// Before anything else, and before the single-instance lock (which lives in the user-data folder): the
+// profile's data folder, made and checked here, and Electron's own files (its lock, its caches) kept inside
+// it — never in a folder of the legacy install or of the developer's other apps.
+try {
+  // The application-data folder of the home this process was started with (policy.ts:shellAppDataDir).
+  dataDir = shellDataDir(shellAppDataDir(process.platform, os.homedir(), app.getPath('appData')), PROFILE, CHANNEL, process.env.RENASKI_DESKTOP_DATA_DIR);
+  prepareDataDir(dataDir);
+  app.setPath('userData', path.join(dataDir, 'shell'));
+  app.setPath('sessionData', path.join(dataDir, 'shell'));
+  // Nothing of Electron's lands in ~/Library/Logs, the system's temp folder or a crash folder outside the profile.
+  app.setPath('logs', path.join(dataDir, 'logs'));
+  app.setPath('temp', path.join(dataDir, 'tmp'));
+  app.setPath('crashDumps', path.join(dataDir, 'shell', 'crashes'));
+} catch (err) {
+  log(`refused to start: ${err instanceof Error ? err.message : 'unknown error'}`);
+  dataDir = '';
+  process.exitCode = 1;
+}
+
+if (!dataDir || !app.requestSingleInstanceLock()) {
+  // Refused above, or another shell already runs: it focuses its window (below), this one leaves.
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+  app.on('before-quit', (event) => {
+    if (quitting) return;
+    quitting = true;
+    event.preventDefault();
+    void stopLauncher().finally(() => {
+      log('stopped');
+      app.exit(0);
+    });
+  });
+  app.on('window-all-closed', () => app.quit());
+  void app.whenReady().then(() => {
+    installMenuAndCredits();
+    const dockIcon = devDockIcon(app.isPackaged, process.platform, ROOT);
+    if (dockIcon && app.dock && fs.existsSync(dockIcon)) {
+      app.dock.setIcon(dockIcon);
+      const shown = { file: path.basename(dockIcon), sha256: createHash('sha256').update(fs.readFileSync(dockIcon)).digest('hex') };
+      // What the drill reads back: the file the Dock was given, and its digest.
+      (globalThis as { __renaskiDockIcon?: typeof shown }).__renaskiDockIcon = shown;
+      log(`dock icon ${shown.file} sha256 ${shown.sha256}`);
+    }
+    harden(session.fromPartition(PARTITION));
+    window = createWindow();
+    try {
+      startLauncher();
+    } catch (err) {
+      fail(`Renaski could not start: ${err instanceof Error ? err.message : 'unknown error'}.`);
+    }
+  });
+}

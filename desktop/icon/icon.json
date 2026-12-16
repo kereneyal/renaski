@@ -1,0 +1,15 @@
+{
+  "format": "renaski-app-icon/1",
+  "source": "desktop/icon/quantum-sphinx-mark.png",
+  "sourceSha256": "14d6d39a29e7309b0800bd92f807969df8fdb3c79b55915b8f2db844d808ff2b",
+  "icns": "desktop/icon/Renaski.icns",
+  "icnsSha256": "a7904ba01f10da26ce67320301251428168f9068b814e1622083d9f67774c881",
+  "preview": "desktop/icon/Renaski-1024.png",
+  "previewSha256": "8274b6335f452e0064dea8d5e09792bdf5354fdf5274ef252d712417ce8779cd",
+  "rightsNotice": {
+    "file": "third-party/licenses/app-icon-rights.txt",
+    "sha256": "3324375275e3b15f6853045a0e4ebf9e7b3652c24154d447b0e9d6d03d640973",
+    "boundTo": "a7904ba01f10da26ce67320301251428168f9068b814e1622083d9f67774c881",
+    "scope": "the current application icon only (desktop/icon/Renaski.icns); a new or changed icon needs its own approval and a new record"
+  }
+}

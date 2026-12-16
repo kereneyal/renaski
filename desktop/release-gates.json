@@ -1,0 +1,41 @@
+{
+  "format": "renaski-release-attestations/3",
+  "attestations": [
+    {
+      "id": "identity-final",
+      "status": "open"
+    },
+    {
+      "id": "icon-rights",
+      "status": "open"
+    },
+    {
+      "id": "legal-lgpl",
+      "status": "open"
+    },
+    {
+      "id": "legal-edb",
+      "status": "open"
+    },
+    {
+      "id": "chromium-cve",
+      "status": "open"
+    },
+    {
+      "id": "openssl-review",
+      "status": "open"
+    },
+    {
+      "id": "clean-user-install",
+      "status": "open"
+    },
+    {
+      "id": "keychain-real-isolation",
+      "status": "open"
+    },
+    {
+      "id": "legal-security-clearance",
+      "status": "open"
+    }
+  ]
+}

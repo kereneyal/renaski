@@ -1,0 +1,2 @@
+/synthetic/Renaski-fixture.dmg: accepted
+source=Developer ID

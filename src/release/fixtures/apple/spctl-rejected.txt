@@ -1,0 +1,2 @@
+/synthetic/Renaski-fixture.dmg: rejected
+source=no usable signature

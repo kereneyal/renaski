@@ -1,0 +1,4 @@
+Processing: /synthetic/Renaski-fixture.dmg
+Could not find base64 encoded ticket in response for 2efe2717-52ef-43a5-96dc-0797e4ca1041
+Could not find base64 encoded ticket in response for 2efe2717-52ef-43a5-96dc-0797e4ca1041
+The staple and validate action failed! Error 65.

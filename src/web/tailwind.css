@@ -1,0 +1,195 @@
+/* Input of `npm run css` → src/web/public/tailwind.css (committed). */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* A status pill's ground (ui.tsx TONE_SOFT): the tone at 12 % painted over
+   white, so the pill reads the same on every surface (tokens.test.ts holds
+   the tone's text to AA on exactly this tint). */
+@layer components {
+  .pill-ok,
+  .pill-warn,
+  .pill-danger,
+  .pill-info,
+  .pill-violet {
+    background-color: rgb(var(--surface-raised));
+    background-image: linear-gradient(rgb(var(--pill) / 0.12), rgb(var(--pill) / 0.12));
+  }
+  .pill-ok { --pill: var(--ok); }
+  .pill-warn { --pill: var(--warn); }
+  .pill-danger { --pill: var(--danger); }
+  .pill-info { --pill: var(--info); }
+  .pill-violet { --pill: var(--violet); }
+}
+
+/* Inter, from this origin: the same file the site ships, latin subset,
+   variable weight. No third party sees a page view (audit 2026-09-10, PRIV-1). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/static/fonts/inter-latin.woff2') format('woff2');
+}
+
+/* The scripts the interface's other languages are written in (ADR 0061). A
+   face with a unicode-range is fetched only by a page that holds a character
+   in it, so an English page asks for the latin file alone. Sources, versions
+   and hashes: public/fonts/README.md. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/static/fonts/inter-cyrillic.woff2') format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Hebrew (Inter + Noto Sans Hebrew).
+   Inter carries neither Hebrew nor U+20AA, so Hebrew letters, niqqud, presentation forms and the
+   shekel sign route here. The file is the official Noto Sans Hebrew 3.001 variable build (wght 100-900,
+   wdth 62.5-100; OFL 1.1; google/fonts b78f4577 <- notofonts/hebrew NotoSansHebrew-v3.001), verified at
+   intake. The TTF is byte-identical to the official file;
+   the WOFF2 is a lossless, unsubset conversion of it. Distributed under the OFL 1.1. */
+@font-face {
+  font-family: 'Noto Sans Hebrew';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/static/fonts/noto-sans-hebrew/NotoSansHebrew-VF.woff2') format('woff2'),
+       url('/static/fonts/noto-sans-hebrew/NotoSansHebrew-VF.ttf') format('truetype');
+  unicode-range: U+0590-05FF, U+FB1D-FB4F, U+20AA, U+25CC;
+}
+
+/* Inter has no Devanagari; Noto Sans Devanagari follows it in the stack. */
+@font-face {
+  font-family: 'Noto Sans Devanagari';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/static/fonts/noto-sans-devanagari.woff2') format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B09;
+}
+
+/* ---------- Quantum Sphinx brand integration (isolated development) ----------
+   Colour System V3 dark theme, Hebrew typography roles, and the safe motion family.
+   Spec: docs/brand/quantum-sphinx/DESIGN_SYSTEM.md. */
+
+/* The wordmark: one unmodified file per theme. */
+.qs-wordmark-dark { display: none; }
+html[data-theme="dark"] .qs-wordmark-light { display: none; }
+html[data-theme="dark"] .qs-wordmark-dark { display: block; }
+
+/* Dark: status is never text on the dark ground (3.04–3.52:1, Task 3 role specification).
+   A status word reads as primary text beside its icon or chip; a status pill becomes a
+   filled chip with white text (5.78–6.70:1). The status values themselves are unchanged. */
+html[data-theme="dark"] .text-ok:not(svg),
+html[data-theme="dark"] .text-warn:not(svg),
+html[data-theme="dark"] .text-danger:not(svg),
+html[data-theme="dark"] .text-info:not(svg) { color: rgb(var(--ink)); }
+/* V2: the meaning stays visible. A status icon keeps its status colour (a graphic needs 3:1, and the
+   status values reach 3.04–3.52:1 on the dark card surface #050508), and a status word gets a
+   leading status dot. */
+/* From 640px: at phone widths the dot widened nowrap rows (320px reflow), so there the word stays primary
+   text beside its coloured icon or chip, as in V1. */
+/* Only before a word: a graphic (aria-hidden — an icon tile, a check circle) already shows its status by its
+   colour, and inside its grid the dot became a second row that pushed the icon 5.75–6.75px below centre. */
+@media (min-width: 640px) {
+html[data-theme="dark"] :is(span, p, li, dd, small).text-ok:not([aria-hidden="true"])::before,
+html[data-theme="dark"] :is(span, p, li, dd, small).text-warn:not([aria-hidden="true"])::before,
+html[data-theme="dark"] :is(span, p, li, dd, small).text-danger:not([aria-hidden="true"])::before,
+html[data-theme="dark"] :is(span, p, li, dd, small).text-info:not([aria-hidden="true"])::before {
+  content: ""; display: inline-block; inline-size: 0.5em; block-size: 0.5em; border-radius: 9999px;
+  margin-inline-end: 0.4em; vertical-align: 0.08em; background-color: rgb(var(--status-dot));
+}
+}
+html[data-theme="dark"] .text-ok { --status-dot: var(--ok); }
+html[data-theme="dark"] .text-warn { --status-dot: var(--warn); }
+html[data-theme="dark"] .text-danger { --status-dot: var(--danger); }
+html[data-theme="dark"] .text-info { --status-dot: var(--info); }
+html[data-theme="dark"] .pill-ok,
+html[data-theme="dark"] .pill-warn,
+html[data-theme="dark"] .pill-danger,
+html[data-theme="dark"] .pill-info {
+  background-color: rgb(var(--pill));
+  background-image: none;
+  color: rgb(255 255 255);
+  --tw-ring-color: rgb(var(--pill));
+}
+html[data-theme="dark"] img.qs-mark { filter: none; }
+
+/* Hebrew runs (HT-OA-09, HT-OA-11): tracking 0; the display title and the KPI take a 40px line.
+   :lang() follows the nearest lang attribute, so a Latin data run tagged lang="und-Latn" (ui.tsx
+   latinLang) keeps its Latin role's tracking. */
+.text-title:lang(he) { letter-spacing: 0; line-height: 40px; }
+.text-kpi:lang(he) { letter-spacing: 0; line-height: 40px; }
+.text-section:lang(he),
+.text-entity:lang(he) { letter-spacing: 0; }
+
+/* Motion family — foundations only. Quantum Ascension (cinematic, MOT-001) is NOT embedded:
+   its rights and visual approval are pending (D-033, D-036). */
+@keyframes qs-awakening { /* Quantum Awakening — splash, MOT-002 (1.6 s, once) */
+  0% { opacity: 0; transform: scale(0.92); filter: drop-shadow(0 0 0 rgb(99 229 245 / 0)); }
+  60% { opacity: 1; transform: scale(1.02); filter: drop-shadow(0 0 10px rgb(99 229 245 / 0.45)); }
+  100% { opacity: 1; transform: scale(1); filter: drop-shadow(0 0 0 rgb(99 229 245 / 0)); }
+}
+@keyframes qs-pulse { /* Quantum Pulse — loading, MOT-003 (1.2 s loop) */
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes qs-achievement { /* Quantum Achievement — success, MOT-004 (2.4 s, once) */
+  0% { box-shadow: 0 0 0 0 rgb(var(--accent) / 0.45); }
+  70% { box-shadow: 0 0 0 10px rgb(var(--accent) / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(var(--accent) / 0); }
+}
+.qs-awakening { animation: qs-awakening 1600ms cubic-bezier(0.2, 0.8, 0.2, 1) 1 backwards; } /* backwards, not both: the mark returns to its own styles at the end */
+.qs-pulse { animation: qs-pulse 1200ms ease-in-out infinite; }
+.qs-achievement { animation: qs-achievement 2400ms ease-out 1; }
+@media (prefers-reduced-motion: reduce) {
+  /* Static fallbacks (motion specification): the still mark, a static dot, a static badge. */
+  .qs-awakening, .qs-pulse, .qs-achievement { animation: none !important; opacity: 1; transform: none; }
+}
+
+/* Quantum Pulse on the navigation progress line (the app's loading indicator): the glow
+   breathes while the line is shown. Its scaleX transform is left to progress.mjs. */
+@keyframes qs-pulse-glow {
+  0%, 100% { box-shadow: 0 0 4px rgb(var(--accent) / 0.35); }
+  50% { box-shadow: 0 0 12px rgb(var(--accent) / 0.8); }
+}
+#page-progress { animation: qs-pulse-glow 1200ms ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #page-progress { animation: none; } }
+
+/* ---------- V2 visual refinement (shared styling; tokens unchanged) ---------- */
+
+/* Shell: the lockup gets its own band; the dark navigation is the elevated surface (bg.elevated #141417),
+   so the workspace (#050508) reads as the page and the navigation as the frame. */
+.qs-lockup { border-block-end: 1px solid rgb(var(--line)); }
+html[data-theme="dark"] .app-sidebar,
+html[data-theme="dark"] .app-bottombar { background-color: rgb(var(--surface-overlay)); }
+/* The dark W2-A file carries its own Quantum Black (#050508) ground, so wherever the wordmark sits the
+   band stays #050508: the sidebar's lockup band and the phone's top bar. */
+html[data-theme="dark"] .qs-lockup,
+html[data-theme="dark"] .app-topbar { background-color: rgb(var(--surface)); }
+
+/* Cards: light keeps its soft shadow; dark has no visible shadow, so the card takes a 1px top
+   edge light (white at 6 %) above its #363642 outline instead of a glow. */
+html[data-theme="dark"] .shadow-card { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06); }
+html[data-theme="dark"] .shadow-sm { box-shadow: none; }
+
+/* Secondary controls: dark fills them with the elevated surface so they separate from the card. */
+html[data-theme="dark"] .qs-btn-secondary { background-color: rgb(var(--surface-overlay)); }
+html[data-theme="dark"] .qs-btn-secondary:hover { background-color: rgb(var(--surface-selected)); }
+
+/* Career Intelligence: the recommended next step is the dashboard's lead. Selected surface with an
+   action bar on its leading edge (light #EDE7FA + #7138D4, 5.41:1; dark #141417 + #63E5F5, 12.31:1). */
+.qs-hero {
+  background-color: rgb(var(--surface-selected));
+  border-color: rgb(var(--accent) / 0.25);
+  border-inline-start: 4px solid rgb(var(--action));
+}
+html[data-theme="dark"] .qs-hero {
+  background-color: rgb(var(--surface-overlay));
+  border-color: rgb(var(--line));
+  border-inline-start-color: rgb(var(--link));
+}
+.qs-kpi { color: rgb(var(--accent-strong)); }

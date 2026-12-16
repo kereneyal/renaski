@@ -1,0 +1,10 @@
+# Third-party licence texts
+
+The licence texts of the native components the desktop package redistributes (ADR 1064, P3-0b). Their npm packages ship none, so each text was fetched from the component's own upstream, **at the version the package carries**, and recorded in `index.json` with where it came from and how the version was learned.
+
+- `index.json`: per component, the version and how it is known (`exact`: the binary or its package says so; `derived`: worked out from other facts the binary or Electron's own build files state; `unresolved`: not known), the SPDX licence, the files, their SHA-256, the source address and reference, and, for the LGPL libraries, where the corresponding source is.
+- `bindings`: what ties these records to the package. The PostgreSQL libraries are bound to the two npm packages by their integrity hashes; the files in both packages were compared with EDB's archive, byte for byte. A package whose integrity differs gets no resolved version from this index. No Prisma engine ships since Prisma 7 (ADR 1071): the record of the query engine and the OpenSSL 3.4.1 it linked (`prismaEngines`, `openssl-in-prisma-engines`) is gone with it. The schema still accepts a `prismaEngines` binding, but none is kept, so an engine found in a package gets no text from this index and the build stops. The dashboard's Noto Sans Hebrew web font (`noto-sans-hebrew`, OFL-1.1) is recorded here too: `notoSansHebrew` binds every file of `src/web/public/fonts/noto-sans-hebrew/` by SHA-256, and its text is `OFL.txt` from notofonts/hebrew's release `NotoSansHebrew-v3.001`; a font file that differs, one more or less, or no record leaves it without a notice and stops the build.
+- Nothing here was written from memory: a text that could not be matched to a version (libuuid) is marked so and stays a release blocker.
+- `src/sbom/third-party.test.ts` holds each file to its recorded hash.
+
+To add or update one: fetch the text from the upstream address, replace the file, update its hash in `index.json`, and say how the version was learned.

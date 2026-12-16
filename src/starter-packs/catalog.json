@@ -1,0 +1,1547 @@
+{
+  "$comment": "Curated starter packs. Every board below was resolved AND identity-checked against the live vendor API on 2026-08-31 (see ADR 0017) — a 200 with jobs proves a board exists, not whose it is. Names whose slug belongs to someone else, whose board is a demo/test/decommissioned tenant, or whose board holds nothing but 'General Application' are deliberately absent. Re-verify before editing. The us-product / eu-product segments and Buffer are the boards src/seed.ts shipped switched on until v1.62 (ADR 0040): each answered the fresh-install fetch of 2026-09-05 with open jobs, and Pleo / Plaid were re-pointed to Ashby (31 / 103 open jobs, probed the same day). Niantic's board was empty and was left out.",
+  "segments": [
+    {
+      "id": "php-laravel",
+      "label": "PHP, Laravel & CMS platforms",
+      "blurb": "Laravel and Symfony shops, WordPress/Drupal hosts and agencies, and commerce platforms built on PHP."
+    },
+    {
+      "id": "js-infra",
+      "label": "JavaScript infrastructure & dev tools",
+      "blurb": "Hosting, databases, observability and CI companies whose own product is written in TypeScript."
+    },
+    {
+      "id": "js-product",
+      "label": "JS/TS product & headless CMS",
+      "blurb": "Product companies with a Node/TypeScript back end and a large front-end surface."
+    },
+    {
+      "id": "remote-first",
+      "label": "Remote-first, worldwide",
+      "blurb": "All-remote or distributed-by-default employers that hire outside their head-office country."
+    },
+    {
+      "id": "ua-friendly",
+      "label": "UA-friendly remote",
+      "blurb": "Ukrainian-founded companies and employers with documented hiring in Ukraine."
+    },
+    {
+      "id": "us-product",
+      "label": "US product companies",
+      "blurb": "Fintech, marketplaces, developer platforms and media hiring mostly in the United States."
+    },
+    {
+      "id": "eu-product",
+      "label": "European product companies",
+      "blurb": "Product companies with public boards in Sweden, Denmark, the Netherlands and the UK."
+    },
+    {
+      "id": "il-product",
+      "label": "Israeli tech employers",
+      "blurb": "Companies whose public boards listed roles in Israel when each was read on 2026-11-07."
+    }
+  ],
+  "companies": [
+    {
+      "name": "Laravel",
+      "segment": "php-laravel",
+      "atsType": "WORKABLE",
+      "atsToken": "laravel"
+    },
+    {
+      "name": "Kinsta",
+      "segment": "php-laravel",
+      "atsType": "LEVER",
+      "atsToken": "kinsta"
+    },
+    {
+      "name": "Human Made",
+      "segment": "php-laravel",
+      "atsType": "WORKABLE",
+      "atsToken": "humanmade"
+    },
+    {
+      "name": "Awesome Motive",
+      "segment": "php-laravel",
+      "atsType": "WORKABLE",
+      "atsToken": "awesomemotive"
+    },
+    {
+      "name": "Pressable",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "pressable"
+    },
+    {
+      "name": "Nexcess",
+      "segment": "php-laravel",
+      "atsType": "RIPPLING",
+      "atsToken": "nexcess"
+    },
+    {
+      "name": "SiteGround",
+      "segment": "php-laravel",
+      "atsType": "LEVER",
+      "atsToken": "siteground"
+    },
+    {
+      "name": "Hostinger",
+      "segment": "php-laravel",
+      "atsType": "ASHBY",
+      "atsToken": "hostinger"
+    },
+    {
+      "name": "GoDaddy",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "godaddy"
+    },
+    {
+      "name": "Duda",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "duda"
+    },
+    {
+      "name": "Platform.sh",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "platformsh"
+    },
+    {
+      "name": "Mollie",
+      "segment": "php-laravel",
+      "atsType": "ASHBY",
+      "atsToken": "mollie"
+    },
+    {
+      "name": "Paddle",
+      "segment": "php-laravel",
+      "atsType": "ASHBY",
+      "atsToken": "paddle"
+    },
+    {
+      "name": "SumUp",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "sumup"
+    },
+    {
+      "name": "VTEX",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "vtex"
+    },
+    {
+      "name": "Mirakl",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "mirakl"
+    },
+    {
+      "name": "Spryker",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "spryker"
+    },
+    {
+      "name": "Lightspeed",
+      "segment": "php-laravel",
+      "atsType": "ASHBY",
+      "atsToken": "lightspeedhq"
+    },
+    {
+      "name": "Ibexa",
+      "segment": "php-laravel",
+      "atsType": "RECRUITEE",
+      "atsToken": "ibexa"
+    },
+    {
+      "name": "Moodle",
+      "segment": "php-laravel",
+      "atsType": "BAMBOOHR",
+      "atsToken": "moodle"
+    },
+    {
+      "name": "Rocket.Chat",
+      "segment": "php-laravel",
+      "atsType": "GREENHOUSE",
+      "atsToken": "rocketchat"
+    },
+    {
+      "name": "Kit",
+      "segment": "php-laravel",
+      "atsType": "ASHBY",
+      "atsToken": "kit"
+    },
+    {
+      "name": "Perforce",
+      "segment": "php-laravel",
+      "atsType": "LEVER",
+      "atsToken": "perforce"
+    },
+    {
+      "name": "Vercel",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "vercel"
+    },
+    {
+      "name": "Netlify",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "netlify"
+    },
+    {
+      "name": "Cloudflare",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "cloudflare"
+    },
+    {
+      "name": "Fastly",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "fastly"
+    },
+    {
+      "name": "Supabase",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "supabase"
+    },
+    {
+      "name": "Neon",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "neon"
+    },
+    {
+      "name": "PlanetScale",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "planetscale"
+    },
+    {
+      "name": "Cockroach Labs",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "cockroachlabs"
+    },
+    {
+      "name": "Railway",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "railway"
+    },
+    {
+      "name": "Render",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "render"
+    },
+    {
+      "name": "Fly.io",
+      "segment": "js-infra",
+      "atsType": "BAMBOOHR",
+      "atsToken": "flyio"
+    },
+    {
+      "name": "Temporal",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "temporal"
+    },
+    {
+      "name": "Sentry",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "sentry"
+    },
+    {
+      "name": "Grafana Labs",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "grafanalabs"
+    },
+    {
+      "name": "PostHog",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "posthog"
+    },
+    {
+      "name": "LaunchDarkly",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "launchdarkly"
+    },
+    {
+      "name": "CircleCI",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "circleci"
+    },
+    {
+      "name": "Buildkite",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "buildkite"
+    },
+    {
+      "name": "StackBlitz",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "stackblitz"
+    },
+    {
+      "name": "Coder",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "coder"
+    },
+    {
+      "name": "Checkly",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "checkly"
+    },
+    {
+      "name": "Postman",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "postman"
+    },
+    {
+      "name": "Algolia",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "algolia"
+    },
+    {
+      "name": "WorkOS",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "workos"
+    },
+    {
+      "name": "Resend",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "resend"
+    },
+    {
+      "name": "Stytch",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "stytch"
+    },
+    {
+      "name": "Descope",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "descope"
+    },
+    {
+      "name": "Replit",
+      "segment": "js-infra",
+      "atsType": "ASHBY",
+      "atsToken": "replit"
+    },
+    {
+      "name": "JetBrains",
+      "segment": "js-infra",
+      "atsType": "GREENHOUSE",
+      "atsToken": "jetbrains"
+    },
+    {
+      "name": "Linear",
+      "segment": "js-product",
+      "atsType": "ASHBY",
+      "atsToken": "linear"
+    },
+    {
+      "name": "Vanta",
+      "segment": "js-product",
+      "atsType": "ASHBY",
+      "atsToken": "vanta"
+    },
+    {
+      "name": "Sanity",
+      "segment": "js-product",
+      "atsType": "ASHBY",
+      "atsToken": "sanity"
+    },
+    {
+      "name": "Contentful",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "contentful"
+    },
+    {
+      "name": "Storyblok",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "storyblok"
+    },
+    {
+      "name": "Hygraph",
+      "segment": "js-product",
+      "atsType": "RECRUITEE",
+      "atsToken": "hygraph"
+    },
+    {
+      "name": "Webflow",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "webflow"
+    },
+    {
+      "name": "Amplitude",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "amplitude"
+    },
+    {
+      "name": "Mixpanel",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "mixpanel"
+    },
+    {
+      "name": "Twilio",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "twilio"
+    },
+    {
+      "name": "Typeform",
+      "segment": "js-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "typeform"
+    },
+    {
+      "name": "Miro",
+      "segment": "js-product",
+      "atsType": "ASHBY",
+      "atsToken": "miro"
+    },
+    {
+      "name": "SurveyMonkey",
+      "segment": "js-product",
+      "atsType": "ASHBY",
+      "atsToken": "surveymonkey"
+    },
+    {
+      "name": "Contentsquare",
+      "segment": "js-product",
+      "atsType": "LEVER",
+      "atsToken": "contentsquare"
+    },
+    {
+      "name": "GitLab",
+      "segment": "remote-first",
+      "atsType": "GREENHOUSE",
+      "atsToken": "gitlab"
+    },
+    {
+      "name": "Canonical",
+      "segment": "remote-first",
+      "atsType": "GREENHOUSE",
+      "atsToken": "canonical"
+    },
+    {
+      "name": "Zapier",
+      "segment": "remote-first",
+      "atsType": "ASHBY",
+      "atsToken": "zapier"
+    },
+    {
+      "name": "Remote",
+      "segment": "remote-first",
+      "atsType": "GREENHOUSE",
+      "atsToken": "remotecom"
+    },
+    {
+      "name": "Toptal",
+      "segment": "remote-first",
+      "atsType": "LEVER",
+      "atsToken": "toptal"
+    },
+    {
+      "name": "Turing",
+      "segment": "remote-first",
+      "atsType": "GREENHOUSE",
+      "atsToken": "turing"
+    },
+    {
+      "name": "Andela",
+      "segment": "remote-first",
+      "atsType": "ASHBY",
+      "atsToken": "andela"
+    },
+    {
+      "name": "Percona",
+      "segment": "remote-first",
+      "atsType": "ASHBY",
+      "atsToken": "percona"
+    },
+    {
+      "name": "Elastic",
+      "segment": "remote-first",
+      "atsType": "GREENHOUSE",
+      "atsToken": "elastic"
+    },
+    {
+      "name": "Preply",
+      "segment": "ua-friendly",
+      "atsType": "ASHBY",
+      "atsToken": "preply"
+    },
+    {
+      "name": "MacPaw",
+      "segment": "ua-friendly",
+      "atsType": "RECRUITEE",
+      "atsToken": "macpaw"
+    },
+    {
+      "name": "Restream",
+      "segment": "ua-friendly",
+      "atsType": "ASHBY",
+      "atsToken": "restream"
+    },
+    {
+      "name": "Solidgate",
+      "segment": "ua-friendly",
+      "atsType": "ASHBY",
+      "atsToken": "solidgate"
+    },
+    {
+      "name": "Reface",
+      "segment": "ua-friendly",
+      "atsType": "BREEZY",
+      "atsToken": "reface"
+    },
+    {
+      "name": "Skylum",
+      "segment": "ua-friendly",
+      "atsType": "BAMBOOHR",
+      "atsToken": "skylum"
+    },
+    {
+      "name": "Lemon.io",
+      "segment": "ua-friendly",
+      "atsType": "BAMBOOHR",
+      "atsToken": "lemonio"
+    },
+    {
+      "name": "Namecheap",
+      "segment": "ua-friendly",
+      "atsType": "RECRUITEE",
+      "atsToken": "namecheap"
+    },
+    {
+      "name": "Gcore",
+      "segment": "ua-friendly",
+      "atsType": "SMARTRECRUITERS",
+      "atsToken": "gcore"
+    },
+    {
+      "name": "Wirex",
+      "segment": "ua-friendly",
+      "atsType": "BAMBOOHR",
+      "atsToken": "wirex"
+    },
+    {
+      "name": "N-iX",
+      "segment": "ua-friendly",
+      "atsType": "GREENHOUSE",
+      "atsToken": "nix"
+    },
+    {
+      "name": "Ajax Systems",
+      "segment": "ua-friendly",
+      "atsType": "LEVER",
+      "atsToken": "ajax"
+    },
+    {
+      "name": "Genesis",
+      "segment": "ua-friendly",
+      "atsType": "BREEZY",
+      "atsToken": "gen-tech"
+    },
+    {
+      "name": "Pantheon",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "pantheon"
+    },
+    {
+      "name": "Acquia",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "acquia"
+    },
+    {
+      "name": "TaskRabbit",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "taskrabbit"
+    },
+    {
+      "name": "Wikimedia Foundation",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "wikimedia"
+    },
+    {
+      "name": "Doximity",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "doximity"
+    },
+    {
+      "name": "Lattice",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "lattice"
+    },
+    {
+      "name": "Gusto",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "gusto"
+    },
+    {
+      "name": "Square (Block)",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "block"
+    },
+    {
+      "name": "Affirm",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "affirm"
+    },
+    {
+      "name": "Betterment",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "betterment"
+    },
+    {
+      "name": "Reddit",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "reddit"
+    },
+    {
+      "name": "MongoDB",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "mongodb"
+    },
+    {
+      "name": "Attentive",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "attentive"
+    },
+    {
+      "name": "HigherLogic",
+      "segment": "us-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "higherlogic"
+    },
+    {
+      "name": "Plaid",
+      "segment": "us-product",
+      "atsType": "ASHBY",
+      "atsToken": "plaid"
+    },
+    {
+      "name": "Scribd / Everand",
+      "segment": "us-product",
+      "atsType": "ASHBY",
+      "atsToken": "scribdinc"
+    },
+    {
+      "name": "Rippling",
+      "segment": "us-product",
+      "atsType": "RIPPLING",
+      "atsToken": "rippling"
+    },
+    {
+      "name": "Spotify",
+      "segment": "eu-product",
+      "atsType": "LEVER",
+      "atsToken": "spotify"
+    },
+    {
+      "name": "Pleo",
+      "segment": "eu-product",
+      "atsType": "ASHBY",
+      "atsToken": "pleo"
+    },
+    {
+      "name": "Channable",
+      "segment": "eu-product",
+      "atsType": "RECRUITEE",
+      "atsToken": "channable"
+    },
+    {
+      "name": "Digital Science",
+      "segment": "eu-product",
+      "atsType": "PINPOINT",
+      "atsToken": "digitalscience"
+    },
+    {
+      "name": "Buffer",
+      "segment": "remote-first",
+      "atsType": "ASHBY",
+      "atsToken": "buffer"
+    },
+    {
+      "name": "Similarweb",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "similarweb"
+    },
+    {
+      "name": "Taboola",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "taboola"
+    },
+    {
+      "name": "AppsFlyer",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "appsflyer"
+    },
+    {
+      "name": "Yotpo",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "yotpo"
+    },
+    {
+      "name": "Riskified",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "riskified"
+    },
+    {
+      "name": "Forter",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "forter"
+    },
+    {
+      "name": "NICE",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "nice"
+    },
+    {
+      "name": "Via",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "via"
+    },
+    {
+      "name": "Gong",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "gongio"
+    },
+    {
+      "name": "Lemonade",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "lemonade"
+    },
+    {
+      "name": "monday.com",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "monday.com"
+    },
+    {
+      "name": "Lightricks",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "lightricks"
+    },
+    {
+      "name": "Cato Networks",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "catonetworks"
+    },
+    {
+      "name": "Snyk",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "snyk"
+    },
+    {
+      "name": "Melio",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "meliopayments"
+    },
+    {
+      "name": "Tipalti",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "tipalti"
+    },
+    {
+      "name": "Papaya Global",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "papayaglobal"
+    },
+    {
+      "name": "Fireblocks",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "fireblocks"
+    },
+    {
+      "name": "JFrog",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "jfrog"
+    },
+    {
+      "name": "Redis",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "redis"
+    },
+    {
+      "name": "Payoneer",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "payoneer"
+    },
+    {
+      "name": "Fiverr",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "fiverr"
+    },
+    {
+      "name": "MyHeritage",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "myheritage"
+    },
+    {
+      "name": "ActiveFence",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "activefence"
+    },
+    {
+      "name": "Apiiro",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "apiiro"
+    },
+    {
+      "name": "Aqua Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "aquasecurity"
+    },
+    {
+      "name": "Armis",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "armis"
+    },
+    {
+      "name": "Axonius",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "axonius"
+    },
+    {
+      "name": "BigID",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "bigid"
+    },
+    {
+      "name": "BlueVine",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "bluevine"
+    },
+    {
+      "name": "Bringg",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "bringg"
+    },
+    {
+      "name": "Claroty",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "claroty"
+    },
+    {
+      "name": "Cloudinary",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "cloudinary"
+    },
+    {
+      "name": "Coralogix",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "coralogix"
+    },
+    {
+      "name": "Cybereason",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "cybereason"
+    },
+    {
+      "name": "Cyera",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "cyera"
+    },
+    {
+      "name": "Drivenets",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "drivenets"
+    },
+    {
+      "name": "Dynamic Yield",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "dynamicyield"
+    },
+    {
+      "name": "Earnix",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "earnix"
+    },
+    {
+      "name": "Exodigo",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "exodigo"
+    },
+    {
+      "name": "Fabric",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "fabric"
+    },
+    {
+      "name": "Fundguard",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "fundguard"
+    },
+    {
+      "name": "Global-e",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "globale"
+    },
+    {
+      "name": "Groundcover",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "groundcover"
+    },
+    {
+      "name": "GuardiCore",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "guardicore"
+    },
+    {
+      "name": "Hailo",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "hailo"
+    },
+    {
+      "name": "HiBob",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "hibob"
+    },
+    {
+      "name": "Hunters",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "hunters"
+    },
+    {
+      "name": "Immunai",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "immunai"
+    },
+    {
+      "name": "Innoviz",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "innoviz"
+    },
+    {
+      "name": "Island",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "island"
+    },
+    {
+      "name": "Jit",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "jit"
+    },
+    {
+      "name": "Kaltura",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "kaltura"
+    },
+    {
+      "name": "Kovrr",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "kovrr"
+    },
+    {
+      "name": "Lusha",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "lusha"
+    },
+    {
+      "name": "Next Insurance",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "nextinsurance"
+    },
+    {
+      "name": "Noname Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "nonamesecurity"
+    },
+    {
+      "name": "Optibus",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "optibus"
+    },
+    {
+      "name": "Orca Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "orcasecurity"
+    },
+    {
+      "name": "Outbrain",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "outbrain"
+    },
+    {
+      "name": "Pagaya",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "pagaya"
+    },
+    {
+      "name": "Perimeter 81",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "perimeter81"
+    },
+    {
+      "name": "Pentera",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "pentera"
+    },
+    {
+      "name": "Placement",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "placement"
+    },
+    {
+      "name": "Playtika",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "playtika"
+    },
+    {
+      "name": "Qwak",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "qwak"
+    },
+    {
+      "name": "Rapyd",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "rapyd"
+    },
+    {
+      "name": "Run:ai",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "runai"
+    },
+    {
+      "name": "Salt Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "saltsecurity"
+    },
+    {
+      "name": "Semperis",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "semperis"
+    },
+    {
+      "name": "SentinelOne",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "sentinelone"
+    },
+    {
+      "name": "Silverfort",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "silverfort"
+    },
+    {
+      "name": "Sisense",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "sisense"
+    },
+    {
+      "name": "Snappy",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "snappy"
+    },
+    {
+      "name": "StarkWare",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "starkware"
+    },
+    {
+      "name": "Torq",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "torq"
+    },
+    {
+      "name": "Transmit Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "transmitsecurity"
+    },
+    {
+      "name": "Upstream Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "upstreamsecurity"
+    },
+    {
+      "name": "Varonis",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "varonis"
+    },
+    {
+      "name": "VAST Data",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "vastdata"
+    },
+    {
+      "name": "Verbit",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "verbit"
+    },
+    {
+      "name": "WalkMe",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "walkme"
+    },
+    {
+      "name": "Weka",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "weka"
+    },
+    {
+      "name": "Windward",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "windward"
+    },
+    {
+      "name": "Zesty",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "zesty"
+    },
+    {
+      "name": "env0",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "env0"
+    },
+    {
+      "name": "Komodor",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "komodor"
+    },
+    {
+      "name": "Port",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "getport"
+    },
+    {
+      "name": "Permit.io",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "permit"
+    },
+    {
+      "name": "Apono",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "apono"
+    },
+    {
+      "name": "Wing Security",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "wingsecurity"
+    },
+    {
+      "name": "Checkmarx",
+      "segment": "il-product",
+      "atsType": "LEVER",
+      "atsToken": "checkmarx"
+    },
+    {
+      "name": "Cellebrite",
+      "segment": "il-product",
+      "atsType": "LEVER",
+      "atsToken": "cellebrite"
+    },
+    {
+      "name": "Appsflyer R&D",
+      "segment": "il-product",
+      "atsType": "LEVER",
+      "atsToken": "appsflyer"
+    },
+    {
+      "name": "Palo Alto Networks",
+      "segment": "il-product",
+      "atsType": "SMARTRECRUITERS",
+      "atsToken": "PaloAltoNetworks2"
+    },
+    {
+      "name": "Wix",
+      "segment": "il-product",
+      "atsType": "SMARTRECRUITERS",
+      "atsToken": "Wix2"
+    },
+    {
+      "name": "Booking.com Tel Aviv",
+      "segment": "il-product",
+      "atsType": "SMARTRECRUITERS",
+      "atsToken": "Bookingcom"
+    },
+    {
+      "name": "Elementor",
+      "segment": "il-product",
+      "atsType": "RECRUITEE",
+      "atsToken": "elementor"
+    },
+    {
+      "name": "Connecteam",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "connecteam"
+    },
+    {
+      "name": "Chainalysis",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "chainalysis-careers"
+    },
+    {
+      "name": "Wiz",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "wizinc"
+    },
+    {
+      "name": "Check Point",
+      "segment": "il-product",
+      "atsType": "SMARTRECRUITERS",
+      "atsToken": "CheckPointSoftwareTechnologies2"
+    },
+    {
+      "name": "Aidoc Medical",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "aidocmedical"
+    },
+    {
+      "name": "ClickHouse",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "clickhouse"
+    },
+    {
+      "name": "Zafran Security",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "zafran-security"
+    },
+    {
+      "name": "Daylight Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "daylightsecurity"
+    },
+    {
+      "name": "Tenable",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "tenableinc"
+    },
+    {
+      "name": "Houzz",
+      "segment": "il-product",
+      "atsType": "LEVER",
+      "atsToken": "houzz"
+    },
+    {
+      "name": "Pendo",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "pendo"
+    },
+    {
+      "name": "Candex",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "candex"
+    },
+    {
+      "name": "Sweet Security",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "sweetsecurity"
+    },
+    {
+      "name": "Snowflake",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "snowflake"
+    },
+    {
+      "name": "Moon Active",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "moonactive"
+    },
+    {
+      "name": "Databricks",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "databricks"
+    },
+    {
+      "name": "Datadog",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "datadog"
+    },
+    {
+      "name": "Figma",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "figma"
+    },
+    {
+      "name": "Okta",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "okta"
+    },
+    {
+      "name": "Zscaler",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "zscaler"
+    },
+    {
+      "name": "BioCatch",
+      "segment": "il-product",
+      "atsType": "LEVER",
+      "atsToken": "biocatch"
+    },
+    {
+      "name": "ServiceNow",
+      "segment": "il-product",
+      "atsType": "SMARTRECRUITERS",
+      "atsToken": "servicenow"
+    },
+    {
+      "name": "Datarails",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "datarails"
+    },
+    {
+      "name": "Finout",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "finout"
+    },
+    {
+      "name": "HUMAN Security",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "human"
+    },
+    {
+      "name": "Viz.ai",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "viz.ai"
+    },
+    {
+      "name": "Pontera",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "pontera"
+    },
+    {
+      "name": "At-Bay",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "atbayjobs"
+    },
+    {
+      "name": "Cymulate",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "cymulate"
+    },
+    {
+      "name": "SafeBreach",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "safebreach"
+    },
+    {
+      "name": "Lendbuzz",
+      "segment": "il-product",
+      "atsType": "LEVER",
+      "atsToken": "lendbuzz"
+    },
+    {
+      "name": "Unit",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "unit"
+    },
+    {
+      "name": "Augury",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "augury"
+    },
+    {
+      "name": "Optimove",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "optimove"
+    },
+    {
+      "name": "Singular",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "singular"
+    },
+    {
+      "name": "Hello Heart",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "helloheart"
+    },
+    {
+      "name": "Loora",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "loora"
+    },
+    {
+      "name": "accessiBe",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "accessibe"
+    },
+    {
+      "name": "Nanit",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "nanit"
+    },
+    {
+      "name": "Lightrun",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "lightrun"
+    },
+    {
+      "name": "Lumana",
+      "segment": "il-product",
+      "atsType": "ASHBY",
+      "atsToken": "lumana"
+    },
+    {
+      "name": "Verifone",
+      "segment": "il-product",
+      "atsType": "GREENHOUSE",
+      "atsToken": "verifone"
+    }
+  ]
+}

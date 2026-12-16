@@ -1,0 +1,2 @@
+Processing: /synthetic/Renaski-fixture.dmg
+The validate action worked!
