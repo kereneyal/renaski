@@ -27,7 +27,10 @@ test('a ready dashboard waits only for the first-launch identity to settle, and 
   assert.equal(holdMs('motion', -5_000), SETTLED_MS);
   assert.equal(holdMs('motion', null), 0, 'a page that never appeared holds nothing back');
   assert.equal(holdMs('still', 0), 0);
-  assert.ok(MOTION_MS >= 1_500 && SETTLED_MS <= 2_500 && MOTION_MS < SETTLED_MS);
+  assert.equal(MOTION_MS, 1_600);
+  assert.equal(SETTLED_MS - MOTION_MS, 1_200, 'the finished identity is held still');
+  const late = Number(html('motion').match(/\.motion \.status \{ animation-delay: (\d+)ms/)![1]);
+  assert.ok(late > SETTLED_MS, 'no words during the hold');
 });
 
 test('the page carries the approved symbol and wordmark byte for byte', () => {

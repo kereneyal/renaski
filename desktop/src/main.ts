@@ -215,7 +215,7 @@ function startPageShown(): void {
   }
 }
 
-/** Lets a first-launch identity settle (1.8 s from its first frame at most, start-page.ts:holdMs), then fades the page while the dashboard loads. */
+/** Lets a first-launch identity settle (2.8 s from its first frame at most, start-page.ts:holdMs), then fades the page while the dashboard loads. */
 async function leaveStartPage(): Promise<void> {
   const contents = window?.webContents;
   if (!contents) return;

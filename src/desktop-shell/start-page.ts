@@ -21,8 +21,8 @@ export type StartMode = 'motion' | 'still';
 
 /** The whole sequence: the symbol is still and the wordmark is in place. */
 export const MOTION_MS = 1_600;
-/** The identity has been seen for a beat: from here on the dashboard may replace the page. */
-export const SETTLED_MS = 1_800;
+/** The finished identity has been held, still, for 1.2 s: from here on the dashboard may replace the page. */
+export const SETTLED_MS = 2_800;
 /** The page fades while the dashboard is already loading, so the fade adds no wait. */
 const LEAVE_MS = 160;
 
@@ -66,6 +66,8 @@ body.leaving main { opacity: 0; }
 .wordmark { display: block; width: 190px; height: auto; margin-top: 2px; }
 .status { margin: 20px 0 0; min-height: 20px; animation: appear 300ms ease-out 2500ms backwards; }
 @keyframes appear { from { opacity: 0; } }
+/* Never during the hold: only a start that outlasts it gets the words. */
+.motion .status { animation-delay: ${SETTLED_MS + 500}ms; }
 .motion .mark { animation: draw-back ${MOTION_MS}ms cubic-bezier(0.22, 0.7, 0.2, 1) backwards; }
 .motion .symbol { animation: wake 250ms ease-out backwards, reveal 650ms cubic-bezier(0.35, 0, 0.35, 1) 250ms; -webkit-mask: radial-gradient(circle at ${CORE_X} ${CORE_Y}, #000 var(--reveal), transparent calc(var(--reveal) * 1.12)); mask: radial-gradient(circle at ${CORE_X} ${CORE_Y}, #000 var(--reveal), transparent calc(var(--reveal) * 1.12)); }
 .motion .ring { animation: ring 700ms cubic-bezier(0.3, 0, 0.5, 1) 220ms; }

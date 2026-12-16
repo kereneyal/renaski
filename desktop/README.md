@@ -25,7 +25,7 @@ cd desktop && npm ci && npm start
   (`src/desktop-shell/start-page.ts`): the Quantum Sphinx motion (1.6 s, CSS,
   no script, sound or video) the first time a profile starts, the still symbol
   and wordmark after that or under reduced motion. The launcher never waits
-  for it; a dashboard that is up sooner waits until 1.8 s at most, once.
+  for it; a dashboard that is up sooner waits until 2.8 s at most, once.
 - Closing the window stops the launcher, the worker, the dashboard and
   Postgres. If the shell is killed, the launcher notices and stops them.
 
