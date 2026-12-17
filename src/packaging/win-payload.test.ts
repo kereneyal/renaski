@@ -130,8 +130,45 @@ test('the installer: per user, one click, never elevates, keeps the person’s d
   const code = nsh.split('\n').filter((l) => !/^\s*;/.test(l)).join('\n');
   assert.match(code, /!macro customCheckAppRunning/);
   assert.match(code, /Renaski Desktop\\stop-requested/);
-  assert.doesNotMatch(code, /taskkill|Stop-Process|TerminateProcess|RMDir|delete-app-data/i);
+  assert.doesNotMatch(code, /taskkill|Stop-Process|TerminateProcess|KillProcess|RMDir|Delete \"\$APPDATA/i);
   assert.match(read('desktop/src/windows.ts'), new RegExp(`'${(JSON.parse(read('desktop/identity.json')) as { appId: string }).appId.replaceAll('.', '\\.')}'`));
+});
+
+/** The body of one `!macro name … !macroend` of the include, comments left out. */
+function nsisMacro(name: string): string {
+  const code = read('desktop/nsis/installer.nsh').split('\n').filter((l) => !/^\s*;/.test(l)).join('\n');
+  const found = new RegExp(`^!macro ${name}\\b([\\s\\S]*?)^!macroend`, 'm').exec(code);
+  assert.ok(found, `the include defines ${name}`);
+  return found[1]!;
+}
+
+test('installer and uninstaller both refuse --delete-app-data, before they change anything', () => {
+  // electron-builder inserts customInit in the installer's .onInit and customUnInit in the uninstaller's un.onInit.
+  for (const hook of ['customInit', 'customUnInit']) assert.match(nsisMacro(hook), /^\s*!insertmacro renaskiRefuseDeleteAppData\s*$/, hook);
+  const refuse = nsisMacro('renaskiRefuseDeleteAppData');
+  // NSIS's own parser: GetOptions matches the option in any case and with any value after it.
+  assert.match(refuse, /\$\{GetParameters\} \$R9\s+ClearErrors\s+\$\{GetOptions\} \$R9 "--delete-app-data" \$R8\s+\$\{IfNot\} \$\{Errors\}/);
+  const branch = refuse.slice(refuse.indexOf('${IfNot} ${Errors}'), refuse.indexOf('${EndIf}'));
+  assert.match(branch, /never deletes your data/);
+  assert.match(branch, /SetErrorLevel 2\s+Quit/);
+  assert.doesNotMatch(refuse, /RMDir|Delete |Rename/);
+  // The registers it borrows are given back.
+  assert.match(refuse, /Push \$R8\s+Push \$R9/);
+  assert.match(refuse, /Pop \$R9\s+Pop \$R8\s*$/);
+  assert.match(read('desktop/nsis/installer.nsh'), /!include FileFunc\.nsh/);
+});
+
+test('when Renaski does not close, Setup names what runs and gives a safe way out, and still ends nothing', () => {
+  const probe = nsisMacro('renaskiProbe');
+  assert.match(probe, /nsExec::ExecToStack/);
+  assert.match(probe, /Select-Object -Unique -First 5/);
+  assert.match(probe, /Pop \$R0\s+Pop \$R3/);
+  const check = nsisMacro('customCheckAppRunning');
+  assert.match(check, /Still running from Renaski's folder: \$R3/);
+  assert.match(check, /sign out of Windows and sign in again/);
+  assert.match(check, /MB_RETRYCANCEL[^\n]*\$R4[^\n]*\/SD IDCANCEL IDRETRY \+3\s+SetErrorLevel 1\s+Quit/);
+  assert.doesNotMatch(check, /taskkill|Stop-Process|KillProcess|TerminateProcess/i);
+  assert.match(read('docs/windows.md'), /refuse electron-builder's `--delete-app-data`/);
 });
 
 test('the record names the Postgres bundle and the Electron this checkout really locks', () => {

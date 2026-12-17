@@ -12,7 +12,10 @@ without administrator rights, application ID `io.github.kereneyal.renaski`.
 
 `%LOCALAPPDATA%\Renaski Desktop`: the database, the encrypted copies, the logs
 and the sealed keys. **Uninstalling leaves this folder.** To remove the data
-too, delete the folder yourself after uninstalling. A source install
+too, delete the folder yourself after uninstalling. The installer and the
+uninstaller refuse electron-builder's `--delete-app-data` option and change
+nothing when it is given: on Windows it would remove `%APPDATA%\Renaski`, the
+folder of Renaski run from source. A source install
 (`npm start`) keeps its own data in `%APPDATA%\Renaski`; the two never meet.
 
 Keep the folder whole. `secret-key.json` is protected by Windows for the
@@ -20,6 +23,13 @@ account that made it, with part of what it needs in `shell\Local State`.
 Without either, on another computer or under another account, Renaski refuses
 to open the data. To move to another computer, use an encrypted backup and its
 recovery code, not a copy of the folder.
+
+## Closing Renaski for an update or uninstall
+
+Setup asks Renaski to stop through its stop file and waits up to two minutes
+for the app and its database. It never ends a process by force. If something
+still runs from Renaski's folder, Setup names it and asks you to close Renaski,
+or to sign out of Windows and back in, then choose Retry.
 
 ## How secrets are kept
 
