@@ -1,5 +1,6 @@
 import os from 'node:os';
 import dotenv from 'dotenv';
+import { testIsolationActive } from '../test-isolation';
 import { assertIsolation, DESKTOP_ENV, DesktopConfigError, desktopMode } from './desktop-mode';
 
 /*
@@ -29,7 +30,8 @@ export interface LoadOptions {
 export function loadEnvironment(opts: LoadOptions = {}): boolean {
   const env = opts.env ?? process.env;
   const desktop = desktopMode(env);
-  if (!desktop) {
+  // A test reads no `.env`: it could name a real database, token or key (src/test-isolation.ts).
+  if (!desktop && !testIsolationActive(env)) {
     // Quiet: since dotenv 17 every load writes "injected env (n) from .env" to
     // the terminal — with no .env too — and in Docker that is a line of prose
     // in a stream of JSON logs.

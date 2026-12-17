@@ -47,7 +47,8 @@ function main(): number {
     say('type checks passed; no test can be affected by this change');
     return 0;
   }
-  return node(APP_ROOT, '--import', 'tsx', '--test', ...tests);
+  // The same isolation as `npm test` (src/test-isolation.ts).
+  return node(APP_ROOT, '--import', 'tsx', '--import', './src/test-isolation-bootstrap.mjs', '--test', ...tests);
 }
 
 process.exit(main());

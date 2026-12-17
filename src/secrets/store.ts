@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { dataDirFor } from '../local/data-dir';
 import { assertIsolation, keychainServiceFor } from '../local/desktop-mode';
+import { failIsolation, inProductionDataDir, testIsolationActive } from '../test-isolation';
 import { masterKey } from './master-key';
 import { openText, sealText } from './seal';
 
@@ -49,8 +50,10 @@ export interface ExecResult {
 /** Runs a program without a shell; `input` goes to its stdin. Injected in tests. */
 export type Exec = (file: string, args: readonly string[], input?: string) => Promise<ExecResult>;
 
-const execNode: Exec = (file, args, input) =>
+/** The real program runner. Under test isolation it runs nothing: no test reaches the Keychain (src/test-isolation.ts). */
+export const execNode: Exec = (file, args, input) =>
   new Promise((resolve, reject) => {
+    if (testIsolationActive(process.env)) failIsolation(`a test reached the native secret store (${path.basename(file)})`);
     const child = execFile(file, [...args], { timeout: EXEC_TIMEOUT_MS, encoding: 'utf8' }, (err, stdout) => {
       if (err && typeof err.code !== 'number') {
         reject(new SecretStoreError(`${path.basename(file)} did not run: ${err.message}`));
@@ -183,7 +186,15 @@ export function keychainStore(exec: Exec = execNode, service = KEYCHAIN_SERVICE)
 }
 
 /** A JSON file readable by its owner only — the store where there is no Keychain. */
+/** Under test isolation, a store's file may not be in a real install's data folder. Paths only; nothing is read. */
+function refuseProductionFile(file: string): void {
+  if (testIsolationActive(process.env) && inProductionDataDir(file, process.platform, process.env, os.homedir())) {
+    failIsolation(`a test opened a secret file in a real Renaski data folder (${path.basename(file)})`);
+  }
+}
+
 export function fileStore(file: string): SecretStore {
+  refuseProductionFile(file);
   async function readAll(): Promise<Record<string, string>> {
     try {
       const parsed: unknown = JSON.parse(await readFile(file, 'utf8'));
@@ -223,6 +234,8 @@ const SEALED_FORMAT = 'renaski-sealed-secrets/1';
  * it — is an error. Nothing is read as "no secret", and nothing is written in the clear.
  */
 export function sealedStore(file: string, key: () => Promise<Buffer>, unprotected: string): SecretStore {
+  refuseProductionFile(file);
+  refuseProductionFile(unprotected);
   const purpose = (account: string): string => `secret:${account}`;
   async function readAll(): Promise<Record<string, string>> {
     if (existsSync(unprotected)) throw new SecretStoreError(`an unprotected secret file is in this profile: ${unprotected}. Renaski does not use it; delete it, and enter its keys again`);
@@ -309,6 +322,13 @@ export function secretStore(): SecretStore {
   // Checked again here, for a script that reaches the store without config.ts: a desktop process never opens
   // the legacy install's Keychain service or folder, nor the other desktop profile's (ADR 1064, P1-1).
   assertIsolation(process.env, { platform: process.platform, home: os.homedir(), underLauncher: typeof process.send === 'function' });
+  // A test gets the memory store and nothing else, whatever it asks for (src/test-isolation.ts).
+  if (testIsolationActive(process.env)) {
+    const chosen = process.env[SECRET_STORE_ENV]?.trim().toLowerCase();
+    if (chosen && chosen !== 'memory') failIsolation(`${SECRET_STORE_ENV}=${chosen} was asked for; tests use the memory store only`);
+    active = memoryStore();
+    return active;
+  }
   const kind = secretStoreKindFor(process.platform, process.env);
   active =
     kind === 'keychain'

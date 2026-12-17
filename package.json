@@ -68,7 +68,7 @@
     "prisma:migrate:dev": "node scripts/prisma.cjs migrate dev",
     "prisma:db:push": "node scripts/prisma.cjs db push",
     "lint:types": "tsc --noEmit",
-    "test": "tsx --test $(find src -name '*.test.ts')",
+    "test": "tsx --import ./src/test-isolation-bootstrap.mjs --test $(find src -name '*.test.ts')",
     "privacy:scan": "tsx src/scripts/privacy-scan.ts",
     "package:stage": "tsx src/scripts/package-stage.ts",
     "package:scan": "tsx src/scripts/package-scan.ts",

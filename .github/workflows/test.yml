@@ -65,6 +65,9 @@ jobs:
       # transitively imports it. Tests themselves never connect to any
       # external service.
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      # The service container above is the tests' own throwaway database, declared
+      # by name: under test isolation no other is accepted (src/test-isolation.ts).
+      RENASKI_TEST_DATABASE: localhost:5432/ci
       ANTHROPIC_API_KEY: sk-ci-dummy
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
