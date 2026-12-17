@@ -55,15 +55,56 @@ test('the key is missing but sealed data is there: refused, never replaced by a 
   }
 });
 
-test('another Windows account, or a damaged key file: refused and left as it was', async (t) => {
+const sealed = (dir: string, name: string): void => {
+  fs.mkdirSync(path.join(dir, 'postgres'), { recursive: true });
+  fs.writeFileSync(path.join(dir, name), 'x');
+};
+
+test('a key that does not open, with sealed data present: refused, and nothing is replaced, renamed or deleted', async (t) => {
+  for (const name of ['secrets.sealed.json', 'db.json', 'postgres/PG_VERSION']) {
+    const dir = profile(t);
+    await profileKey(dir, fake(1));
+    sealed(dir, name);
+    const before = fs.readdirSync(dir).sort();
+    const keyText = fs.readFileSync(keyFile(dir), 'utf8');
+    // Another account, or a Local State that is gone: the message names both.
+    await assert.rejects(profileKey(dir, fake(2)), (err: Error) => /another Windows account/.test(err.message) && /shell\\Local State/.test(err.message) && /Nothing was changed/.test(err.message));
+    for (const damaged of ['', '{', '{"format":"other","wrapped":"AA=="}']) {
+      fs.writeFileSync(keyFile(dir), damaged);
+      await assert.rejects(profileKey(dir, fake(1)), /damaged/, name);
+      assert.equal(fs.readFileSync(keyFile(dir), 'utf8'), damaged);
+    }
+    // A key that opens to something of the wrong length is no key either.
+    fs.writeFileSync(keyFile(dir), JSON.stringify({ format: 'renaski-wrapped-key/1', wrapped: Buffer.from([1, ...Buffer.from('c2hvcnQ=').map((b) => b ^ 0x5a)]).toString('base64') }));
+    await assert.rejects(profileKey(dir, fake(1)), /damaged/);
+    fs.writeFileSync(keyFile(dir), keyText);
+    assert.deepEqual(fs.readdirSync(dir).sort(), before, name);
+  }
+});
+
+test('a key that does not open, and nothing sealed yet: kept aside under a dated name, and a new key made and checked', async (t) => {
   const dir = profile(t);
   await profileKey(dir, fake(1));
-  await assert.rejects(profileKey(dir, fake(2)), /Windows account that made it/);
-  for (const damaged of ['', '{', '{"format":"other","wrapped":"AA=="}']) {
-    fs.writeFileSync(keyFile(dir), damaged);
-    await assert.rejects(profileKey(dir, fake(1)), /damaged/);
-    assert.equal(fs.readFileSync(keyFile(dir), 'utf8'), damaged);
-  }
+  const old = fs.readFileSync(keyFile(dir), 'utf8');
+  const at = new Date('2026-12-17T10:20:30.456Z');
+  const key = await profileKey(dir, fake(2), () => at);
+  const aside = 'secret-key.json.unusable-2026-12-17T10-20-30-456Z';
+  assert.deepEqual(fs.readdirSync(dir).sort(), [aside, 'secret-key.json'].sort());
+  assert.equal(fs.readFileSync(path.join(dir, aside), 'utf8'), old);
+  assert.deepEqual(await profileKey(dir, fake(2)), key, 'the new key opens again');
+  // A damaged one the same way, and a second one at the same moment never takes the first one's name.
+  fs.writeFileSync(keyFile(dir), '{');
+  await profileKey(dir, fake(2), () => at);
+  assert.ok(fs.existsSync(path.join(dir, `${aside}-1`)));
+  assert.equal(fs.readFileSync(path.join(dir, `${aside}-1`), 'utf8'), '{');
+});
+
+test('a new key that Windows will not protect is not written, and the unusable one stays aside', async (t) => {
+  const dir = profile(t);
+  await profileKey(dir, fake(1));
+  await assert.rejects(profileKey(dir, fake(2, { protect: (text) => Promise.resolve(Buffer.from(text)) }), () => new Date(0)), /did not protect/);
+  assert.ok(!fs.existsSync(keyFile(dir)));
+  assert.deepEqual(fs.readdirSync(dir), ['secret-key.json.unusable-1970-01-01T00-00-00-000Z']);
 });
 
 test('when Windows asks for it the key is wrapped again, and stays the same key', async (t) => {

@@ -24,6 +24,13 @@ Without either, on another computer or under another account, Renaski refuses
 to open the data. To move to another computer, use an encrypted backup and its
 recovery code, not a copy of the folder.
 
+One exception: if `secret-key.json` does not open but nothing has been
+protected with it yet (no `secrets.sealed.json`, `db.json` or database), Renaski
+renames it to `secret-key.json.unusable-<date and time>`, keeps it, and makes a
+new key. Once data exists, nothing is ever replaced or deleted. Losing the key
+after that is not recoverable in this version except from an encrypted backup;
+a reset that keeps the database is an open decision.
+
 ## Closing Renaski for an update or uninstall
 
 Setup asks Renaski to stop through its stop file and waits up to two minutes
