@@ -1,6 +1,5 @@
 import os from 'node:os';
 import dotenv from 'dotenv';
-import { packagedRuntime } from './postgres-setup';
 import { assertIsolation, DESKTOP_ENV, DesktopConfigError, desktopMode } from './desktop-mode';
 
 /*
@@ -41,7 +40,6 @@ export function loadEnvironment(opts: LoadOptions = {}): boolean {
     platform: opts.platform ?? process.platform,
     home: opts.home ?? os.homedir(),
     underLauncher: opts.underLauncher ?? typeof process.send === 'function',
-    packaged: packagedRuntime(process.versions),
   });
   return desktop;
 }

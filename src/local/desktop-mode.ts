@@ -228,8 +228,6 @@ export interface IsolationContext {
   home: string;
   /** True in the worker and the dashboard the launcher started: they are handed its database URL. */
   underLauncher: boolean;
-  /** Whether this process runs on the app's own Electron binary (`postgres-setup.ts:packagedRuntime`). */
-  packaged?: boolean;
   /**
    * How the file system is asked about the data folder. Absent: this
    * process's own, when `platform` is the one it runs on; a check for
@@ -323,8 +321,9 @@ export function isolationProblems(env: NodeJS.ProcessEnv, ctx: IsolationContext)
   const store = env[SECRET_STORE_ENV]?.trim().toLowerCase() ?? '';
   if (store === 'memory') problems.push(`${SECRET_STORE_ENV}=memory would lose every key at the next start`);
   else if (store && store !== 'keychain' && store !== 'file' && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be keychain, file or sealed`);
-  // The Windows app never keeps a secret in the clear: there is no other store to fall back to.
-  else if (ctx.platform === 'win32' && ctx.packaged && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be sealed in the Windows app; it keeps no secret unprotected`);
+  // A Windows desktop process never keeps a secret in the clear, whether it runs on the app's Electron or on plain
+  // Node: there is no other store to fall back to. `npm start` on Windows is not desktop mode and keeps its file store.
+  else if (ctx.platform === 'win32' && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be sealed in Renaski for Windows; it keeps no secret unprotected`);
 
   const expectedService = DESKTOP_KEYCHAIN_SERVICES[profile];
   if (service && service !== expectedService) {

@@ -15,6 +15,9 @@ export interface ContentFinding {
 const FORBIDDEN_NAMES = new Map<string, string>([
   ['db.json', 'built-in database credentials'],
   ['secrets.json', 'secret store file'],
+  ['secrets.sealed.json', 'sealed secret store file (Windows)'],
+  ['secret-key.json', 'wrapped protection key (Windows)'],
+  ['Local State', 'Electron safeStorage key state'],
   ['applypack.pid', 'launcher lock file'],
   ['stop-requested', 'launcher stop request'],
   ['initdb-password', 'database password file'],
@@ -190,6 +193,8 @@ export function forbiddenPath(path: string, sha256?: string): string | null {
   }
   const named = FORBIDDEN_NAMES.get(base);
   if (named) return `forbidden file: ${named}`;
+  // A key file set aside, or one being written: it holds the wrapped key all the same.
+  if (/^secret-key\.json\.(?:unusable-.+|partial)$/.test(base)) return 'forbidden file: wrapped protection key (Windows)';
   if (base === '.env' || base.startsWith('.env.')) return 'forbidden file: environment file';
   if (MODEL_BLOB.test(path)) return 'forbidden file: AI model blob';
   const dot = base.lastIndexOf('.');

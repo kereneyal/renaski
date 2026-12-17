@@ -180,3 +180,22 @@ test('the record names the Postgres bundle and the Electron this checkout really
   for (const url of [record.electron.url, record.ffmpeg.url]) assert.ok(url.includes(`/v${electron}/`), url);
   assert.ok(read('desktop/electron-builder.win.config.cjs').includes(`electronVersion: '${electron}'`));
 });
+
+test('a Windows profile’s key and sealed files are refused in any package, wherever they are planted', () => {
+  for (const planted of [
+    'secret-key.json',
+    'resources/app/secret-key.json',
+    'Renaski Desktop/secrets.sealed.json',
+    'resources/app/dist/secrets.sealed.json',
+    'Renaski Desktop/shell/Local State',
+    'Contents/Resources/app/shell/Local State',
+    'Renaski Desktop/secret-key.json.unusable-2026-12-17T10-20-30-456Z',
+    'Renaski Desktop/secret-key.json.partial',
+  ]) {
+    assert.match(forbiddenPath(planted) ?? '', /forbidden file/, planted);
+  }
+  // The code that handles them is not one of them.
+  for (const code of ['desktop/dist/src/desktop-shell/key-file.js', 'dist/secrets/seal.js', 'dist/secrets/store.js', 'desktop/dist/desktop/src/windows.js']) {
+    assert.equal(forbiddenPath(code), null, code);
+  }
+});

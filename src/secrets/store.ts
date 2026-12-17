@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { dataDirFor } from '../local/data-dir';
 import { assertIsolation, keychainServiceFor } from '../local/desktop-mode';
-import { packagedRuntime } from '../local/postgres-setup';
 import { masterKey } from './master-key';
 import { openText, sealText } from './seal';
 
@@ -309,7 +308,7 @@ export function secretStore(): SecretStore {
   if (active) return active;
   // Checked again here, for a script that reaches the store without config.ts: a desktop process never opens
   // the legacy install's Keychain service or folder, nor the other desktop profile's (ADR 1064, P1-1).
-  assertIsolation(process.env, { platform: process.platform, home: os.homedir(), underLauncher: typeof process.send === 'function', packaged: packagedRuntime(process.versions) });
+  assertIsolation(process.env, { platform: process.platform, home: os.homedir(), underLauncher: typeof process.send === 'function' });
   const kind = secretStoreKindFor(process.platform, process.env);
   active =
     kind === 'keychain'

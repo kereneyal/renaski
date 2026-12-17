@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
 import { dataDirFor } from './data-dir';
 import {
@@ -53,7 +55,7 @@ test('each desktop profile has its own folder and Keychain service, never the le
     assert.notEqual(c.keychainService, 'Renaski');
   }
   // Windows keeps the same names under LOCALAPPDATA; the legacy install stays in the roaming folder.
-  const win = resolveDesktopConfig(dev({ APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\Synth\\AppData\\Local' }), { platform: 'win32', home: 'C:\\Users\\Synth', underLauncher: false });
+  const win = resolveDesktopConfig(dev({ APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\Synth\\AppData\\Local', APPLYPACK_SECRET_STORE: 'sealed' }), { platform: 'win32', home: 'C:\\Users\\Synth', underLauncher: false });
   assert.equal(win.dataDir, 'C:\\Users\\Synth\\AppData\\Local\\Renaski Desktop Dev');
   assert.equal(legacyDataDir('win32', { APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming' }, 'C:\\Users\\Synth'), 'C:\\Users\\Synth\\AppData\\Roaming\\Renaski');
 });
@@ -145,13 +147,34 @@ test('refused: a desktop dashboard on any address but 127.0.0.1, or on a fixed p
   assert.deepEqual(isolationProblems({ WEB_HOST: '0.0.0.0', WEB_PORT: '4800' }, MAC), []);
 });
 
-test('the Windows app refuses every secret store but the sealed one; a run outside the app may still use the file store', () => {
+test('a Windows desktop process refuses every secret store but the sealed one, on Electron or plain Node; npm start keeps its file', () => {
+  // The isolation check no longer asks which runtime this is: a desktop process on plain Node is held to the same rule.
   const ctx = { platform: 'win32' as const, home: 'C:\\Users\\Synth', underLauncher: false };
-  for (const store of [undefined, 'file', 'keychain', 'memory']) {
-    const env = prod(store ? { APPLYPACK_SECRET_STORE: store } : {});
-    assert.ok(isolationProblems(env, { ...ctx, packaged: true }).some((p) => /SECRET_STORE/.test(p)), String(store));
+  for (const env of [prod, dev]) {
+    for (const store of [undefined, 'file', 'keychain', 'memory', 'FILE']) {
+      const problems = isolationProblems(env(store ? { APPLYPACK_SECRET_STORE: store } : {}), ctx);
+      assert.ok(problems.some((p) => /SECRET_STORE/.test(p)), String(store));
+    }
+    assert.deepEqual(isolationProblems(env({ APPLYPACK_SECRET_STORE: 'sealed' }), ctx), []);
+    assert.deepEqual(isolationProblems(env({ APPLYPACK_SECRET_STORE: 'sealed' }), { ...ctx, underLauncher: true }), []);
   }
-  assert.deepEqual(isolationProblems(prod({ APPLYPACK_SECRET_STORE: 'sealed' }), { ...ctx, packaged: true }), []);
-  assert.deepEqual(isolationProblems(prod({ APPLYPACK_SECRET_STORE: 'file' }), ctx), []);
-  assert.deepEqual(isolationProblems(prod({ APPLYPACK_SECRET_STORE: 'keychain' }), { ...MAC, packaged: true }), [], 'macOS is as it was');
+  // npm start on Windows is not desktop mode: its file store, in its own folder, is as it was.
+  assert.deepEqual(isolationProblems({ APPLYPACK_SECRET_STORE: 'file' }, ctx), []);
+  assert.deepEqual(isolationProblems({}, ctx), []);
+  assert.deepEqual(isolationProblems(prod({ APPLYPACK_SECRET_STORE: 'keychain' }), MAC), [], 'macOS is as it was');
+  assert.deepEqual(isolationProblems(prod({}), MAC), [], 'macOS is as it was');
+});
+
+test('a plain Node desktop process on Windows that asks for the file store stops before any secret is touched', () => {
+  // The check as a desktop process on plain Node runs it, before anything else; the home comes over the environment.
+  const script = "require('./src/local/desktop-mode').assertIsolation(process.env, { platform: 'win32', home: process.env.SYNTH_HOME, underLauncher: false }); process.stdout.write('reached');";
+  const plain = spawnSync(process.execPath, ['--import', 'tsx', '-e', script], {
+    cwd: path.resolve(__dirname, '..', '..'),
+    env: { PATH: process.env.PATH ?? '', SYNTH_HOME: 'C:\\Users\\Synth', APPLYPACK_DESKTOP: '1', APPLYPACK_DESKTOP_PROFILE: 'production', APPLYPACK_SECRET_STORE: 'file' },
+    encoding: 'utf8',
+  });
+  assert.equal(typeof process.versions.electron, 'undefined', 'this test runs on plain Node');
+  assert.notEqual(plain.status, 0);
+  assert.doesNotMatch(plain.stdout, /reached/);
+  assert.match(plain.stderr, /must be sealed in Renaski for Windows/);
 });
