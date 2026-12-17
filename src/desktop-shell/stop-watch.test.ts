@@ -86,3 +86,16 @@ test('the shell and the launcher are wired to these rules, and macOS keeps its o
   assert.match(launcher, /tellWindowsApp\(\{ type: 'already-running' \}, \(\) => process\.exit\(0\)\)/);
   assert.match(launcher, /if \(!stopping\) tellWindowsApp\(\{ type: 'stop-requested' \}\);/);
 });
+
+test('macOS starts its launcher as it always did: at once, with the same failure text', async () => {
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const root = path.resolve(__dirname, '..', '..');
+  const main = readFileSync(path.join(root, 'desktop', 'src', 'main.ts'), 'utf8');
+  const original = execFileSync('git', ['-C', root, 'show', 'ce22d5dbd336467fcf8eb4929df45f6e95560ae1:desktop/src/main.ts'], { encoding: 'utf8' });
+  const block = /    try \{\n      startLauncher\(\);\n    \} catch \(err\) \{\n      fail\(`Renaski could not start: \$\{err instanceof Error \? err\.message : 'unknown error'\}\.`\);\n    \}/;
+  assert.match(original, block, 'the original start');
+  const darwin = main.slice(main.indexOf('} else {\n      // macOS: as it always was'));
+  assert.match(darwin.replace(/^      /gm, '    '), block, 'the same start, on macOS');
+});

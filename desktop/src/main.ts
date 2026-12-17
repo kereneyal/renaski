@@ -444,9 +444,20 @@ if (!dataDir || !app.requestSingleInstanceLock()) {
     }
     harden(session.fromPartition(PARTITION));
     window = createWindow();
-    const start = process.platform === 'win32' ? windowsKey(dataDir).then((key) => {
-      if (!quitting) startLauncher(key);
-    }) : Promise.resolve().then(() => startLauncher());
-    start.catch((err: unknown) => fail(`Renaski could not start: ${err instanceof Error ? err.message.replace(/\.$/, '') : 'unknown error'}.`));
+    if (process.platform === 'win32') {
+      // The key Windows protects is unwrapped first; without it nothing starts (windows.ts).
+      windowsKey(dataDir)
+        .then((key) => {
+          if (!quitting) startLauncher(key);
+        })
+        .catch((err: unknown) => fail(`Renaski could not start: ${err instanceof Error ? err.message.replace(/\.$/, '') : 'unknown error'}.`));
+    } else {
+      // macOS: as it always was, at once and in this turn.
+      try {
+        startLauncher();
+      } catch (err) {
+        fail(`Renaski could not start: ${err instanceof Error ? err.message : 'unknown error'}.`);
+      }
+    }
   });
 }
