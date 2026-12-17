@@ -55,6 +55,16 @@ let profileKey: Buffer | undefined;
 /** The port the dashboard bound in desktop mode: it binds whatever the system hands it. */
 let desktopPort: number | null = null;
 
+/**
+ * A note to the Windows desktop app over IPC; nothing on other systems or without the app, so macOS and
+ * `npm start` behave as they always have. Calls `then` once the message is out. False when nothing was sent.
+ */
+function tellWindowsApp(message: LauncherMessage, then?: () => void): boolean {
+  if (process.platform !== 'win32' || !desktopToken || typeof process.send !== 'function') return false;
+  process.send(message, () => then?.());
+  return true;
+}
+
 function fail(message: string): never {
   process.stderr.write(`\n${message}\n\n`);
   process.exit(1);
@@ -243,7 +253,9 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
   }
   // Also what keeps `npm run db` alive: it has no child to wait on.
   setInterval(() => {
-    if (fs.existsSync(paths.stopRequest)) void stopAll(0);
+    if (!fs.existsSync(paths.stopRequest)) return;
+    if (!stopping) tellWindowsApp({ type: 'stop-requested' });
+    void stopAll(0);
   }, STOP_POLL_MS);
 
   try {
@@ -416,6 +428,8 @@ async function takeLock(paths: Paths): Promise<void> {
       // A desktop launch's address is its own dashboard's, unknown to a second one.
       say(desktopToken ? 'Renaski is already running.' : `Renaski is already running → ${dashboardUrl()}`);
       say('Stop it with npm run stop, or Ctrl+C in its terminal.');
+      // The Windows app shows this rather than closing without a word; it learns it before the exit.
+      if (tellWindowsApp({ type: 'already-running' }, () => process.exit(0))) return new Promise<never>(() => undefined);
       process.exit(0);
     }
     // Alive, and nothing could say what it is: taking the lock could put a second launcher on one database.

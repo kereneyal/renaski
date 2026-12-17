@@ -1,5 +1,7 @@
 import { setWindowsIdentity, watchWindowsStops, windowsKey } from './windows';
 import { keyMessage } from '../../src/secrets/master-key';
+import { ALREADY_RUNNING_MESSAGE, windowsExitAction, type StopWatch } from '../../src/desktop-shell/stop-watch';
+import { isLauncherMessage } from '../../src/local/supervise';
 import { fork, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -70,6 +72,9 @@ let window: BrowserWindow | null = null;
 let launcher: ChildProcess | null = null;
 let current: DashboardReady | null = null;
 let quitting = false;
+/** Windows only: whether a stop was asked for in this run, and whether the launcher found another one running. */
+let windowsStops: StopWatch | null = null;
+let alreadyRunning = false;
 let dataDir = '';
 /** The start page in the window: what it plays, and when it was first on screen (null: not yet). */
 let startPage: { mode: StartMode; shownAt: number | null } = { mode: 'still', shownAt: null };
@@ -328,6 +333,10 @@ function startLauncher(key?: Buffer): void {
     if (!current) fail('The dashboard did not start in time. The terminal shows what the launcher said.');
   }, READY_TIMEOUT_MS);
   child.on('message', (message) => {
+    if (process.platform === 'win32') {
+      if (isLauncherMessage(message, 'stop-requested')) windowsStops?.markRequested();
+      if (isLauncherMessage(message, 'already-running')) alreadyRunning = true;
+    }
     const ready = readDesktopReady(message);
     if (!ready) return;
     clearTimeout(timer);
@@ -339,10 +348,17 @@ function startLauncher(key?: Buffer): void {
     launcher = null;
     current = null;
     if (quitting) return;
-    // Windows: a clean stop nobody asked for here is the installer's stop file; the app leaves with its launcher.
-    if (process.platform === 'win32' && code === 0) {
-      app.quit();
-      return;
+    // Windows: the app leaves with its launcher only when a stop was asked for (the installer, or signing out).
+    if (process.platform === 'win32') {
+      const action = windowsExitAction(code, { stopRequested: windowsStops?.wasRequested ?? false, alreadyRunning });
+      if (action === 'quit') {
+        app.quit();
+        return;
+      }
+      if (action === 'already-running') {
+        fail(ALREADY_RUNNING_MESSAGE);
+        return;
+      }
     }
     fail(`Renaski stopped (${code === null ? `signal ${signal}` : `exit code ${code}`}). The terminal shows what it said. Close this window and start it again.`);
   });
@@ -414,7 +430,7 @@ if (!dataDir || !app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   if (process.platform === 'win32') {
     setWindowsIdentity(PROFILE === 'development');
-    watchWindowsStops(dataDir, () => launcher !== null);
+    windowsStops = watchWindowsStops(dataDir, () => launcher !== null);
   }
   void app.whenReady().then(() => {
     installMenuAndCredits();
