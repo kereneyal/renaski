@@ -5,7 +5,8 @@ import { APP_ROOT } from './app-root';
 import { fetchWithRetry } from './http';
 import { logger } from './logger';
 import { getSettings, setLatestRelease } from './settings';
-import { releaseIsFor, releasesApiUrl } from './release-source';
+import { desktopMode } from './local/desktop-mode';
+import { announcedVersion, releasesApiUrl } from './release-source';
 import { parseVersion } from './versions';
 
 /*
@@ -38,9 +39,10 @@ export async function checkForUpdate(now = new Date()): Promise<string | null> {
   try {
     const resp = await fetchWithRetry(url, { init: { headers: { Accept: 'application/vnd.github+json' } } });
     const release = ReleaseSchema.safeParse(await resp.json());
-    // A release whose installers are all for another system is nothing to announce here.
-    const mine = release.success && releaseIsFor(process.platform, release.data.assets.map((a) => a.name));
-    const tag = mine && parseVersion(release.data.tag_name) ? release.data.tag_name.replace(/^v/, '') : null;
+    // An installed desktop app skips a release whose installers are all for another system; a source install never does.
+    const tag = release.success
+      ? announcedVersion({ tag: release.data.tag_name, assets: release.data.assets.map((a) => a.name) }, process.platform, desktopMode(process.env), (t) => parseVersion(t) !== null)
+      : null;
     await setLatestRelease(tag, now);
     logger.info({ latest: tag }, 'update-check: looked');
     return tag;

@@ -233,7 +233,7 @@ export interface SettingsProps {
   /** ADR 0063: application packs — off, and these defaults, until the person saves the form. */
   pack: PackSettings;
   /** TASKS N9: the optional weekly look at GitHub's releases, and what it last saw. */
-  updates: { enabled: boolean; current: string; latest: string | null; checkedAt: Date | null; /** An installed desktop app: it is updated by an installer, not from source. */ installed: boolean };
+  updates: { enabled: boolean; current: string; latest: string | null; checkedAt: Date | null; /** The Windows desktop app: it is updated by an installer, not from source (release-source.ts:updatesByInstaller). */ installed: boolean };
   /** TASKS S5: the system's login entry for `npm start`; unavailable in Docker and dev. */
   loginItem: LoginItemState;
   sourceHealthAlerts: boolean;
