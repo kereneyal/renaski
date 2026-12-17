@@ -62,3 +62,26 @@ export function runtimeFileProblems(record: WindowsRecord, files: readonly { nam
   for (const f of files) if (!record.msvcRuntime.files.some((w) => w.name === f.name.toLowerCase())) problems.push(`${f.name} is not a recorded runtime file`);
   return problems;
 }
+
+export interface InstallerRequest {
+  unpackedOnly: boolean;
+  syntheticTerms: boolean;
+  platform: NodeJS.Platform;
+  arch: string;
+  msvcRuntime: string | undefined;
+}
+
+/**
+ * Why an installer may not be asked for, or null. Checked before anything is
+ * built. Invented privacy terms clear nothing, so they are for an unpacked
+ * verification alone, never for an installer, even an internal one.
+ */
+export function installerRefusal(record: WindowsRecord, request: InstallerRequest): string | null {
+  if (request.unpackedOnly) return null;
+  if (request.syntheticTerms) return '--synthetic-terms clears nothing, so it is for --unpacked-only alone: an installer is made only after the privacy gate ran with the real private terms';
+  if (request.platform !== 'win32' || request.arch !== 'x64') return 'the installer is made on Windows x64 only; --unpacked-only does the rest here';
+  const runtime = runtimeProblems(record);
+  if (runtime.length > 0) return `no installer can be made yet: ${runtime.join('; ')}`;
+  if (!request.msvcRuntime) return '--msvc-runtime must name the x64 runtime folder of the licensed Visual Studio';
+  return null;
+}

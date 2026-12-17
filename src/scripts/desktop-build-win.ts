@@ -31,7 +31,8 @@ import { describeGate, scanPackage } from '../packaging/scan';
 import { readTree } from '../packaging/tree';
 import { pruneTypeScript } from '../packaging/typescript-prune-io';
 import { WinPayloadError, addMsvcRuntime, appImportProblems, pruneWindowsPostgres } from '../packaging/win-postgres-io';
-import { parseWindowsRecord, runtimeProblems, type WindowsRecord } from '../packaging/win-record';
+import { installerRefusal, parseWindowsRecord, type WindowsRecord } from '../packaging/win-record';
+import { randomBytes } from 'node:crypto';
 import { parseTerms } from '../privacy/guard';
 import { loadPrivateTerms } from '../privacy/terms-source';
 import { toCycloneDx } from '../sbom/cyclonedx';
@@ -159,7 +160,7 @@ async function pack(source: string, work: string, installed: string, record: Win
   run('tar', ['-xf', zip, '-C', electron], work);
   const out = path.join(work, 'builder');
   say('electron-builder (unpacked app)');
-  builder(source, ['--win', 'dir', '--x64', `--config.directories.app=${stage}`, `--config.directories.output=${out}`], work, electron);
+  builder(source, ['--win', 'dir', '--x64', `--config.directories.app=${stage}`, `--config.directories.output=${out}`], work, electron, 'unpacked');
   const app = path.join(out, 'win-unpacked');
   if (!fs.existsSync(path.join(app, 'Renaski.exe'))) throw new Refusal('electron-builder made no win-unpacked/Renaski.exe');
   fs.rmSync(path.join(app, 'resources', 'default_app.asar'), { force: true });
@@ -184,10 +185,23 @@ async function pack(source: string, work: string, installed: string, record: Win
   return app;
 }
 
-function builder(source: string, args: string[], work: string, electronDist: string): void {
+/** The one-time token of this build, which desktop/win-build-guard.cjs asks for. */
+const BUILD_TOKEN = randomBytes(32).toString('hex');
+
+/** Where this build stands, for the configuration's guard: `installer` is written only after verification passed. */
+function writeProof(work: string, stage: 'unpacked' | 'installer'): string {
+  const file = path.join(work, 'win-build-proof.json');
+  fs.writeFileSync(file, JSON.stringify({ format: 'renaski-win-build/1', stage, token: BUILD_TOKEN }), { mode: 0o600 });
+  return file;
+}
+
+function builder(source: string, args: string[], work: string, electronDist: string, stage: 'unpacked' | 'installer'): void {
   const desktop = path.join(source, 'desktop');
+  const proof = writeProof(work, stage);
   run(process.execPath, [path.join(desktop, 'node_modules', 'electron-builder', 'cli.js'), '--projectDir', desktop, '--config', path.join(desktop, 'electron-builder.win.config.cjs'), ...args, '--publish', 'never'], desktop, {
     RENASKI_ELECTRON_DIST: electronDist,
+    RENASKI_WIN_BUILD_PROOF: proof,
+    RENASKI_WIN_BUILD_TOKEN: BUILD_TOKEN,
     ELECTRON_BUILDER_CACHE: path.join(work, 'builder-cache'),
     // No certificate is looked for: nothing here is signed, and no vendor's signature is replaced.
     CSC_IDENTITY_AUTO_DISCOVERY: 'false',
@@ -204,12 +218,8 @@ async function build(): Promise<number> {
   const unpackedOnly = flag('unpacked-only');
   const head = assertClean(source, arg('commit'), { requireBuild: false });
   const record = loadRecord(source);
-  if (!unpackedOnly) {
-    if (process.platform !== 'win32' || process.arch !== 'x64') throw new Refusal('the installer is made on Windows x64 only; --unpacked-only does the rest here');
-    const runtime = runtimeProblems(record);
-    if (runtime.length > 0) throw new Refusal(`no installer can be made yet: ${runtime.join('; ')}`);
-    if (!arg('msvc-runtime')) throw new Refusal('--msvc-runtime must name the x64 runtime folder of the licensed Visual Studio');
-  }
+  const refusal = installerRefusal(record, { unpackedOnly, syntheticTerms: arg('synthetic-terms') !== undefined, platform: process.platform, arch: process.arch, msvcRuntime: arg('msvc-runtime') });
+  if (refusal) throw new Refusal(refusal);
   const pin = npmPinProblem(npmPinOf(JSON.parse(git(source, ['show', 'HEAD:package.json'])) as { packageManager?: unknown }), npm(['--version'], source));
   if (pin) throw new Refusal(pin);
 
@@ -230,7 +240,7 @@ async function build(): Promise<number> {
       return code;
     }
     say('electron-builder (NSIS installer, unsigned)');
-    builder(source, ['--win', 'nsis', '--x64', '--prepackaged', kept, `--config.directories.output=${path.join(work, 'nsis')}`], work, path.join(work, 'electron'));
+    builder(source, ['--win', 'nsis', '--x64', '--prepackaged', kept, `--config.directories.output=${path.join(work, 'nsis')}`], work, path.join(work, 'electron'), 'installer');
     const made = fs.readdirSync(path.join(work, 'nsis')).filter((n) => n.endsWith('.exe'));
     if (made.length !== 1) throw new Refusal(`electron-builder made ${made.length} installers`);
     const file = path.join(out, made[0]!);

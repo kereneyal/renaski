@@ -4,10 +4,16 @@
 //
 // The payload is decided before it runs, as on macOS. Nothing here signs or
 // publishes: an installer made with it is for internal validation only.
+//
+// It refuses to load unless that script runs it (win-build-guard.cjs), and
+// makes an installer only at the stage the script reached after verification.
 'use strict';
 
 const path = require('node:path');
 const identity = require('./identity.json');
+const guard = require('./win-build-guard.cjs');
+
+const stage = guard.readProof(process.env);
 
 module.exports = {
   appId: identity.appId,
@@ -40,4 +46,5 @@ module.exports = {
     differentialPackage: false,
   },
   publish: null,
+  artifactBuildStarted: (context) => guard.checkArtifact(stage, context.targetPresentableName),
 };
