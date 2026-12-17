@@ -495,6 +495,21 @@ export function buildCliEnv(
   return env;
 }
 
+/**
+ * The environment of a CLI's `--version` probe: the same allowlist as a real
+ * call, with no provider key at all (a version needs none), plus what the
+ * command itself needs (`cli-command.ts`: inside the Windows app, the variable
+ * that makes the app's own binary act as Node). Never the caller's whole
+ * environment: in the worker and the dashboard that holds DATABASE_URL.
+ */
+export function cliProbeEnv(
+  commandEnv: Readonly<Record<string, string>> | undefined,
+  source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  return { ...buildCliEnv([], source, platform), ...commandEnv };
+}
+
 const CLAUDE_CODE_WEB_TOOLS = 'WebSearch,WebFetch';
 
 /**

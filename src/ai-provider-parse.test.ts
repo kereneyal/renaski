@@ -42,6 +42,7 @@ import {
   parseGeminiCliOutput,
   parseAgyCliOutput,
   parseOpenAiChatResponse,
+  cliProbeEnv,
 } from './ai-provider-parse';
 import { SCAN_MAX_TOKENS } from './resume/prompts';
 
@@ -822,4 +823,34 @@ test('buildCliEnv on Windows adds the profile folders a CLI reads its sign-in fr
   const source = { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me', APPDATA: 'C:\\r', TEMP: 'C:\\t', DATABASE_URL: 'postgresql://x', ELECTRON_RUN_AS_NODE: '1' };
   assert.deepEqual(buildCliEnv([], source, 'win32'), { PATH: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me', APPDATA: 'C:\\r', TEMP: 'C:\\t' });
   assert.deepEqual(buildCliEnv([], source, 'darwin'), { PATH: 'C:\\Windows' });
+});
+
+test('a CLI version probe gets the allowlisted environment only: no database address, no key, nothing unrelated', () => {
+  const source = {
+    PATH: '/usr/bin', HOME: '/Users/synth', LANG: 'en_US.UTF-8', TMPDIR: '/data/tmp',
+    DATABASE_URL: 'postgresql://renaski:synthetic-password@127.0.0.1:5433/renaski',
+    ANTHROPIC_API_KEY: 'sk-synthetic', OPENAI_API_KEY: 'sk-synthetic', GEMINI_API_KEY: 'synthetic',
+    APPLYPACK_SECRET_STORE: 'sealed', APPLYPACK_DATA_DIR: '/data', SOME_OTHER_TOKEN: 'synthetic', NODE_OPTIONS: '--require=/tmp/x.js',
+  };
+  for (const platform of ['darwin', 'linux', 'win32'] as const) {
+    const env = cliProbeEnv(undefined, { ...source, USERPROFILE: 'C:\\Users\\Synth', SystemRoot: 'C:\\Windows' }, platform);
+    for (const leaked of ['DATABASE_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'APPLYPACK_SECRET_STORE', 'APPLYPACK_DATA_DIR', 'SOME_OTHER_TOKEN', 'NODE_OPTIONS']) {
+      assert.equal(env[leaked], undefined, `${platform}: ${leaked}`);
+    }
+    assert.equal(env.PATH, '/usr/bin');
+    assert.equal(env.HOME, '/Users/synth');
+    assert.equal(env.USERPROFILE, platform === 'win32' ? 'C:\\Users\\Synth' : undefined);
+    assert.doesNotMatch(JSON.stringify(env), /synthetic-password|sk-synthetic/);
+  }
+  // Inside the Windows app the command adds what makes Renaski's own binary act as Node, and only that.
+  const shim = cliProbeEnv({ ELECTRON_RUN_AS_NODE: '1' }, source, 'win32');
+  assert.equal(shim.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(shim.DATABASE_URL, undefined);
+});
+
+test('the probe in ai-runtime.ts uses that environment, never the whole of process.env', () => {
+  const runtime = readFileSync(join(__dirname, 'ai-runtime.ts'), 'utf8');
+  const probe = runtime.slice(runtime.indexOf('async function probeCliBin'), runtime.indexOf('async function probeCliBin') + 600);
+  assert.match(probe, /env: cliProbeEnv\(command\.env\)/);
+  assert.doesNotMatch(probe, /\.\.\.process\.env/);
 });
