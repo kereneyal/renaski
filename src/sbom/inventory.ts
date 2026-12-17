@@ -104,13 +104,13 @@ const STOCK_ICONS = new Map<string, { name: string; version: string }>([[STOCK_I
 
 const rel = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
 
-interface Entry {
+export interface Entry {
   path: string;
   abs: string;
   link: boolean;
 }
 
-function listEntries(root: string): Entry[] {
+export function listEntries(root: string): Entry[] {
   const out: Entry[] = [];
   const visit = (dir: string): void => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -135,7 +135,7 @@ function readHead(abs: string, bytes: number): Buffer {
   }
 }
 
-function firstMatch(abs: string, pattern: RegExp): string | null {
+export function firstMatch(abs: string, pattern: RegExp): string | null {
   const text = fs.readFileSync(abs).toString('latin1');
   return pattern.exec(text)?.[1] ?? null;
 }
@@ -147,12 +147,12 @@ function archOfSlices(slices: string[] | null): Arch {
   return s.includes('arm64') ? 'arm64' : s.includes('x86_64') ? 'x64' : 'any';
 }
 
-function purlNpm(name: string, version: string): string {
+export function purlNpm(name: string, version: string): string {
   const scoped = name.startsWith('@') ? `%40${name.slice(1)}` : name;
   return `pkg:npm/${scoped}@${version}`;
 }
 
-interface PackageJson {
+export interface PackageJson {
   name?: string;
   version?: string;
   license?: unknown;
@@ -162,7 +162,7 @@ interface PackageJson {
   homepage?: string;
 }
 
-function licenseOf(pkg: PackageJson): string {
+export function licenseOf(pkg: PackageJson): string {
   if (typeof pkg.license === 'string') return pkg.license;
   if (pkg.license && typeof pkg.license === 'object' && typeof (pkg.license as { type?: unknown }).type === 'string') return (pkg.license as { type: string }).type;
   if (Array.isArray(pkg.licenses)) {
@@ -172,14 +172,14 @@ function licenseOf(pkg: PackageJson): string {
   return '';
 }
 
-function authorOf(pkg: PackageJson): string {
+export function authorOf(pkg: PackageJson): string {
   const a = pkg.author;
   if (typeof a === 'string') return a.replace(/\s*[<(].*$/, '').trim();
   if (a && typeof a === 'object' && typeof (a as { name?: unknown }).name === 'string') return (a as { name: string }).name;
   return '';
 }
 
-function sourceOf(pkg: PackageJson): string {
+export function sourceOf(pkg: PackageJson): string {
   const r = pkg.repository;
   const url = typeof r === 'string' ? r : r && typeof r === 'object' ? String((r as { url?: unknown }).url ?? '') : '';
   return (url || pkg.homepage || '').replace(/^git\+/, '').replace(/\.git$/, '');

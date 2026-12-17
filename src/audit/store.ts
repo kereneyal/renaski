@@ -3,6 +3,7 @@ import { prisma } from '../db';
 import { logger } from '../logger';
 import { correlationId } from './correlation';
 import { buildEvent, type EventAction, type EventInput } from './event';
+import { TestIsolationError } from '../test-isolation';
 
 /*
  * The only file that writes or reads the `event` table (ADR 1003). A failed
@@ -17,6 +18,8 @@ export async function recordEvent(input: EventInput, db: Db = prisma): Promise<v
   try {
     await db.event.create({ data: { ...row, details: row.details ?? undefined } });
   } catch (err) {
+    // A test that reached the real audit log fails; it is not a write to log and forget.
+    if (err instanceof TestIsolationError) throw err;
     logger.warn({ err, action: row.action }, 'activity log: event not written');
   }
 }

@@ -17,7 +17,13 @@ export type LauncherMessage =
   /** Launcher → dashboard, in desktop mode: this launch's access token (ADR 1064, P1-2). Never argv or env. */
   | { type: 'desktop-auth'; token: string }
   /** Launcher → the app that started it, in desktop mode: where the dashboard answers and the token its window sends. */
-  | { type: 'desktop-ready'; url: string; token: string };
+  | { type: 'desktop-ready'; url: string; token: string }
+  /** Shell → launcher → what it starts, on Windows: the key the profile's secrets are sealed with (secrets/master-key.ts). Never argv or env. */
+  | { type: 'secret-key'; key: string }
+  /** Launcher → the Windows app: it acts on a stop request, so its clean exit is one that was asked for. */
+  | { type: 'stop-requested' }
+  /** Launcher → the Windows app: another launcher holds this data, so this one ends without starting anything. */
+  | { type: 'already-running' };
 
 export function isLauncherMessage(value: unknown, type: LauncherMessage['type']): boolean {
   return typeof value === 'object' && value !== null && (value as { type?: unknown }).type === type;

@@ -1,10 +1,15 @@
 import { config } from './config';
 import { newPrismaClient } from './db-client';
-import { Prisma } from './generated/prisma/client';
+import { Prisma, type PrismaClient } from './generated/prisma/client';
+import { NO_TEST_DATABASE_URL, refusingDatabaseClient, testIsolationActive } from './test-isolation';
 
 // From config rather than the environment alone: the built-in database's URL
-// comes from db.json when .env has none (ADR 0054).
-export const prisma = newPrismaClient(config.DATABASE_URL, {}, ['warn', 'error']);
+// comes from db.json when .env has none (ADR 0054). A test with no declared
+// test database gets a client that refuses every use (src/test-isolation.ts).
+export const prisma: PrismaClient =
+  testIsolationActive(process.env) && config.DATABASE_URL === NO_TEST_DATABASE_URL
+    ? refusingDatabaseClient<PrismaClient>()
+    : newPrismaClient(config.DATABASE_URL, {}, ['warn', 'error']);
 
 /**
  * A unique-constraint violation, whoever raised it (ADR 0053).

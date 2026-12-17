@@ -74,7 +74,9 @@ const TSX = require.resolve('tsx/cli');
 function launcher(args: string[], env: NodeJS.ProcessEnv, homeDir = home): { code: number | null; out: string } {
   const run = spawnSync(process.execPath, [TSX, LAUNCHER, ...args], {
     cwd: sandbox,
-    env: { PATH: process.env.PATH, HOME: homeDir, APPLYPACK_NO_OPEN: '1', ...env },
+    // The marker travels with the child: without it the launcher would run unguarded (src/test-isolation.ts).
+    // TMPDIR: the scratch folders are under the test's temporary folder, and the child must agree on which that is.
+    env: { PATH: process.env.PATH, HOME: homeDir, TMPDIR: tmpdir(), APPLYPACK_NO_OPEN: '1', RENASKI_TEST_ISOLATION: '1', ...env },
     encoding: 'utf8',
     timeout: 60_000,
   });
@@ -122,4 +124,11 @@ test('the launcher refuses a desktop folder that is a link into the legacy folde
   assert.match(run.out, /the data folder is a link/);
   assert.match(run.out, /legacy install's data folder/);
   assert.deepEqual(readdirSync(legacyHere), ['synthetic-marker'], 'no lock, no database, nothing written');
+});
+
+test('under test isolation the launcher starts nothing: a plain start fails cleanly and the scratch home stays empty', () => {
+  const run = launcher(['start'], {});
+  assert.notEqual(run.code, 0, run.out);
+  assert.match(run.out, /test isolation: the launcher does not run "start"/);
+  assert.ok(homeIsEmpty(), 'no folder, lock, cluster, log or backup was made under the scratch home');
 });

@@ -28,8 +28,13 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+// The desktop shell's code uses symbols from src/ (desktop/src/main.ts imports the start page's constants, for one).
+// Those files count as readers only: they never own an export this audit could flag.
+const DESKTOP_READERS = [join(ROOT, 'desktop', 'src'), join(ROOT, 'desktop', 'scripts')];
 const files = walk(SRC);
-const texts = new Map(files.map((f) => [f, readFileSync(f, 'utf8')] as const));
+const readers = DESKTOP_READERS.flatMap((dir) => walk(dir));
+const texts = new Map([...files, ...readers].map((f) => [f, readFileSync(f, 'utf8')] as const));
+const owned = new Set(files);
 const EXPORT_RE = /^export\s+(?:async\s+)?(function|const|let|class|enum)\s+([A-Za-z_$][\w$]*)/gm;
 const isTest = (f: string) => /\.test\.ts$/.test(f);
 const isScript = (f: string) => /\/scripts\//.test(f);
@@ -40,7 +45,7 @@ const dead: string[] = [];
 const overExported: string[] = [];
 const testsOnly: string[] = [];
 for (const [f, t] of texts) {
-  if (isTest(f) || isScript(f) || isGenerated(f)) continue;
+  if (!owned.has(f) || isTest(f) || isScript(f) || isGenerated(f)) continue;
   for (const m of t.matchAll(EXPORT_RE)) {
     const name = m[2]!;
     const word = new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\b`, 'g');

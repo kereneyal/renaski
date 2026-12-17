@@ -15,6 +15,9 @@ export interface ContentFinding {
 const FORBIDDEN_NAMES = new Map<string, string>([
   ['db.json', 'built-in database credentials'],
   ['secrets.json', 'secret store file'],
+  ['secrets.sealed.json', 'sealed secret store file (Windows)'],
+  ['secret-key.json', 'wrapped protection key (Windows)'],
+  ['Local State', 'Electron safeStorage key state'],
   ['applypack.pid', 'launcher lock file'],
   ['stop-requested', 'launcher stop request'],
   ['initdb-password', 'database password file'],
@@ -137,6 +140,8 @@ const FORBIDDEN_SEGMENTS = new Map<string, string>([
  */
 const MIGRATION_SQL = /(^|\/)prisma\/migrations\/[^/]+\/migration\.sql$/;
 const POSTGRES_OWN_SQL = /(^|\/)node_modules\/@embedded-postgres\/[^/]+\/native\/share\/postgresql\/(?:extension\/)?[^/]+\.sql$/;
+/** The Windows bundle has the same scripts straight under native/share; the exception is that package's alone. */
+const POSTGRES_OWN_SQL_WINDOWS = /(^|\/)node_modules\/@embedded-postgres\/windows-x64\/native\/share\/(?:extension\/)?[^/]+\.sql$/;
 /** An Ollama blob is named by its digest and carries no extension. */
 const MODEL_BLOB = /(^|\/)blobs\/sha256[-:][0-9a-f]{16,}$/;
 
@@ -188,11 +193,13 @@ export function forbiddenPath(path: string, sha256?: string): string | null {
   }
   const named = FORBIDDEN_NAMES.get(base);
   if (named) return `forbidden file: ${named}`;
+  // A key file set aside, or one being written: it holds the wrapped key all the same.
+  if (/^secret-key\.json\.(?:unusable-.+|partial)$/.test(base)) return 'forbidden file: wrapped protection key (Windows)';
   if (base === '.env' || base.startsWith('.env.')) return 'forbidden file: environment file';
   if (MODEL_BLOB.test(path)) return 'forbidden file: AI model blob';
   const dot = base.lastIndexOf('.');
   const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
-  if (ext === 'sql' && !MIGRATION_SQL.test(path) && !POSTGRES_OWN_SQL.test(path)) return 'forbidden file: SQL outside prisma/migrations and the bundled Postgres’s own folders';
+  if (ext === 'sql' && !MIGRATION_SQL.test(path) && !POSTGRES_OWN_SQL.test(path) && !POSTGRES_OWN_SQL_WINDOWS.test(path)) return 'forbidden file: SQL outside prisma/migrations and the bundled Postgres’s own folders';
   const kind = FORBIDDEN_EXTENSIONS.get(ext);
   if (kind) return `forbidden file type .${ext}: ${kind}`;
   if (MEDIA_EXTENSIONS.has(ext)) {

@@ -1,0 +1,55 @@
+name: Windows
+
+# The Windows app's own checks, when something it is made of changes, or by
+# hand. It makes no installer and uploads nothing: what the packaged app needs
+# is not cleared yet (third-party/windows/record.json), and a hosted runner is
+# not the clean Windows 11 x64 an installer has to be accepted on
+# (docs/windows.md). Terms are invented words: a pass clears nothing.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows.yml
+      - desktop/**
+      - third-party/windows/**
+      - src/desktop-shell/**
+      - src/local/**
+      - src/secrets/**
+      - src/packaging/**
+      - src/sbom/win-*
+      - src/cli-command*
+      - src/scripts/desktop-build-win.ts
+      - src/scripts/sealed-drill.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: types, Windows tests, sealed profile
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run lint:types
+      - run: npm run typecheck --prefix desktop
+      - name: Windows tests
+        run: npx tsx --test src/secrets/seal.test.ts src/secrets/master-key.test.ts src/desktop-shell/key-file.test.ts src/packaging/win-payload.test.ts src/sbom/win-inventory.test.ts src/cli-command.test.ts src/release-source.test.ts
+      - name: Sealed profile with the real launcher and Postgres
+        run: |
+          npm run build
+          npm run drill:sealed

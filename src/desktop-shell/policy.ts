@@ -11,6 +11,7 @@ import { DESKTOP_COOKIE, DESKTOP_HOST, isDesktopToken } from '../web/desktop-acc
  * Electron side and asks these; it makes no decision of its own.
  */
 
+export type ShellSecretStore = 'keychain' | 'sealed' | 'file';
 export type ShellProfile = 'development' | 'production';
 /** Each profile's data folder name (`local/desktop-mode.ts` holds the same two). */
 const PROFILE_DIRS: Readonly<Record<ShellProfile, string>> = { development: 'Renaski Desktop Dev', production: 'Renaski Desktop' };
@@ -45,13 +46,31 @@ const SAFE_PATH: Readonly<Record<string, string>> = {
   linux: '/usr/bin:/bin:/usr/sbin:/sbin',
 };
 
+/**
+ * The Windows PATH the app's processes get, built from known folders and never from the person's own PATH: Windows'
+ * own tools first (PowerShell answers which process holds a lock), then the places an AI command line tool the person
+ * installed lives in — Node's, npm's per-user folder, and the native installers' `.local\\bin`.
+ */
+export function windowsPath(parent: NodeJS.ProcessEnv): string {
+  const w = path.win32;
+  const root = parent.SystemRoot || parent.SYSTEMROOT || 'C:\\Windows';
+  const dirs = [w.join(root, 'System32'), root, w.join(root, 'System32', 'Wbem'), w.join(root, 'System32', 'WindowsPowerShell', 'v1.0')];
+  if (parent.ProgramFiles) dirs.push(w.join(parent.ProgramFiles, 'nodejs'));
+  if (parent.APPDATA) dirs.push(w.join(parent.APPDATA, 'npm'));
+  if (parent.USERPROFILE) dirs.push(w.join(parent.USERPROFILE, '.local', 'bin'));
+  return dirs.filter((d) => w.isAbsolute(d) && !d.includes(';')).join(';');
+}
+
+/** What Windows programs expect to find besides the profile folders; none of it is a credential. */
+const WINDOWS_KEYS = ['COMSPEC', 'PATHEXT', 'ProgramFiles', 'ProgramData', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME'] as const;
+
 export interface ShellEnvInput {
   platform: NodeJS.Platform;
   /** The shell's own environment: only HOME, the Windows profile variables and LANG are copied from it. */
   parent: NodeJS.ProcessEnv;
   profile: ShellProfile;
   dataDir: string;
-  secretStore: 'keychain' | 'file';
+  secretStore: ShellSecretStore;
 }
 
 /** The sub-folders of the data folder the launcher's temporary files and caches live in (made by the shell, owner only). */
@@ -65,6 +84,9 @@ export const DATA_SUBDIRS = ['tmp', 'cache', 'logs', 'shell'] as const;
  * the Node that runs the launcher, the worker and the dashboard.
  */
 export function launcherEnv(input: ShellEnvInput): Record<string, string> {
+  const windows = input.platform === 'win32';
+  const p = windows ? path.win32 : path;
+  const tmp = p.join(input.dataDir, 'tmp');
   const env: Record<string, string> = {
     ELECTRON_RUN_AS_NODE: '1',
     APPLYPACK_DESKTOP: '1',
@@ -72,14 +94,16 @@ export function launcherEnv(input: ShellEnvInput): Record<string, string> {
     APPLYPACK_DATA_DIR: input.dataDir,
     APPLYPACK_SECRET_STORE: input.secretStore,
     APPLYPACK_NO_OPEN: '1',
-    PATH: SAFE_PATH[input.platform] ?? input.parent.PATH ?? '',
+    PATH: windows ? windowsPath(input.parent) : (SAFE_PATH[input.platform] ?? input.parent.PATH ?? ''),
     // Temporary files and Prisma's engine cache live in the profile's folder, never in the home folder or a shared temp one.
-    TMPDIR: path.join(input.dataDir, 'tmp'),
-    XDG_CACHE_HOME: path.join(input.dataDir, 'cache'),
+    TMPDIR: tmp,
+    // Windows reads these two, and fills them in with the person's shared folder when they are missing.
+    ...(windows && { TEMP: tmp, TMP: tmp }),
+    XDG_CACHE_HOME: p.join(input.dataDir, 'cache'),
     // The engines ship in the app. If a Prisma command ever tried to download one, it reaches nothing and fails loudly.
     [DESKTOP_PRISMA_MIRROR.name]: DESKTOP_PRISMA_MIRROR.value,
   };
-  for (const key of ['HOME', 'LANG', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SYSTEMROOT', 'SystemRoot']) {
+  for (const key of ['HOME', 'LANG', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SYSTEMROOT', 'SystemRoot', ...(windows ? WINDOWS_KEYS : [])]) {
     const value = input.parent[key];
     if (value) env[key] = value;
   }
@@ -92,9 +116,15 @@ export function launcherEnv(input: ShellEnvInput): Record<string, string> {
  * asks macOS for the account's real folder whatever $HOME says. For a person opening the app the two are the same
  * folder; the difference is that the signed-app drill, which starts a release app with a made-up HOME, keeps it inside
  * that home — a release app honours no data-folder override, so a made-up HOME is the only isolation it can have
- * (DR-RC2). Without an absolute home, and on other systems, Electron's folder, as before.
+ * (DR-RC2). Without an absolute home, and on other systems, Electron's folder, as before. On Windows it is
+ * LOCALAPPDATA, not the roaming folder Electron names: the database and the key Windows protects belong to one machine.
  */
-export function shellAppDataDir(platform: NodeJS.Platform, home: string | undefined, electronAppData: string): string {
+export function shellAppDataDir(platform: NodeJS.Platform, home: string | undefined, electronAppData: string, localAppData?: string): string {
+  if (platform === 'win32') {
+    if (localAppData && path.win32.isAbsolute(localAppData)) return localAppData;
+    if (home && path.win32.isAbsolute(home)) return path.win32.join(home, 'AppData', 'Local');
+    throw new Error('Windows named no local application-data folder');
+  }
   if (platform !== 'darwin' || !home || !path.isAbsolute(home)) return electronAppData;
   return path.join(home, 'Library', 'Application Support');
 }
@@ -114,8 +144,9 @@ export function shellDataDir(appData: string, profile: ShellProfile, channel: Bu
   return chosen;
 }
 
-/** The secret store for the launcher: the Keychain on macOS, or — in a QA build only — the file store, when RENASKI_DESKTOP_SECRET_STORE says file. A release ignores the variable. */
-export function shellSecretStore(platform: NodeJS.Platform, channel: BuildChannel, qaOverride: string | undefined): 'keychain' | 'file' {
+/** The secret store for the launcher: on Windows always the sealed one, which no variable turns off; the Keychain on macOS, or — in a QA build only — the file store, when RENASKI_DESKTOP_SECRET_STORE says file. A release ignores the variable. */
+export function shellSecretStore(platform: NodeJS.Platform, channel: BuildChannel, qaOverride: string | undefined): ShellSecretStore {
+  if (platform === 'win32') return 'sealed';
   const chosen = channel === 'local-qa' ? qaOverride?.trim() : undefined;
   if (chosen === 'file') return 'file';
   if (chosen && chosen !== 'keychain') throw new Error('RENASKI_DESKTOP_SECRET_STORE must be keychain or file');

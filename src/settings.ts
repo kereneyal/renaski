@@ -7,6 +7,7 @@ import { forgetTargetSecret, storeTargetSecret, withTargetSecrets } from './secr
 import { fingerprint } from './secrets/fingerprint';
 import { logger } from './logger';
 import { recordEvent } from './audit/store';
+import type { EventInput } from './audit/event';
 import type { AiEngineConfig } from './ai-engine';
 import { parseAiKeys, type AiKeyProviderId, type AiKeys } from './ai-keys';
 import { readSecretJson, SECRET_ACCOUNTS, updateSecretJson } from './secrets/vault';
@@ -821,6 +822,8 @@ export function replaceTelegramTargetToken(
   id: number,
   botToken: string,
   db: Pick<Prisma.TransactionClient, 'notificationTarget' | 'appSettings'> = prisma,
+  // The activity log's writer; a test passes its own, so it never reaches the real log.
+  audit: (input: EventInput) => Promise<void> = recordEvent,
 ): Promise<boolean> {
   const run = notifySettingsQueue.then(async () => {
     const trimmed = botToken.trim();
@@ -888,7 +891,7 @@ export function replaceTelegramTargetToken(
       throw err;
     }
 
-    await recordEvent({
+    await audit({
       actor: 'user',
       action: 'notify.target.token_replaced',
       entityType: 'notification-target',

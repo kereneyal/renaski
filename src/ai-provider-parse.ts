@@ -429,6 +429,10 @@ function helperUsage(m: CliModelUsage): AiUsage {
 const CLI_BASE_ENV_KEYS = [
   'PATH', 'HOME', 'SHELL', 'TERM', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
 ] as const;
+/** What a command line tool on Windows needs to find its own settings, its temp folder and its helpers; no credential among them. */
+const CLI_WINDOWS_ENV_KEYS = [
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'ProgramFiles', 'ProgramData', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME',
+] as const;
 
 /**
  * `claude -p` turns extended thinking on, and on "copy this resume into JSON"
@@ -481,13 +485,29 @@ export const CLI_PROVIDER_ENV_KEYS: Partial<Record<AiProviderId, readonly string
 export function buildCliEnv(
   providerKeys: readonly string[],
   source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const key of [...CLI_BASE_ENV_KEYS, ...providerKeys]) {
+  for (const key of [...CLI_BASE_ENV_KEYS, ...(platform === 'win32' ? CLI_WINDOWS_ENV_KEYS : []), ...providerKeys]) {
     const value = source[key];
     if (value !== undefined) env[key] = value;
   }
   return env;
+}
+
+/**
+ * The environment of a CLI's `--version` probe: the same allowlist as a real
+ * call, with no provider key at all (a version needs none), plus what the
+ * command itself needs (`cli-command.ts`: inside the Windows app, the variable
+ * that makes the app's own binary act as Node). Never the caller's whole
+ * environment: in the worker and the dashboard that holds DATABASE_URL.
+ */
+export function cliProbeEnv(
+  commandEnv: Readonly<Record<string, string>> | undefined,
+  source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  return { ...buildCliEnv([], source, platform), ...commandEnv };
 }
 
 const CLAUDE_CODE_WEB_TOOLS = 'WebSearch,WebFetch';

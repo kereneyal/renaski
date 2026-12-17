@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { test } from 'node:test';
 import { dataDirFor } from './data-dir';
 import {
@@ -52,9 +54,10 @@ test('each desktop profile has its own folder and Keychain service, never the le
     assert.notEqual(c.dataDir, legacyDataDir('darwin', {}, HOME));
     assert.notEqual(c.keychainService, 'Renaski');
   }
-  // Windows keeps the same names under APPDATA.
-  const win = resolveDesktopConfig(dev({ APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming' }), { platform: 'win32', home: 'C:\\Users\\Synth', underLauncher: false });
-  assert.equal(win.dataDir, 'C:\\Users\\Synth\\AppData\\Roaming\\Renaski Desktop Dev');
+  // Windows keeps the same names under LOCALAPPDATA; the legacy install stays in the roaming folder.
+  const win = resolveDesktopConfig(dev({ APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\Synth\\AppData\\Local', APPLYPACK_SECRET_STORE: 'sealed' }), { platform: 'win32', home: 'C:\\Users\\Synth', underLauncher: false });
+  assert.equal(win.dataDir, 'C:\\Users\\Synth\\AppData\\Local\\Renaski Desktop Dev');
+  assert.equal(legacyDataDir('win32', { APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming' }, 'C:\\Users\\Synth'), 'C:\\Users\\Synth\\AppData\\Roaming\\Renaski');
 });
 
 test('a temporary folder is accepted when it carries the profile’s name', () => {
@@ -110,7 +113,7 @@ test('refused: any credential, outside database or chosen AI engine inherited fr
 
 test('refused: secrets held in memory, which the next start would lose', () => {
   refused(dev({ APPLYPACK_SECRET_STORE: 'memory' }), /would lose every key/);
-  refused(dev({ APPLYPACK_SECRET_STORE: 'vault' }), /must be keychain or file/);
+  refused(dev({ APPLYPACK_SECRET_STORE: 'vault' }), /must be keychain, file or sealed/);
   assert.deepEqual(isolationProblems(dev({ APPLYPACK_SECRET_STORE: 'file' }), MAC), []);
 });
 
@@ -142,4 +145,36 @@ test('refused: a desktop dashboard on any address but 127.0.0.1, or on a fixed p
   assert.deepEqual(isolationProblems(dev({ WEB_HOST: '127.0.0.1', WEB_PORT: '0' }), MAC), []);
   // npm start keeps choosing its own host and port.
   assert.deepEqual(isolationProblems({ WEB_HOST: '0.0.0.0', WEB_PORT: '4800' }, MAC), []);
+});
+
+test('a Windows desktop process refuses every secret store but the sealed one, on Electron or plain Node; npm start keeps its file', () => {
+  // The isolation check no longer asks which runtime this is: a desktop process on plain Node is held to the same rule.
+  const ctx = { platform: 'win32' as const, home: 'C:\\Users\\Synth', underLauncher: false };
+  for (const env of [prod, dev]) {
+    for (const store of [undefined, 'file', 'keychain', 'memory', 'FILE']) {
+      const problems = isolationProblems(env(store ? { APPLYPACK_SECRET_STORE: store } : {}), ctx);
+      assert.ok(problems.some((p) => /SECRET_STORE/.test(p)), String(store));
+    }
+    assert.deepEqual(isolationProblems(env({ APPLYPACK_SECRET_STORE: 'sealed' }), ctx), []);
+    assert.deepEqual(isolationProblems(env({ APPLYPACK_SECRET_STORE: 'sealed' }), { ...ctx, underLauncher: true }), []);
+  }
+  // npm start on Windows is not desktop mode: its file store, in its own folder, is as it was.
+  assert.deepEqual(isolationProblems({ APPLYPACK_SECRET_STORE: 'file' }, ctx), []);
+  assert.deepEqual(isolationProblems({}, ctx), []);
+  assert.deepEqual(isolationProblems(prod({ APPLYPACK_SECRET_STORE: 'keychain' }), MAC), [], 'macOS is as it was');
+  assert.deepEqual(isolationProblems(prod({}), MAC), [], 'macOS is as it was');
+});
+
+test('a plain Node desktop process on Windows that asks for the file store stops before any secret is touched', () => {
+  // The check as a desktop process on plain Node runs it, before anything else; the home comes over the environment.
+  const script = "require('./src/local/desktop-mode').assertIsolation(process.env, { platform: 'win32', home: process.env.SYNTH_HOME, underLauncher: false }); process.stdout.write('reached');";
+  const plain = spawnSync(process.execPath, ['--import', 'tsx', '-e', script], {
+    cwd: path.resolve(__dirname, '..', '..'),
+    env: { PATH: process.env.PATH ?? '', SYNTH_HOME: 'C:\\Users\\Synth', APPLYPACK_DESKTOP: '1', APPLYPACK_DESKTOP_PROFILE: 'production', APPLYPACK_SECRET_STORE: 'file' },
+    encoding: 'utf8',
+  });
+  assert.equal(typeof process.versions.electron, 'undefined', 'this test runs on plain Node');
+  assert.notEqual(plain.status, 0);
+  assert.doesNotMatch(plain.stdout, /reached/);
+  assert.match(plain.stderr, /must be sealed in Renaski for Windows/);
 });

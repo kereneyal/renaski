@@ -106,8 +106,12 @@ export function legacyDataDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv,
   return joinFor(platform, appDataRoot(platform, env, home), platform === 'darwin' || platform === 'win32' ? LEGACY_NAMESPACE : LEGACY_LINUX_DIR);
 }
 
-/** A desktop profile's data folder when APPLYPACK_DATA_DIR does not move it. */
+/**
+ * A desktop profile's data folder when APPLYPACK_DATA_DIR does not move it. On Windows it is under LOCALAPPDATA: a
+ * database and a key bound to one machine must not follow a roaming profile to another. The legacy install stays where it is.
+ */
 function desktopDataDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string, profile: DesktopProfile): string {
+  if (platform === 'win32') return path.win32.join(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'), DESKTOP_DATA_DIRS[profile]);
   return joinFor(platform, appDataRoot(platform, env, home), DESKTOP_DATA_DIRS[profile]);
 }
 
@@ -316,7 +320,10 @@ export function isolationProblems(env: NodeJS.ProcessEnv, ctx: IsolationContext)
 
   const store = env[SECRET_STORE_ENV]?.trim().toLowerCase() ?? '';
   if (store === 'memory') problems.push(`${SECRET_STORE_ENV}=memory would lose every key at the next start`);
-  else if (store && store !== 'keychain' && store !== 'file') problems.push(`${SECRET_STORE_ENV} must be keychain or file`);
+  else if (store && store !== 'keychain' && store !== 'file' && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be keychain, file or sealed`);
+  // A Windows desktop process never keeps a secret in the clear, whether it runs on the app's Electron or on plain
+  // Node: there is no other store to fall back to. `npm start` on Windows is not desktop mode and keeps its file store.
+  else if (ctx.platform === 'win32' && store !== 'sealed') problems.push(`${SECRET_STORE_ENV} must be sealed in Renaski for Windows; it keeps no secret unprotected`);
 
   const expectedService = DESKTOP_KEYCHAIN_SERVICES[profile];
   if (service && service !== expectedService) {

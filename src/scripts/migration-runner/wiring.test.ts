@@ -73,7 +73,7 @@ test('the launcher runs the migration step only in desktop mode, after the guard
 });
 
 test('the desktop step refuses to run outside desktop mode, and writes nothing', () => {
-  const env = { ...process.env, APPLYPACK_DESKTOP: '', DATABASE_URL: 'postgresql://nobody:secret-never-used@127.0.0.1:1/none', RENASKI_EXPECTED_PENDING: '[]' };
+  const env = { ...process.env, APPLYPACK_DESKTOP: '', DATABASE_URL: 'postgresql://nobody:secret-never-used@127.0.0.1:1/none', RENASKI_TEST_DATABASE: '127.0.0.1:1/none', RENASKI_EXPECTED_PENDING: '[]' };
   const run = spawnSync(process.execPath, [...process.execArgv, path.join(REPO, STEP)], { env, encoding: 'utf8', cwd: REPO });
   assert.equal(run.status, 1, run.stderr);
   assert.deepEqual(JSON.parse(run.stdout.trim().split('\n').pop() ?? ''), { ok: false, kind: 'error', code: 'not-desktop' });

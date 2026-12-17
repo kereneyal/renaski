@@ -6,6 +6,7 @@ import { AI_PROVIDER_IDS } from './ai-engine';
 import { dataDirFor, localPaths } from './local/data-dir';
 import { resolveDatabaseUrl } from './local/db-state';
 import { underLauncher } from './local/child';
+import { NO_TEST_DATABASE_URL, testIsolationActive } from './test-isolation';
 
 const CHATGPT_CODEX_CLI = 'ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
 
@@ -114,6 +115,11 @@ let foundBuiltInDatabase = false;
 
 function useBuiltInDatabaseWhenUnset(): void {
   if (process.env.DATABASE_URL?.trim()) return;
+  // A test never finds a database in a data folder: it gets none (src/test-isolation.ts).
+  if (testIsolationActive(process.env)) {
+    process.env.DATABASE_URL = NO_TEST_DATABASE_URL;
+    return;
+  }
   let state: string | null = null;
   try {
     state = readFileSync(localPaths(dataDirFor(process.platform, process.env, os.homedir())).state, 'utf8');

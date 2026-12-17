@@ -5,6 +5,7 @@ import path from 'node:path';
 import { dataDirFor, localPaths } from './data-dir';
 import { DesktopConfigError, resolveDesktopConfig } from './desktop-mode';
 import { loadEnvironment } from './environment';
+import { MasterKeyError, SEALED_STORE, armMasterKey, keyMessage, masterKey } from '../secrets/master-key';
 import { DESKTOP_HOST, newDesktopToken } from '../web/desktop-access';
 import { LocalDatabaseError, commandLineOf, databaseAnswers, pidAlive, portIsFree, startLocalDatabase, type LocalDatabase } from './postgres';
 import { firstLinePid } from './postgres-setup';
@@ -12,6 +13,7 @@ import { MAX_RESTARTS, childExecArgv, isLauncherMessage, lockFileText, lockHolde
 import { PRE_UPGRADE_KEEP, judgeMigrations, preUpgradeDrop, preUpgradeFile, refusal, type AppliedMigration } from './upgrade-guard';
 import { MIGRATE_TIMEOUT_MS, expectedPending, migrateStopMessage, needsSnapshot, parseMigrateReport } from './desktop-migrate-policy';
 import { snapshotDay, snapshotFile, snapshotPlan, snapshotsToKeep } from './snapshots';
+import { launcherIsolationProblem } from '../test-isolation';
 
 /*
  * `npm start` (ADR 0054): the built-in database, then the worker, then the
@@ -49,8 +51,20 @@ const say = (line = '') => process.stdout.write(`${line}\n`);
  * this terminal. A new launch makes a new one.
  */
 let desktopToken: string | null = null;
+/** On Windows, the key this profile's secrets are sealed with, handed over by the app (secrets/master-key.ts). In memory only. */
+let profileKey: Buffer | undefined;
 /** The port the dashboard bound in desktop mode: it binds whatever the system hands it. */
 let desktopPort: number | null = null;
+
+/**
+ * A note to the Windows desktop app over IPC; nothing on other systems or without the app, so macOS and
+ * `npm start` behave as they always have. Calls `then` once the message is out. False when nothing was sent.
+ */
+function tellWindowsApp(message: LauncherMessage, then?: () => void): boolean {
+  if (process.platform !== 'win32' || !desktopToken || typeof process.send !== 'function') return false;
+  process.send(message, () => then?.());
+  return true;
+}
 
 function fail(message: string): never {
   process.stderr.write(`\n${message}\n\n`);
@@ -65,6 +79,7 @@ async function main(): Promise<void> {
   if (major < MIN_NODE_MAJOR) {
     fail(`Renaski needs Node.js ${MIN_NODE_MAJOR} or newer, and this is ${process.versions.node}. Install the LTS from https://nodejs.org.`);
   }
+  if (process.env.APPLYPACK_SECRET_STORE === SEALED_STORE) armMasterKey();
   // Before the data folder is resolved: APPLYPACK_DATA_DIR may live in .env — except in desktop mode, which reads
   // no .env and refuses, before any folder, database or secret is touched, a configuration that could reach
   // another install's data or credentials (ADR 1064, P1-1). The launcher is never "under a launcher" itself.
@@ -86,8 +101,20 @@ async function main(): Promise<void> {
   const paths = localPaths(dataDir);
 
   const command = process.argv[2] ?? 'start';
+  // Under test isolation the launcher starts nothing, and stops only a scratch folder (src/test-isolation.ts). Path checks only.
+  const isolation = launcherIsolationProblem(command, dataDir, os.tmpdir(), process.env, process.platform, os.homedir());
+  if (isolation) fail(`test isolation: ${isolation}`);
   if (command === 'stop') return stopRunning(paths);
   if (command !== 'start' && command !== 'db') fail(`Unknown command "${command}". Use npm start, npm run db or npm run stop.`);
+  if (process.env.APPLYPACK_SECRET_STORE === SEALED_STORE) {
+    // Before any folder or database is made: without the key there is nothing to open and nothing to create.
+    try {
+      profileKey = await masterKey();
+    } catch (err) {
+      if (err instanceof MasterKeyError) fail(`Renaski did not start: ${err.message}.`);
+      throw err;
+    }
+  }
   await run(command === 'db', dataDir, paths);
 }
 
@@ -119,7 +146,7 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
   if (!ownDatabase) {
     say(firstRun ? 'Creating the database (first run)…' : 'Starting the database…');
     try {
-      database = await startLocalDatabase(dataDir);
+      database = await startLocalDatabase(dataDir, profileKey);
     } catch (err) {
       releaseLock(paths);
       if (err instanceof LocalDatabaseError) fail(err.message);
@@ -166,6 +193,7 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
       const proc = fork(path.join(ROOT, child.script), [], { cwd: ROOT, env, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
       child.process = proc;
       child.ready = false;
+      if (profileKey) proc.send(keyMessage(profileKey));
       // The token goes to the dashboard alone, over its IPC channel, before it may listen.
       if (desktopToken && child.name === 'dashboard') {
         const auth: LauncherMessage = { type: 'desktop-auth', token: desktopToken };
@@ -229,7 +257,9 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
   }
   // Also what keeps `npm run db` alive: it has no child to wait on.
   setInterval(() => {
-    if (fs.existsSync(paths.stopRequest)) void stopAll(0);
+    if (!fs.existsSync(paths.stopRequest)) return;
+    if (!stopping) tellWindowsApp({ type: 'stop-requested' });
+    void stopAll(0);
   }, STOP_POLL_MS);
 
   try {
@@ -264,6 +294,8 @@ function runScript(file: string, args: string[], env: NodeJS.ProcessEnv): Promis
   return new Promise((resolve) => {
     let stderr = '';
     const proc = fork(file, args, { cwd: ROOT, env, silent: true, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
+    // The encrypted copy is made with a key from the secret store.
+    if (profileKey) proc.send(keyMessage(profileKey));
     proc.stdout?.resume();
     proc.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
     proc.on('error', (err) => resolve({ status: 1, stderr: err.message }));
@@ -400,6 +432,8 @@ async function takeLock(paths: Paths): Promise<void> {
       // A desktop launch's address is its own dashboard's, unknown to a second one.
       say(desktopToken ? 'Renaski is already running.' : `Renaski is already running → ${dashboardUrl()}`);
       say('Stop it with npm run stop, or Ctrl+C in its terminal.');
+      // The Windows app shows this rather than closing without a word; it learns it before the exit.
+      if (tellWindowsApp({ type: 'already-running' }, () => process.exit(0))) return new Promise<never>(() => undefined);
       process.exit(0);
     }
     // Alive, and nothing could say what it is: taking the lock could put a second launcher on one database.

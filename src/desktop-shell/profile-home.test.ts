@@ -35,7 +35,10 @@ test('profile home: on macOS the application-data folder follows HOME; elsewhere
   assert.equal(shellAppDataDir('darwin', REAL_HOME, ELECTRON_APP_DATA), ELECTRON_APP_DATA);
   for (const home of [undefined, '', 'relative/home', './x']) assert.equal(shellAppDataDir('darwin', home, ELECTRON_APP_DATA), ELECTRON_APP_DATA, String(home));
   assert.equal(shellAppDataDir('linux', '/home/x', '/home/x/.config'), '/home/x/.config');
-  assert.equal(shellAppDataDir('win32', 'C:\\Users\\x', 'C:\\Users\\x\\AppData\\Roaming'), 'C:\\Users\\x\\AppData\\Roaming');
+  const roaming = 'C:\\Users\\x\\AppData\\Roaming';
+  assert.equal(shellAppDataDir('win32', 'C:\\Users\\x', roaming, 'D:\\Local'), 'D:\\Local', 'Windows: the local folder, never the roaming one');
+  assert.equal(shellAppDataDir('win32', 'C:\\Users\\x', roaming), 'C:\\Users\\x\\AppData\\Local');
+  assert.throws(() => shellAppDataDir('win32', undefined, roaming));
 });
 
 test('profile home: a person’s release app still uses ~/Library/Application Support/Renaski Desktop and the Renaski-Desktop Keychain service', () => {
@@ -88,7 +91,7 @@ test('profile home: local and QA builds keep their behaviour, under the same HOM
 
 test('profile home: the shell takes the folder from os.homedir() through shellAppDataDir, and the drill isolates a release app by HOME', () => {
   const main = fs.readFileSync(path.join(ROOT, 'desktop', 'src', 'main.ts'), 'utf8');
-  assert.match(main, /shellDataDir\(shellAppDataDir\(process\.platform, os\.homedir\(\), app\.getPath\('appData'\)\), PROFILE, CHANNEL, process\.env\.RENASKI_DESKTOP_DATA_DIR\)/);
+  assert.match(main, /shellDataDir\(shellAppDataDir\(process\.platform, os\.homedir\(\), app\.getPath\('appData'\), process\.env\.LOCALAPPDATA\), PROFILE, CHANNEL, process\.env\.RENASKI_DESKTOP_DATA_DIR\)/);
   assert.doesNotMatch(main, /shellDataDir\(app\.getPath\('appData'\)/);
   const drill = fs.readFileSync(path.join(ROOT, 'desktop', 'scripts', 'shell-drill.mjs'), 'utf8');
   assert.match(drill, /const dataDir = RELEASE \? path\.join\(home, 'Library', 'Application Support', PROFILE_NAME\) : qaDataDir;/);

@@ -233,7 +233,7 @@ export interface SettingsProps {
   /** ADR 0063: application packs — off, and these defaults, until the person saves the form. */
   pack: PackSettings;
   /** TASKS N9: the optional weekly look at GitHub's releases, and what it last saw. */
-  updates: { enabled: boolean; current: string; latest: string | null; checkedAt: Date | null };
+  updates: { enabled: boolean; current: string; latest: string | null; checkedAt: Date | null; /** The Windows desktop app: it is updated by an installer, not from source (release-source.ts:updatesByInstaller). */ installed: boolean };
   /** TASKS S5: the system's login entry for `npm start`; unavailable in Docker and dev. */
   loginItem: LoginItemState;
   sourceHealthAlerts: boolean;
@@ -343,12 +343,12 @@ const Section: FC<PropsWithChildren<{ title: string; desc?: string | Child; more
 
 
 /** What the last update check saw, in one sentence. */
-const UpdateLine: FC<{ current: string; latest: string | null; checkedAt: Date }> = ({ current, latest, checkedAt }) => (
+const UpdateLine: FC<{ current: string; latest: string | null; checkedAt: Date; installed: boolean }> = ({ current, latest, checkedAt, installed }) => (
   <Hint>
     {latest === null
       ? t('settings.updates.nothing', { at: formatDate(checkedAt) })
       : isNewer(current, latest)
-        ? t('settings.updates.newer', { latest, at: formatDate(checkedAt) })
+        ? t(installed ? 'settings.updates.newerDesktop' : 'settings.updates.newer', { latest, at: formatDate(checkedAt) })
         : t('settings.updates.latest', { at: formatDate(checkedAt) })}
   </Hint>
 );
@@ -1732,7 +1732,7 @@ export const SettingsPage: FC<SettingsProps> = ({
           action="/settings/update-check-toggle"
           onLabel={t('settings.checkingWeekly')}
           offLabel={t('settings.off')}
-          more={t('settings.oneRequestAWeekTo')}
+          more={t(updates.installed ? 'settings.oneRequestAWeekDesktop' : 'settings.oneRequestAWeekTo')}
         >
           {t('settings.sayInTheSidebarWhen')}
         </ToggleRow>

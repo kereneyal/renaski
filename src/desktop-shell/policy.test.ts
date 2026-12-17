@@ -12,6 +12,7 @@ import {
   shellDataDir,
   shellProfile,
   shellSecretStore,
+  windowsPath,
   DATA_SUBDIRS,
 } from './policy';
 
@@ -119,4 +120,27 @@ test('the cookie: this origin, HttpOnly, SameSite=Strict, Path=/, not Secure (pl
 
 test('the shell makes four private subfolders and nothing else', () => {
   assert.deepEqual([...DATA_SUBDIRS], ['tmp', 'cache', 'logs', 'shell']);
+});
+
+test('Windows: the environment has its own temp folder, a PATH of known folders, and nothing of the person’s shell', () => {
+  const parent: NodeJS.ProcessEnv = {
+    SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\Synth', APPDATA: 'C:\\Users\\Synth\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\Synth\\AppData\\Local', ProgramFiles: 'C:\\Program Files',
+    PATH: 'C:\\evil;C:\\Windows\\System32', TEMP: 'C:\\Users\\Synth\\AppData\\Local\\Temp', PATHEXT: '.EXE;.CMD', OPENAI_API_KEY: 'synthetic-key', NODE_OPTIONS: '--require evil',
+  };
+  const dataDir = 'C:\\Users\\Synth\\AppData\\Local\\Renaski Desktop';
+  const env = launcherEnv({ platform: 'win32', parent, profile: 'production', dataDir, secretStore: 'sealed' });
+  for (const key of ['TEMP', 'TMP', 'TMPDIR']) assert.equal(env[key], `${dataDir}\\tmp`);
+  assert.equal(env.XDG_CACHE_HOME, `${dataDir}\\cache`);
+  assert.equal(env.PATH, windowsPath(parent));
+  assert.deepEqual(env.PATH!.split(';'), [
+    'C:\\Windows\\System32', 'C:\\Windows', 'C:\\Windows\\System32\\Wbem', 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0',
+    'C:\\Program Files\\nodejs', 'C:\\Users\\Synth\\AppData\\Roaming\\npm', 'C:\\Users\\Synth\\.local\\bin',
+  ]);
+  assert.equal(env.PATHEXT, '.EXE;.CMD');
+  assert.ok(!('OPENAI_API_KEY' in env) && !('NODE_OPTIONS' in env));
+  assert.ok(windowsPath({ APPDATA: 'C:\\a;C:\\evil' }).split(';').every((d) => d.startsWith('C:\\Windows')), 'a folder that would add a second one is left out');
+});
+
+test('Windows: the secret store is the sealed one, whatever the build or a variable says', () => {
+  for (const channel of ['release', 'local-qa'] as const) for (const asked of [undefined, 'file', 'keychain']) assert.equal(shellSecretStore('win32', channel, asked), 'sealed');
 });
