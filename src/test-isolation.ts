@@ -124,3 +124,31 @@ export function refusingDatabaseClient<T extends object>(): T {
     },
   });
 }
+
+/**
+ * What the launcher may do under test isolation (the launcher is a child process with its own
+ * data folder, lock, Postgres cluster and services; `src/local/launcher.ts` calls this before
+ * anything else). `start` and `db` never run: a test starts nothing. `stop` runs only on a data
+ * folder inside the system's temporary folder, never a production one. Path computation only;
+ * nothing is read. Null when allowed, or when isolation is off. Pure.
+ */
+export function launcherIsolationProblem(
+  command: string,
+  dataDir: string,
+  tmp: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  home: string,
+): string | null {
+  if (!testIsolationActive(env)) return null;
+  if (command !== 'stop') return `the launcher does not run "${command}" under test isolation; a test starts no database, service or folder`;
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const fold = (s: string): string => (platform === 'linux' ? s : s.toLowerCase());
+  const target = fold(p.resolve(dataDir));
+  const temp = fold(p.resolve(tmp));
+  // Inside the temporary folder it is scratch by construction: no real install lives there. Outside it, a
+  // production folder (under the real home) is named as such; anything else is refused all the same.
+  if (target === temp || target.startsWith(temp + p.sep)) return null;
+  if (inProductionDataDir(dataDir, platform, env, home)) return 'the launcher refuses a production data folder under test isolation';
+  return 'the launcher stops only a data folder inside the temporary folder under test isolation';
+}

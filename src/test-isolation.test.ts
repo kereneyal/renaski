@@ -11,6 +11,7 @@ import { execNode, fileStore, sealedStore } from './secrets/store';
 import {
   enforceTestIsolation,
   inProductionDataDir,
+  launcherIsolationProblem,
   NO_TEST_DATABASE_URL,
   productionDataDirs,
   TEST_DATABASE_ENV,
@@ -205,4 +206,16 @@ test('the Keychain and real data folders: nothing native runs, and no store open
   const own = fileStore(path.join(tmp, 'secrets.json'));
   await own.set('probe', 'synthetic');
   assert.equal(await own.get('probe'), 'synthetic', 'a store in a scratch folder still works');
+});
+
+test('the launcher under isolation: start and db never run; stop only inside the temporary folder and never a production one', () => {
+  const tmp = '/var/folders/x/T';
+  for (const cmd of ['start', 'db', 'something']) assert.match(launcherIsolationProblem(cmd, `${tmp}/renaski`, tmp, { [TEST_ISOLATION_ENV]: '1' }, 'darwin', HOME) ?? '', /does not run/, cmd);
+  assert.equal(launcherIsolationProblem('stop', `${tmp}/renaski-scratch`, tmp, { [TEST_ISOLATION_ENV]: '1' }, 'darwin', HOME), null);
+  assert.match(launcherIsolationProblem('stop', `${HOME}/Library/Application Support/Renaski`, tmp, { [TEST_ISOLATION_ENV]: '1' }, 'darwin', HOME) ?? '', /refuses a production data folder/);
+  assert.match(launcherIsolationProblem('stop', '/Users/other/Library/Application Support/Renaski', tmp, { [TEST_ISOLATION_ENV]: '1' }, 'darwin', HOME) ?? '', /stops only a data folder inside the temporary folder/);
+  // A scratch home inside the temporary folder is scratch: its own legacy and desktop folders may be stopped.
+  assert.equal(launcherIsolationProblem('stop', `${HOME}/Library/Application Support/Renaski Desktop Dev`, HOME, { [TEST_ISOLATION_ENV]: '1' }, 'darwin', HOME), null);
+  // Isolation off: production behaviour is exactly as before.
+  for (const cmd of ['start', 'stop', 'db']) assert.equal(launcherIsolationProblem(cmd, `${HOME}/Library/Application Support/Renaski`, tmp, {}, 'darwin', HOME), null, cmd);
 });

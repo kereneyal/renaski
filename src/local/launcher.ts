@@ -13,6 +13,7 @@ import { MAX_RESTARTS, childExecArgv, isLauncherMessage, lockFileText, lockHolde
 import { PRE_UPGRADE_KEEP, judgeMigrations, preUpgradeDrop, preUpgradeFile, refusal, type AppliedMigration } from './upgrade-guard';
 import { MIGRATE_TIMEOUT_MS, expectedPending, migrateStopMessage, needsSnapshot, parseMigrateReport } from './desktop-migrate-policy';
 import { snapshotDay, snapshotFile, snapshotPlan, snapshotsToKeep } from './snapshots';
+import { launcherIsolationProblem } from '../test-isolation';
 
 /*
  * `npm start` (ADR 0054): the built-in database, then the worker, then the
@@ -100,6 +101,9 @@ async function main(): Promise<void> {
   const paths = localPaths(dataDir);
 
   const command = process.argv[2] ?? 'start';
+  // Under test isolation the launcher starts nothing, and stops only a scratch folder (src/test-isolation.ts). Path checks only.
+  const isolation = launcherIsolationProblem(command, dataDir, os.tmpdir(), process.env, process.platform, os.homedir());
+  if (isolation) fail(`test isolation: ${isolation}`);
   if (command === 'stop') return stopRunning(paths);
   if (command !== 'start' && command !== 'db') fail(`Unknown command "${command}". Use npm start, npm run db or npm run stop.`);
   if (process.env.APPLYPACK_SECRET_STORE === SEALED_STORE) {
