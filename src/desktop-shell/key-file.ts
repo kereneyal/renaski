@@ -32,7 +32,7 @@ export interface KeyProtector {
   unprotect(wrapped: Buffer): Promise<{ text: string; rewrap: boolean }>;
 }
 
-export class KeyFileError extends Error {
+class KeyFileError extends Error {
   override name = 'KeyFileError';
 }
 
@@ -57,7 +57,7 @@ function decode(text: string): Buffer {
 const hasSealedData = (dataDir: string): boolean => SEALED_DATA.some((name) => fs.existsSync(path.join(dataDir, name)));
 
 /** The dated name an unusable key file is kept under; never one that exists. */
-export function unusableName(file: string, now: Date, exists: (file: string) => boolean): string {
+function unusableName(file: string, now: Date, exists: (file: string) => boolean): string {
   const stamp = now.toISOString().replace(/[:.]/g, '-');
   for (let n = 0; ; n++) {
     const candidate = `${file}.unusable-${stamp}${n === 0 ? '' : `-${n}`}`;

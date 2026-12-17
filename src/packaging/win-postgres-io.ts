@@ -10,7 +10,7 @@ import { runtimeFileProblems, runtimeProblems, type WindowsRecord } from './win-
 export class WinPayloadError extends Error {}
 
 /** Every PE file under `dir`, named relative to `root`; a file of a program's or library's name that is not one is an error. */
-export function peFiles(root: string, dir = root): (WinBinary & { machine: string })[] {
+function peFiles(root: string, dir = root): (WinBinary & { machine: string })[] {
   const out: (WinBinary & { machine: string })[] = [];
   const visit = (abs: string): void => {
     for (const e of fs.readdirSync(abs, { withFileTypes: true })) {

@@ -22,7 +22,7 @@ const WINDOWS_SYSTEM = new Set([
 /** API sets are names Windows itself maps; the universal C runtime is behind the `crt` ones, and part of Windows 10 and later. */
 const API_SET = /^(?:api|ext)-ms-win-[a-z0-9-]+\.dll$/;
 
-export const isWindowsSystemDll = (name: string): boolean => WINDOWS_SYSTEM.has(name) || API_SET.test(name);
+const isWindowsSystemDll = (name: string): boolean => WINDOWS_SYSTEM.has(name) || API_SET.test(name);
 
 export interface WinBinary {
   /** Forward-slash path, as the caller names files. */
