@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { architectureProblems, requiredMachO, sliceFor, type ReadFile } from '../packaging/architecture';
 import type { LgplSources } from '../sbom/lgpl-sources';
 import { append, ledgerHash, ledgerProblems, newLedger, type Ledger, type RunMode } from './ledger';
 
@@ -186,6 +187,20 @@ export function lgplManifestProblems(text: string, pins: LgplSources): string[] 
   return out;
 }
 
+/**
+ * Why a release image is not native to the architecture it is published as (macOS 28 ends Rosetta for general Intel
+ * apps): every Mach-O file in its Renaski.app, as `readTreeMachO` read it from the mounted image, must carry that CPU's
+ * slice, and the executable the user starts must carry that slice alone. An image whose app could not be read fails.
+ */
+export function nativeArchProblems(arch: ReleaseArch, files: readonly ReadFile[] | undefined): string[] {
+  if (!files) return [`the ${arch} image's app could not be read, so it is not shown to be native ${sliceFor(arch)}`];
+  const [executable] = requiredMachO('Renaski');
+  const out = architectureProblems(files, arch, requiredMachO('Renaski')).map((p) => `the ${arch} image is not native ${sliceFor(arch)}: ${p}`);
+  const exe = files.find((f) => f.path === executable)?.slices;
+  if (exe && exe.includes(sliceFor(arch)) && exe.length !== 1) out.push(`the ${arch} image's executable carries ${exe.join(', ')}, not ${sliceFor(arch)} alone`);
+  return out;
+}
+
 // --- building the manifest and the publication ledger -------------------------------------------------------------
 
 export interface StagedFile {
@@ -303,6 +318,8 @@ export interface SetInput {
   /** The notices text of each architecture as staged (read back from the image when it was staged). */
   notices: Partial<Record<ReleaseArch, string>>;
   lgplManifestText: string | undefined;
+  /** Every file of each image's Renaski.app with the Mach-O slices it carries, read from the mounted image (desktop-release.ts). */
+  architecture: Partial<Record<ReleaseArch, ReadFile[]>>;
   /** For each image the manifest says is stapled: what was read about it and its signed image (desktop-release.ts). */
   acceptance?: Partial<Record<ReleaseArch, AppleAcceptanceFacts>>;
 }
@@ -415,6 +432,8 @@ export function artifactSetProblems(input: SetInput): SetVerdict {
       if (run.mode !== 'release') notPublishable.push(`the ${arch} image comes from a run in ${run.mode} mode, not a release`);
       else if (!run.entries.some((e) => e.step === 'authorize' && e.ok)) notPublishable.push(`the ${arch} release run did not authorize its image`);
     }
+    // Each image native to its own CPU, never one that only Rosetta can run.
+    if (img) problems.push(...nativeArchProblems(arch, input.architecture[arch]));
     const text = input.notices[arch];
     if (text === undefined) problems.push(`the ${arch} notices could not be read`);
     else {
@@ -423,6 +442,8 @@ export function artifactSetProblems(input: SetInput): SetVerdict {
       if (!text.includes(`Electron ${c.electron}`)) problems.push(`the ${arch} notices are not for Electron ${c.electron}`);
     }
   }
+  const images = RELEASE_ARCHES.map((arch) => m.artifacts.find((a) => a.role === 'dmg' && a.arch === arch));
+  if (images[0] && images[1] && images[0].sha256 === images[1].sha256) problems.push('the arm64 and x64 images are the same file: a release needs one native image per architecture');
   for (const r of m.arches) if (!(RELEASE_ARCHES as readonly string[]).includes(r.arch) || m.arches.filter((x) => x.arch === r.arch).length > 1) problems.push(`the ${r.arch} run is listed more than once`);
 
   // The publication ledger: intact, of this commit, and ending with this manifest's digest.

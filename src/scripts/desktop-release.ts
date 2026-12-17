@@ -95,6 +95,7 @@ import {
   type ReleaseArch,
   type StagedFile,
 } from '../release/artifact-set';
+import { readTreeMachO } from '../packaging/architecture-io';
 import { listCandidate, readRegular, readSources, stageSources, writeNew } from '../release/artifact-set-io';
 import { draftPlan } from '../release/draft-publication';
 import { parseLgplSources, sha256Hex, type LgplSources } from '../sbom/lgpl-sources';
@@ -808,6 +809,10 @@ function mainArtifactSet(): number {
     runs: Object.fromEntries(RELEASE_ARCHES.flatMap((a) => (runs[a] ? [[a, runLedger(runs[a]!)]] : []))),
     notices: Object.fromEntries(RELEASE_ARCHES.flatMap((a) => (listing.some((f) => f.name === noticesName(checkout.version, a)) ? [[a, text(noticesName(checkout.version, a))]] : []))),
     lgplManifestText: listing.some((f) => f.name === R.lgplManifest) ? text(R.lgplManifest) : undefined,
+    // Each image of the candidate mounted read-only and its app's Mach-O files read (macOS only; elsewhere the check fails).
+    architecture: Object.fromEntries(
+      RELEASE_ARCHES.flatMap((a) => (process.platform === 'darwin' && listing.some((f) => f.name === dmgName(checkout.version, a) && f.kind === 'file') ? [[a, withMounted(path.join(candidate, dmgName(checkout.version, a)), (m) => readTreeMachO(path.join(m, 'Renaski.app')))]] : [])),
+    ),
     // Each stapled image of the candidate read again against its run's signed image and Apple's log.
     acceptance: Object.fromEntries(
       RELEASE_ARCHES.flatMap((a) => {

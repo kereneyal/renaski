@@ -14,6 +14,7 @@ import {
   dmgName,
   expectedArtifacts,
   manifestDigest,
+  nativeArchProblems,
   noticesName,
   publicationFiles,
   recordNames,
@@ -25,6 +26,7 @@ import {
   type SetInput,
   type StagedFile,
 } from './artifact-set';
+import type { ReadFile } from '../packaging/architecture';
 import { append, newLedger, type Ledger, type RunMode } from './ledger';
 
 // The release artifact set: both images and the LGPL corresponding source, one manifest, one publication ledger.
@@ -81,6 +83,17 @@ const goodAcceptance = (arch: ReleaseArch, stapledSha256: string): AppleAcceptan
 });
 
 /** A complete set, sealed exactly as the command seals one. `edit` changes the staged files before sealing. With `stapled`, each image is the stapled copy of the signed image its run measured. */
+const EXE = 'Contents/MacOS/Renaski';
+const FW = 'Contents/Frameworks/Electron Framework.framework/Electron Framework';
+/** An app as the release check reads it from a mounted image: the executable, Electron's framework, a helper and a text file. */
+const app = (exe: ReadFile['slices'], rest: ReadFile['slices'] = exe): ReadFile[] => [
+  { path: EXE, slices: exe },
+  { path: FW, slices: rest },
+  { path: 'Contents/Resources/app/node_modules/x/x.node', slices: rest },
+  { path: 'Contents/Info.plist', slices: null },
+];
+const NATIVE = { arm64: app(['arm64']), x64: app(['x86_64']) };
+
 function sealed(mode: RunMode = 'release', edit: (files: Map<string, StagedFile>, texts: Map<string, string>) => void = () => {}, stapled = false): Fixture {
   const files = new Map<string, StagedFile>();
   const texts = new Map<string, string>();
@@ -119,6 +132,7 @@ function sealed(mode: RunMode = 'release', edit: (files: Map<string, StagedFile>
       runs: Object.fromEntries(runs.map((r) => [r.arch, r.ledger])),
       notices: Object.fromEntries((['arm64', 'x64'] as ReleaseArch[]).flatMap((a) => (texts.has(noticesName(CHECKOUT.version, a)) ? [[a, texts.get(noticesName(CHECKOUT.version, a))!]] : []))),
       lgplManifestText: texts.get(LGPL_MANIFEST_NAME),
+      architecture: NATIVE,
       ...(stapled && { acceptance: Object.fromEntries(runs.map((r) => [r.arch, goodAcceptance(r.arch, files.get(dmgName(CHECKOUT.version, r.arch))!.sha256)])) }),
     },
   };
@@ -324,4 +338,40 @@ test('artifact set: a stapled image does not make a run that did not authorize i
   const v = artifactSetProblems(f.input);
   assert.deepEqual(v.problems, []);
   assert.ok(v.notPublishable.some((p) => /engineering mode, not a release/.test(p)));
+});
+
+test('artifact set: each image must be native to its own CPU, never one that only Rosetta can run', () => {
+  const { input } = sealed();
+  // The Intel build put in the arm64 slot: Apple Silicon would run it only under Rosetta.
+  assert.match(problems({ ...input, architecture: { ...input.architecture, arm64: app(['x86_64']) } }), /arm64 image is not native arm64: Contents\/MacOS\/Renaski carries x86_64, not arm64/);
+  assert.match(problems({ ...input, architecture: { ...input.architecture, x64: app(['arm64']) } }), /x64 image is not native x86_64: Contents\/MacOS\/Renaski carries arm64, not x86_64/);
+  // A native executable with one Intel-only helper or framework inside is still not native.
+  assert.match(problems({ ...input, architecture: { ...input.architecture, arm64: app(['arm64'], ['x86_64']) } }), /arm64 image is not native arm64: .*Electron Framework carries x86_64/);
+  // A universal executable is not the per-architecture image the release names.
+  assert.match(problems({ ...input, architecture: { ...input.architecture, x64: app(['arm64', 'x86_64']) } }), /x64 image's executable carries arm64, x86_64, not x86_64 alone/);
+  // An app with no executable, or one that is not Mach-O, or an image that could not be read: never assumed native.
+  assert.match(problems({ ...input, architecture: { ...input.architecture, x64: NATIVE.x64.filter((f) => f.path !== EXE) } }), /x64 image is not native x86_64: Contents\/MacOS\/Renaski is missing from the app/);
+  assert.match(problems({ ...input, architecture: { ...input.architecture, arm64: app(null, ['arm64']) } }), /arm64 image is not native arm64: Contents\/MacOS\/Renaski is not a Mach-O file/);
+  assert.match(problems({ ...input, architecture: { arm64: NATIVE.arm64 } }), /x64 image's app could not be read, so it is not shown to be native x86_64/);
+  // Universal helpers that carry the slice are native; the two native images pass.
+  assert.deepEqual(nativeArchProblems('arm64', app(['arm64'], ['arm64', 'x86_64'])), []);
+  assert.deepEqual(nativeArchProblems('x64', NATIVE.x64), []);
+});
+
+test('artifact set: the Apple Silicon and Intel images are told apart by name and by metadata, and are not one file', () => {
+  assert.equal(dmgName('9.9.9', 'arm64'), 'Renaski-9.9.9-arm64.dmg');
+  assert.equal(dmgName('9.9.9', 'x64'), 'Renaski-9.9.9-x64.dmg');
+  const { input } = sealed();
+  const m = artifactSetProblems(input).manifest!;
+  assert.deepEqual(m.artifacts.filter((a) => a.role === 'dmg').map((a) => [a.arch, a.name]), [['arm64', 'Renaski-9.9.9-arm64.dmg'], ['x64', 'Renaski-9.9.9-x64.dmg']]);
+  assert.deepEqual(m.arches.map((r) => [r.arch, r.dmg]), [['arm64', 'Renaski-9.9.9-arm64.dmg'], ['x64', 'Renaski-9.9.9-x64.dmg']]);
+  // An image missing from the set is named, and an image described as the other architecture is refused.
+  const noX64 = sealed('release', (files) => files.delete(dmgName(CHECKOUT.version, 'x64'))).input;
+  assert.match(problems(noX64), /Renaski-9\.9\.9-x64\.dmg \(dmg, x64\) is missing from the set/);
+  const swapped = JSON.parse(input.manifestText) as { artifacts: { name: string; arch: string }[] };
+  swapped.artifacts.find((a) => a.name === dmgName('9.9.9', 'x64'))!.arch = 'arm64';
+  assert.match(problems({ ...input, manifestText: JSON.stringify(swapped) }), /Renaski-9\.9\.9-x64\.dmg is described as something else than the release needs/);
+  // The same bytes published under both names: one of them is not native to its CPU.
+  const same = sealed('release', (files) => files.set(dmgName(CHECKOUT.version, 'x64'), { ...files.get(dmgName(CHECKOUT.version, 'arm64'))!, name: dmgName(CHECKOUT.version, 'x64') })).input;
+  assert.match(problems(same), /the arm64 and x64 images are the same file/);
 });
