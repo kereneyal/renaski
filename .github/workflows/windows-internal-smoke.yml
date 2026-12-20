@@ -45,7 +45,7 @@ jobs:
           npm run lint:types
           npm run typecheck --prefix desktop
       - name: Focused tests for the build
-        run: npx tsx --test src/packaging/win-build-guard.test.ts src/packaging/win-payload.test.ts src/sbom/win-inventory.test.ts
+        run: npx tsx --test src/packaging/win-build-guard.test.ts src/packaging/win-payload.test.ts src/packaging/win-record.test.ts src/sbom/win-inventory.test.ts
       - name: Pin npm to the project's packageManager
         run: npm install -g npm@11.19.1
       - name: Build the unpacked app (no installer, publish never)
