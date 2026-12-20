@@ -1,0 +1,78 @@
+name: Windows internal packaging smoke
+
+# An internal, unpublished proof that the Windows x64 desktop configuration builds on a
+# Windows runner. It makes no installer (--unpacked-only: an installer needs the licensed
+# Microsoft runtime, which is never downloaded or bundled here), signs nothing, uploads no
+# artifact, and publishes nothing. A passing run is not Windows acceptance: the clean
+# Windows 11 x64 machine in docs/windows.md is still required.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-internal-smoke.yml
+      - desktop/**
+      - third-party/windows/**
+      - src/desktop-shell/**
+      - src/packaging/**
+      - src/sbom/win-*
+      - src/scripts/desktop-build-win.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-internal-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unpacked-build:
+    name: Windows x64 unpacked build (internal, no installer)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Type checks
+        run: |
+          npm run lint:types
+          npm run typecheck --prefix desktop
+      - name: Focused tests for the build
+        run: npx tsx --test src/packaging/win-build-guard.test.ts src/packaging/win-payload.test.ts src/sbom/win-inventory.test.ts
+      - name: Build the unpacked app (no installer, publish never)
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/renaski-internal-build"
+          # CI has no personal private terms, so the privacy scan runs on an explicit synthetic placeholder: it is
+          # labelled synthetic in the build output, and it clears nothing.
+          npm run desktop:build:win -- --source "$GITHUB_WORKSPACE" --out "$out" --unpacked-only --synthetic-terms "ci-smoke-placeholder-term"
+      - name: Inventory (nothing uploaded)
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'renaski-internal-build'
+          if (-not (Test-Path $out)) { throw "no build folder at $out" }
+          $installers = Get-ChildItem -Path $out -Recurse -File -Include *.exe, *.msi -ErrorAction SilentlyContinue
+          if ($installers) {
+            foreach ($f in $installers) {
+              $hash = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLower()
+              "installer: $($f.Name) $($f.Length) bytes sha256=$hash"
+            }
+          } else {
+            'installer: none (--unpacked-only)'
+          }
+          $dlls = Get-ChildItem -Path $out -Recurse -File -Filter *.dll
+          $forbidden = $dlls | Where-Object { $_.Name -match '^(vcruntime\d*(_\d+)?|msvcp\d+)\.dll$' }
+          if ($forbidden) {
+            $forbidden | ForEach-Object { "forbidden runtime file in the payload: $($_.FullName)" }
+            throw 'Microsoft runtime DLLs must not be in the payload'
+          }
+          "dlls checked: $($dlls.Count); no vcruntime or msvcp file in the payload"
+          $files = (Get-ChildItem -Path $out -Recurse -File | Measure-Object -Property Length -Sum)
+          "unpacked files: $($files.Count), total $($files.Sum) bytes"
