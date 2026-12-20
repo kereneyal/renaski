@@ -1,2 +1,4 @@
 third-party/licenses/** -text
 src/web/public/brand/Renaski-Quantum-Minimal-NB3-Recovery-Candidate-01.svg -text
+src/web/public/fonts/noto-sans-hebrew/METADATA.pb -text
+src/web/public/fonts/noto-sans-hebrew/OFL.txt -text
