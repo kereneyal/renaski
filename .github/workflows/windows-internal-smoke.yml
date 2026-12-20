@@ -89,7 +89,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - name: Download, verify and extract licence facts
+      - name: Download, verify, layout inventory (temp only, nothing kept)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -106,11 +106,43 @@ jobs:
             $sig = Get-AuthenticodeSignature -FilePath $exe
             "Authenticode status: $($sig.Status)"
             "Authenticode subject: $($sig.SignerCertificate.Subject)"
+
             $layout = Join-Path $tmp 'layout'
             $p = Start-Process -FilePath $exe -ArgumentList '/layout', "`"$layout`"", '/quiet', '/norestart' -Wait -PassThru
             "layout exit code: $($p.ExitCode)"
-            Get-ChildItem -Path $layout -Recurse -File -Include *license*, *.rtf, *eula* -ErrorAction SilentlyContinue | ForEach-Object {
-              "licence file: $($_.Name) $($_.Length) bytes sha256=$((Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLower())"
+            $all = @(Get-ChildItem -Path $layout -Recurse -File -ErrorAction SilentlyContinue)
+            "layout files: $($all.Count)"
+            "layout inventory (names, extensions, sizes only; no contents):"
+            $all | ForEach-Object { "  $($_.FullName.Substring($layout.Length)) ext=$($_.Extension.ToLower()) bytes=$($_.Length)" }
+
+            # Read-only: which files carry a licence title (titles only, no text, no offsets into the text)
+            $titles = @('Software License Terms', 'Microsoft Software License', 'License Terms', 'EULA')
+            foreach ($f in $all) {
+              $bytes = [IO.File]::ReadAllBytes($f.FullName)
+              foreach ($enc in @([Text.Encoding]::ASCII, [Text.Encoding]::Unicode)) {
+                foreach ($t in $titles) {
+                  $needle = $enc.GetBytes($t)
+                  $found = $false
+                  for ($i = 0; $i -le $bytes.Length - $needle.Length -and -not $found; $i++) {
+                    $found = $true
+                    for ($j = 0; $j -lt $needle.Length; $j++) { if ($bytes[$i + $j] -ne $needle[$j]) { $found = $false; break } }
+                  }
+                  if ($found) { "licence title '$t' ($($enc.EncodingName)) present in $($f.Name)" }
+                }
+              }
+            }
+
+            # Read-only MSI table names, opened read-only; nothing is installed.
+            foreach ($m in ($all | Where-Object { $_.Extension -eq '.msi' })) {
+              $inst = New-Object -ComObject WindowsInstaller.Installer
+              $db = $inst.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $inst, @($m.FullName, 0))
+              $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @('SELECT Name FROM Binary'))
+              $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+              $names = @()
+              while ($rec = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)) {
+                $names += $rec.GetType().InvokeMember('StringData', 'GetProperty', $null, $rec, @(1))
+              }
+              "msi $($m.Name) Binary stream names: $($names -join ', ')"
             }
           } finally {
             if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
