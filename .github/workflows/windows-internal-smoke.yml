@@ -49,12 +49,13 @@ jobs:
       - name: Pin npm to the project's packageManager
         run: npm install -g npm@11.19.1
       - name: Build the unpacked app (no installer, publish never)
-        shell: bash
+        shell: pwsh
         run: |
-          out="$RUNNER_TEMP/renaski-internal-build"
+          $out = Join-Path $env:RUNNER_TEMP 'renaski-internal-build'
           # CI has no personal private terms, so the privacy scan runs on an explicit synthetic placeholder: it is
           # labelled synthetic in the build output, and it clears nothing.
-          npm run desktop:build:win -- --source "$GITHUB_WORKSPACE" --out "$out" --unpacked-only --synthetic-terms "ci-smoke-placeholder-term"
+          npm run desktop:build:win -- --source "$env:GITHUB_WORKSPACE" --out "$out" --unpacked-only --synthetic-terms "ci-smoke-placeholder-term"
+          if ($LASTEXITCODE -ne 0) { throw "desktop:build:win exited $LASTEXITCODE" }
       - name: Inventory (nothing uploaded)
         shell: pwsh
         run: |
