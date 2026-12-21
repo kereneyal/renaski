@@ -53,7 +53,8 @@ test('the committed record keeps the runtime gate blocked while the package lice
 test('the installer shows the Microsoft terms link and the runtime notice before it installs', () => {
   const licence = fs.readFileSync(path.join(ROOT, 'desktop/nsis/license.txt'), 'utf8');
   assert.match(licence, /https:\/\/visualstudio\.microsoft\.com\/license-terms\/vs2026-ga-visualcpp-v14-redist-runtime\//);
-  assert.match(licence, /vcruntime140\.dll, vcruntime140_1\.dll and msvcp140\.dll/);
+  assert.match(licence, /vc_redist\.x64\.exe, version 14\.52\.37025\.0/);
+  assert.match(licence, /not already installed/);
   assert.match(licence, /"I Agree"/);
   const config = fs.readFileSync(path.join(ROOT, 'desktop/electron-builder.win.config.cjs'), 'utf8');
   assert.match(config, /license: path\.join\(__dirname, 'nsis', 'license\.txt'\)/);

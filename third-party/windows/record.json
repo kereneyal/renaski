@@ -63,14 +63,14 @@
         "edition": "Visual Studio Community 2026, Stable 18.13.2 (individual licensed user)",
         "declared": "2026-12-21"
       },
-      "notice": "Microsoft Visual C++ runtime files vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll (version 14.52.37025.0) are included unmodified from Microsoft for use by Renaski on the computer where it is installed. Their applicable Microsoft licence terms are at https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ .",
+      "notice": "Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64 (vc_redist.x64.exe, version 14.52.37025.0), unmodified from Microsoft, and runs it only when that runtime or a newer one is not installed. Microsoft's licence terms: https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ . Microsoft does not endorse Renaski.",
       "packageLicence": "PENDING_PACKAGE_LICENSE_VERIFICATION",
       "pendingVerification": [
-        "licensing review of local deployment of the Microsoft Visual C++ runtime files (owner decision pending)",
-        "extraction method for vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll from the verified package (not established)",
-        "hash, FileVersion and Authenticode checks of the package: only observed in CI runs, not verified in a reviewed build",
-        "SBOM entry checked against the extracted files (not done)",
-        "notice and end-user acceptance wording (owner review pending)"
+        "licensing review of the bootstrapper route (owner decision pending)",
+        "hash, FileVersion and Authenticode of vc_redist.x64.exe: observed in CI runs only, not checked on a reviewed build",
+        "manual test on Windows x64: UAC shown, cancel leaves nothing installed, runtime already installed is skipped, registry key after VS 2026 install",
+        "build-time placement of the verified file at the path the installer reads (not implemented)",
+        "SBOM entry for the installer prerequisite (not done)"
       ]
     }
   },
