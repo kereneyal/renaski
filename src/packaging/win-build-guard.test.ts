@@ -81,6 +81,8 @@ test('invented privacy terms never lead to an installer; they are for an unpacke
   const allowed = structuredClone(record);
   allowed.msvcRuntime.redistribution.ownerLicence = { edition: 'synthetic edition', declared: '2000-01-01' };
   allowed.msvcRuntime.redistribution.notice = 'synthetic notice';
+  allowed.msvcRuntime.redistribution.packageLicence = 'synthetic licence';
+  allowed.msvcRuntime.redistribution.pendingVerification = [];
   const ready: InstallerRequest = { unpackedOnly: false, syntheticTerms: false, platform: 'win32', arch: 'x64', msvcRuntime: 'C:\\VC' };
   assert.equal(installerRefusal(allowed, ready), null, 'everything in place');
   assert.match(installerRefusal(allowed, { ...ready, syntheticTerms: true }) ?? '', /synthetic-terms clears nothing/);

@@ -64,8 +64,14 @@
         "declared": "2026-12-21"
       },
       "notice": "Microsoft Visual C++ runtime files vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll (version 14.52.37025.0) are included unmodified from Microsoft for use by Renaski on the computer where it is installed. Their applicable Microsoft licence terms are at https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ .",
-      "packageLicence": "Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025",
-      "pendingVerification": []
+      "packageLicence": "PENDING_PACKAGE_LICENSE_VERIFICATION",
+      "pendingVerification": [
+        "licensing review of local deployment of the Microsoft Visual C++ runtime files (owner decision pending)",
+        "extraction method for vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll from the verified package (not established)",
+        "hash, FileVersion and Authenticode checks of the package: only observed in CI runs, not verified in a reviewed build",
+        "SBOM entry checked against the extracted files (not done)",
+        "notice and end-user acceptance wording (owner review pending)"
+      ]
     }
   },
   "openForRelease": [

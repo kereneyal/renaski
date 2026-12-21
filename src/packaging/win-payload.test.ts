@@ -89,6 +89,8 @@ test('the Microsoft runtime stays out until the licence is on record, and then o
   const allowed = structuredClone(record);
   allowed.msvcRuntime.redistribution.ownerLicence = { edition: 'synthetic edition', declared: '2000-01-01' };
   allowed.msvcRuntime.redistribution.notice = 'synthetic notice';
+  allowed.msvcRuntime.redistribution.packageLicence = 'synthetic licence';
+  allowed.msvcRuntime.redistribution.pendingVerification = [];
   allowed.msvcRuntime.files = [{ ...allowed.msvcRuntime.files[1]!, sha256 }];
   assert.throws(() => addMsvcRuntime(native, allowed, from), /is missing/);
   fs.writeFileSync(path.join(from, 'vcruntime140.dll'), syntheticPe(['user32.dll'], { signed: true }));

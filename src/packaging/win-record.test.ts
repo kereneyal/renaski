@@ -11,6 +11,8 @@ const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'third-party/windows/rec
 function cleared(extra: Record<string, unknown>) {
   const r = structuredClone(base);
   r.msvcRuntime.redistribution.ownerLicence = { edition: 'Visual Studio Community 2022 (individual licensed user)', declared: '2026-12-20' };
+  r.msvcRuntime.redistribution.packageLicence = 'synthetic licence';
+  r.msvcRuntime.redistribution.pendingVerification = [];
   r.msvcRuntime.redistribution.notice = 'notice text';
   Object.assign(r.msvcRuntime.redistribution, extra);
   return parseWindowsRecord(JSON.stringify(r));
@@ -40,11 +42,12 @@ test('with nothing pending and the licence and notice recorded, the runtime gate
   assert.deepEqual(runtimeProblems(cleared({})), []);
 });
 
-test('with the owner licence and the verified package licence on record, the runtime gate is open', () => {
+test('the committed record keeps the runtime gate blocked while the package licence is pending', () => {
   const r = parseWindowsRecord(JSON.stringify(base));
-  assert.deepEqual(runtimeProblems(r), []);
-  assert.equal(r.msvcRuntime.redistribution.packageLicence, 'Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025');
-  assert.deepEqual(r.msvcRuntime.redistribution.pendingVerification, []);
+  assert.equal(r.msvcRuntime.redistribution.packageLicence, 'PENDING_PACKAGE_LICENSE_VERIFICATION');
+  const problems = runtimeProblems(r);
+  assert.ok(problems.some((p) => /PENDING_PACKAGE_LICENSE_VERIFICATION/.test(p)), 'the pending licence blocks');
+  assert.ok(problems.some((p) => /still awaiting verification/.test(p)), 'the pending evidence blocks');
 });
 
 test('the installer shows the Microsoft terms link and the runtime notice before it installs', () => {
