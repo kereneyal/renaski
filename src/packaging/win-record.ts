@@ -56,19 +56,6 @@ export function runtimeProblems(record: WindowsRecord): string[] {
   return problems;
 }
 
-/** Holds runtime files to the record: exactly these, byte for byte. */
-export function runtimeFileProblems(record: WindowsRecord, files: readonly { name: string; sha256: string; machine: string | null; signed: boolean }[]): string[] {
-  const problems: string[] = [];
-  for (const want of record.msvcRuntime.files) {
-    const have = files.find((f) => f.name.toLowerCase() === want.name);
-    if (!have) problems.push(`${want.name} is missing`);
-    else if (have.sha256 !== want.sha256) problems.push(`${want.name} is not the recorded ${want.version}`);
-    else if (have.machine !== 'x64' || !have.signed) problems.push(`${want.name} is not a signed x64 library`);
-  }
-  for (const f of files) if (!record.msvcRuntime.files.some((w) => w.name === f.name.toLowerCase())) problems.push(`${f.name} is not a recorded runtime file`);
-  return problems;
-}
-
 export interface InstallerRequest {
   unpackedOnly: boolean;
   syntheticTerms: boolean;
