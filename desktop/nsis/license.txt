@@ -1,0 +1,14 @@
+Renaski - notice before installation
+
+Renaski's Windows installer places three Microsoft Visual C++ runtime files beside its database server:
+vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll (version 14.52.37025.0).
+
+These files are included unmodified from Microsoft, for use by Renaski on the computer where it is
+installed. They are not changed by Renaski.
+
+The Microsoft licence terms that apply to these files are the Microsoft Visual C++ V14 Redistributable
+and Runtime 2026 terms (last updated October 1, 2025), at:
+https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/
+
+Click "I Agree" only if you accept those Microsoft terms for these files. Renaski is installed for the
+current user only and needs no administrator rights.

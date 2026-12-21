@@ -76,11 +76,13 @@ test('an unpacked app: a missing DLL, another architecture and a false .dll are 
 });
 
 test('the Microsoft runtime stays out until the licence is on record, and then only the recorded bytes get in', (t) => {
-  assert.ok(runtimeProblems(record).some((p) => /licensed Visual Studio users/.test(p)), 'today it is blocked');
+  const unlicensed = structuredClone(record);
+  unlicensed.msvcRuntime.redistribution.ownerLicence = null;
+  assert.ok(runtimeProblems(unlicensed).some((p) => /licensed Visual Studio users/.test(p)), 'without the licence it is blocked');
   const native = folder(t);
   fs.mkdirSync(path.join(native, 'bin'));
   const from = folder(t);
-  assert.throws(() => addMsvcRuntime(native, record, from), /licensed Visual Studio users/);
+  assert.throws(() => addMsvcRuntime(native, unlicensed, from), /licensed Visual Studio users/);
 
   const file = syntheticPe(['kernel32.dll'], { signed: true });
   const sha256 = createHash('sha256').update(file).digest('hex');

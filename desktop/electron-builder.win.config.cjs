@@ -40,6 +40,8 @@ module.exports = {
     // The person's data is theirs: an uninstall leaves it. Never turn this on.
     deleteAppDataOnUninstall: false,
     include: path.join(__dirname, 'nsis', 'installer.nsh'),
+    // The notice and Microsoft's terms for the runtime files: the person clicks I Agree before anything is installed.
+    license: path.join(__dirname, 'nsis', 'license.txt'),
     shortcutName: 'Renaski',
     artifactName: 'Renaski-Setup-${version}-x64-internal-unsigned.${ext}',
     installerLanguages: ['en_US'],

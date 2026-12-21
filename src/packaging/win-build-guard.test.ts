@@ -86,7 +86,9 @@ test('invented privacy terms never lead to an installer; they are for an unpacke
   assert.match(installerRefusal(allowed, { ...ready, syntheticTerms: true }) ?? '', /synthetic-terms clears nothing/);
   assert.equal(installerRefusal(allowed, { ...ready, syntheticTerms: true, unpackedOnly: true }), null);
   // The rest of the gate, as before.
-  assert.match(installerRefusal(record, ready) ?? '', /licensed Visual Studio users/);
+  const unlicensed = structuredClone(record);
+  unlicensed.msvcRuntime.redistribution.ownerLicence = null;
+  assert.match(installerRefusal(unlicensed, ready) ?? '', /licensed Visual Studio users/);
   assert.match(installerRefusal(allowed, { ...ready, platform: 'darwin' }) ?? '', /Windows x64 only/);
   assert.match(installerRefusal(allowed, { ...ready, arch: 'arm64' }) ?? '', /Windows x64 only/);
   assert.match(installerRefusal(allowed, { ...ready, msvcRuntime: undefined }) ?? '', /--msvc-runtime/);

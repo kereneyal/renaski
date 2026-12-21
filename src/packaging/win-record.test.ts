@@ -39,3 +39,21 @@ test('with nothing pending and the licence and notice recorded, the runtime gate
   assert.deepEqual(runtimeProblems(cleared({ packageLicence: 'verified', pendingVerification: [] })), []);
   assert.deepEqual(runtimeProblems(cleared({})), []);
 });
+
+test('with the owner licence and the verified package licence on record, the runtime gate is open', () => {
+  const r = parseWindowsRecord(JSON.stringify(base));
+  assert.deepEqual(runtimeProblems(r), []);
+  assert.equal(r.msvcRuntime.redistribution.packageLicence, 'Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025');
+  assert.deepEqual(r.msvcRuntime.redistribution.pendingVerification, []);
+});
+
+test('the installer shows the Microsoft terms link and the runtime notice before it installs', () => {
+  const licence = fs.readFileSync(path.join(ROOT, 'desktop/nsis/license.txt'), 'utf8');
+  assert.match(licence, /https:\/\/visualstudio\.microsoft\.com\/license-terms\/vs2026-ga-visualcpp-v14-redist-runtime\//);
+  assert.match(licence, /vcruntime140\.dll, vcruntime140_1\.dll and msvcp140\.dll/);
+  assert.match(licence, /"I Agree"/);
+  const config = fs.readFileSync(path.join(ROOT, 'desktop/electron-builder.win.config.cjs'), 'utf8');
+  assert.match(config, /license: path\.join\(__dirname, 'nsis', 'license\.txt'\)/);
+  assert.match(config, /perMachine: false/);
+  assert.match(config, /allowElevation: false/);
+});
