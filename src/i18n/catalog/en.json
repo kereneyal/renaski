@@ -127,6 +127,7 @@
   "http.notFound": "Not found",
   "http.malformedBody": "Malformed request body",
   "http.serverError": "Internal server error",
+  "http.keyUnavailable": "Renaski cannot open its protected data right now. Quit Renaski completely and start it again.",
   "overview.someSetupStepsAreStill": "Some setup steps are still open",
   "overview.finishSetup": "Finish setup",
   "overview.pipelinePaused": "Pipeline paused",

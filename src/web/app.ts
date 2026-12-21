@@ -13,6 +13,7 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { config } from '../config';
 import { logger } from '../logger';
+import { KeyUnavailableError } from '../secrets/store';
 import { originGuard } from './origin-guard';
 import { desktopGuard } from './desktop-guard';
 import { overviewRoute } from './routes/overview';
@@ -307,6 +308,10 @@ app.onError((err, c) => {
   if (isMalformedBody(err)) {
     logger.warn({ path: c.req.path }, 'web: malformed request body');
     return c.text(t('http.malformedBody'), 400);
+  }
+  if (err instanceof KeyUnavailableError) {
+    logger.error({ path: c.req.path }, 'web: protection key not handed over');
+    return c.text(t('http.keyUnavailable'), 503);
   }
   logger.error({ err, path: c.req.path }, 'web: unhandled error');
   return c.text(t('http.serverError'), 500);

@@ -127,6 +127,7 @@
   "http.notFound": "Не знайдено",
   "http.malformedBody": "Некоректне тіло запиту",
   "http.serverError": "Внутрішня помилка сервера",
+  "http.keyUnavailable": "Renaski зараз не може відкрити свої захищені дані. Повністю закрийте Renaski і запустіть його знову.",
   "overview.someSetupStepsAreStill": "Деякі кроки налаштування ще не завершено",
   "overview.finishSetup": "Завершити налаштування",
   "overview.pipelinePaused": "Збір вакансій на паузі",
