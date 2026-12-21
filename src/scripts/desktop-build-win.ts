@@ -1,6 +1,7 @@
 // The Windows x64 build. Local and unsigned; it publishes and signs nothing.
 //
-//   npm run desktop:build:win -- --source <clean checkout> --out <new folder> [--msvc-runtime <folder>] [--unpacked-only] [--synthetic-terms "<a>, <b>"]
+//   npm run desktop:build:win -- --source <clean checkout> --out <new folder> --prerequisite <vc_redist.x64.exe> [--unpacked-only] [--synthetic-terms "<a>, <b>"]
+//   npm run desktop:build:win -- --source <clean checkout> --out <new folder> --prerequisite <vc_redist.x64.exe> --internal-test   (a private installer for a manual test; never publishable)
 //   npm run desktop:verify:win -- --app <win-unpacked folder> [--public-release] [--synthetic-terms "<a>, <b>"]
 //
 // The build stages the committed files and a Windows install of the locked
@@ -24,14 +25,15 @@ import path from 'node:path';
 import { appPackageJson, buildChannel } from '../packaging/app-manifest';
 import { Refusal, assertClean, git, stagePayload } from '../packaging/checkout';
 import { npmPinOf, npmPinProblem } from '../packaging/npm-pin';
-import { readPe } from '../packaging/pe';
+import { peVersionString, readPe } from '../packaging/pe';
 import { pruneCli } from '../packaging/prisma-cli-prune-io';
 import { termMatcher } from '../packaging/private-terms';
 import { describeGate, scanPackage } from '../packaging/scan';
 import { readTree } from '../packaging/tree';
 import { pruneTypeScript } from '../packaging/typescript-prune-io';
-import { WinPayloadError, addMsvcRuntime, appImportProblems, pruneWindowsPostgres } from '../packaging/win-postgres-io';
+import { WinPayloadError, appImportProblems, pruneWindowsPostgres } from '../packaging/win-postgres-io';
 import { installerRefusal, parseWindowsRecord, type WindowsRecord } from '../packaging/win-record';
+import { INTERNAL_MARKER, MICROSOFT_RUNTIME_DLLS, internalManifest, prerequisiteDeliveryProblems, prerequisiteProblems, privacyPlan, type PrerequisiteFacts } from '../packaging/win-internal';
 import { randomBytes } from 'node:crypto';
 import { parseTerms } from '../privacy/guard';
 import { loadPrivateTerms } from '../privacy/terms-source';
@@ -83,10 +85,24 @@ interface Verdict {
 }
 
 /** Reads the unpacked app and writes the SBOM and the report beside it, into `reports`. */
-function verifyApp(app: string, root: string, reports: string): Verdict {
+interface VerifyOptions {
+  internalTest: boolean;
+  /** The verified prerequisite is staged for the installer in this build. */
+  prerequisiteStaged: boolean;
+}
+
+function verifyApp(app: string, root: string, reports: string, options: VerifyOptions): Verdict {
   const record = loadRecord(root);
   const thirdParty = loadThirdParty(root);
-  const problems = appImportProblems(app, WIN_PG);
+  const delivery = prerequisiteDeliveryProblems({
+    record,
+    installerScript: fs.readFileSync(path.join(root, 'desktop', 'nsis', 'installer.nsh'), 'utf8'),
+    appFileNames: fs.readdirSync(app, { recursive: true, encoding: 'utf8' }),
+    prerequisiteStaged: options.prerequisiteStaged,
+  });
+  // The three Microsoft DLLs may be absent only when every delivery rule holds; otherwise they are NOT USABLE.
+  const provided = delivery.length === 0 ? new Set<string>(MICROSOFT_RUNTIME_DLLS) : new Set<string>();
+  const problems = [...delivery, ...appImportProblems(app, WIN_PG, provided)];
 
   const ffmpeg = path.join(app, 'ffmpeg.dll');
   if (!fs.existsSync(ffmpeg) || sha256File(ffmpeg) !== record.ffmpeg.dllSha256 || readPe(fs.readFileSync(ffmpeg))?.machine !== 'x64') problems.push('ffmpeg.dll at the top of the app is not the pinned codec-free x64 build');
@@ -101,16 +117,21 @@ function verifyApp(app: string, root: string, reports: string): Verdict {
   for (const f of blockers.filter((b) => always.has(b.code))) problems.push(`${f.code} (${f.component}): ${f.message}`);
   const release = blockers.filter((b) => !always.has(b.code)).map((f) => `${f.code} (${f.component}): ${f.message}`);
 
-  const synthetic = arg('synthetic-terms');
-  const tree = readTree(app);
-  const gate = scanPackage(tree.files, termMatcher(synthetic !== undefined ? parseTerms(synthetic) : loadPrivateTerms().terms), tree.problems, synthetic !== undefined ? 'synthetic' : 'personal', tree.links);
-  if (gate.status !== 'clean') problems.push(`the privacy gate did not pass:\n${describeGate(gate)}`);
-  if (synthetic !== undefined) release.push('the privacy gate ran with synthetic terms, which clears nothing');
+  if (options.internalTest) {
+    // Internal test only: no privacy scan, so the installer is marked and can never be published.
+    release.push('the privacy scan was skipped: internal test only, not for public distribution');
+  } else {
+    const synthetic = arg('synthetic-terms');
+    const tree = readTree(app);
+    const gate = scanPackage(tree.files, termMatcher(synthetic !== undefined ? parseTerms(synthetic) : loadPrivateTerms().terms), tree.problems, synthetic !== undefined ? 'synthetic' : 'personal', tree.links);
+    if (gate.status !== 'clean') problems.push(`the privacy gate did not pass:\n${describeGate(gate)}`);
+    if (synthetic !== undefined) release.push('the privacy gate ran with synthetic terms, which clears nothing');
+  }
 
   fs.mkdirSync(reports, { recursive: true });
   fs.writeFileSync(path.join(reports, 'sbom.cdx.json'), toCycloneDx(inventory));
-  fs.writeFileSync(path.join(reports, 'report.json'), `${JSON.stringify({ files: inventory.fileCount, components: inventory.components.length, problems, release, review: inventory.findings.filter((f) => f.level === 'review') }, null, 2)}\n`);
-  say(`read ${inventory.fileCount} files, ${inventory.components.length} components; privacy gate ${gate.status} (${gate.termSource} terms); reports in ${reports}`);
+  fs.writeFileSync(path.join(reports, 'report.json'), `${JSON.stringify({ marker: options.internalTest ? INTERNAL_MARKER : null, files: inventory.fileCount, components: inventory.components.length, problems, release, review: inventory.findings.filter((f) => f.level === 'review') }, null, 2)}\n`);
+  say(`read ${inventory.fileCount} files, ${inventory.components.length} components; ${options.internalTest ? INTERNAL_MARKER : 'privacy gate checked'}; reports in ${reports}`);
   return { problems, release };
 }
 
@@ -124,7 +145,7 @@ function tell(v: Verdict, publicRelease: boolean): number {
 
 // --- build -------------------------------------------------------------------
 
-function install(source: string, work: string, record: WindowsRecord, runtime: string | undefined): string {
+function install(source: string, work: string, record: WindowsRecord): string {
   const dir = path.join(work, 'install');
   fs.mkdirSync(dir, { recursive: true });
   for (const file of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(dir, file), git(source, ['show', `HEAD:${file}`]));
@@ -135,7 +156,6 @@ function install(source: string, work: string, record: WindowsRecord, runtime: s
   if (version !== record.postgres.version) throw new Refusal(`${record.postgres.package} is ${version}, the record is for ${record.postgres.version}`);
   const pruned = pruneWindowsPostgres(path.join(pg, 'native'), record);
   say(`Postgres: ${pruned.removed.length} files that cannot run or that nothing asks for removed (${(pruned.bytes / 1048576).toFixed(0)} MB)`);
-  if (runtime) addMsvcRuntime(path.join(pg, 'native'), record, path.resolve(runtime));
   pruneCli(dir);
   pruneTypeScript(dir);
   return dir;
@@ -210,6 +230,26 @@ function builder(source: string, args: string[], work: string, electronDist: str
   });
 }
 
+/** The verified prerequisite's facts: its bytes, FileVersion and Authenticode, read on Windows. Refuses a missing file. */
+function prerequisiteFacts(file: string): PrerequisiteFacts {
+  if (!fs.existsSync(file)) throw new Refusal(`--prerequisite ${file} does not exist`);
+  const data = fs.readFileSync(file);
+  const r = spawnSync('pwsh', ['-NoProfile', '-Command', '$s = Get-AuthenticodeSignature -LiteralPath $env:RENASKI_PREREQ; [pscustomobject]@{ status = [string]$s.Status; subject = $s.SignerCertificate.Subject } | ConvertTo-Json -Compress'], { encoding: 'utf8', env: { ...process.env, RENASKI_PREREQ: file } });
+  if (r.error || r.status !== 0) throw new Refusal('the Authenticode check of the prerequisite did not run');
+  const sig = JSON.parse(r.stdout.trim()) as { status: string; subject: string | null };
+  return { sha256: createHash('sha256').update(data).digest('hex'), fileVersion: peVersionString(data, 'FileVersion'), authenticodeStatus: sig.status, subject: sig.subject ?? null };
+}
+
+/** Puts the verified prerequisite where the installer script reads it; returns the undo, which leaves the checkout as it was. */
+function stagePrerequisite(source: string, file: string): () => void {
+  const build = path.join(source, 'desktop', 'build');
+  const existed = fs.existsSync(build);
+  const dir = path.join(build, 'prerequisites');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(file, path.join(dir, 'vc_redist.x64.exe'));
+  return () => fs.rmSync(existed ? dir : build, { recursive: true, force: true });
+}
+
 async function build(): Promise<number> {
   const source = fs.realpathSync(path.resolve(arg('source') ?? REPO));
   const out = path.resolve(arg('out') ?? '');
@@ -222,18 +262,30 @@ async function build(): Promise<number> {
   if (refusal) throw new Refusal(refusal);
   const pin = npmPinProblem(npmPinOf(JSON.parse(git(source, ['show', 'HEAD:package.json'])) as { packageManager?: unknown }), npm(['--version'], source));
   if (pin) throw new Refusal(pin);
+  if (arg('msvc-runtime') !== undefined) throw new Refusal("--msvc-runtime is refused: the local DLL route is closed; the installer runs Microsoft's own installer as a prerequisite");
+  const internalTest = flag('internal-test');
+  const plan = privacyPlan({ internalTest, synthetic: arg('synthetic-terms') !== undefined });
+  if ('refuse' in plan) throw new Refusal(plan.refuse);
+  const prereqPath = arg('prerequisite') ? path.resolve(arg('prerequisite')!) : undefined;
+  const prereqFacts = prereqPath ? prerequisiteFacts(prereqPath) : undefined;
+  if (prereqFacts) {
+    const bad = prerequisiteProblems(record, prereqFacts);
+    if (bad.length > 0) throw new Refusal(`the prerequisite is not the verified Microsoft file:\n  ${bad.join('\n  ')}`);
+  }
 
   const work = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'renaski-win-build-'));
+  let unstage: (() => void) | undefined;
   try {
+    if (prereqPath) unstage = stagePrerequisite(source, prereqPath);
     say(`building ${head} in ${work}`);
     npm(['run', 'build'], source);
     npm(['run', 'build'], path.join(source, 'desktop'));
-    const installed = install(source, work, record, arg('msvc-runtime'));
+    const installed = install(source, work, record);
     const app = await pack(source, work, installed, record);
     const kept = path.join(out, 'win-unpacked');
     fs.mkdirSync(out, { recursive: true });
     fs.cpSync(app, kept, { recursive: true });
-    const verdict = verifyApp(kept, source, path.join(out, 'reports'));
+    const verdict = verifyApp(kept, source, path.join(out, 'reports'), { internalTest, prerequisiteStaged: prereqPath !== undefined });
     const code = tell(verdict, false);
     if (code !== 0 || unpackedOnly) {
       say(unpackedOnly ? `unpacked app: ${kept} (no installer was made)` : 'no installer was made');
@@ -243,12 +295,20 @@ async function build(): Promise<number> {
     builder(source, ['--win', 'nsis', '--x64', '--prepackaged', kept, `--config.directories.output=${path.join(work, 'nsis')}`], work, path.join(work, 'electron'), 'installer');
     const made = fs.readdirSync(path.join(work, 'nsis')).filter((n) => n.endsWith('.exe'));
     if (made.length !== 1) throw new Refusal(`electron-builder made ${made.length} installers`);
-    const file = path.join(out, made[0]!);
+    const name = internalTest ? `INTERNAL-TEST-ONLY_${made[0]}` : made[0]!;
+    const file = path.join(out, name);
     fs.copyFileSync(path.join(work, 'nsis', made[0]!), file);
-    fs.writeFileSync(path.join(out, 'SHA256SUMS'), `${sha256File(file)}  ${made[0]}\n`);
-    say(`installer, internal and unsigned: ${file}\nsha256 ${sha256File(file)}`);
+    const sha = sha256File(file);
+    fs.writeFileSync(path.join(out, 'SHA256SUMS'), `${sha}  ${name}\n`);
+    if (internalTest) {
+      fs.writeFileSync(path.join(out, 'INTERNAL-TEST-MANIFEST.json'), `${JSON.stringify(internalManifest({ commit: head, installer: name, installerSha256: sha, prerequisite: prereqFacts!, recordVersion: record.msvcRuntime.source.version }), null, 2)}\n`);
+      say(`${INTERNAL_MARKER}\ninstaller: ${file}\nsha256 ${sha}`);
+    } else {
+      say(`installer, internal and unsigned: ${file}\nsha256 ${sha}`);
+    }
     return 0;
   } finally {
+    unstage?.();
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
@@ -258,7 +318,7 @@ async function main(): Promise<number> {
     const app = arg('app');
     if (!app || !fs.existsSync(app)) throw new Refusal('--app must name an unpacked Renaski folder');
     const reports = path.resolve(arg('reports') ?? `${path.resolve(app)}-reports`);
-    return tell(verifyApp(path.resolve(app), REPO, reports), flag('public-release'));
+    return tell(verifyApp(path.resolve(app), REPO, reports, { internalTest: false, prerequisiteStaged: false }), flag('public-release'));
   }
   return build();
 }

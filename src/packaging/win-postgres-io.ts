@@ -80,7 +80,7 @@ export function addMsvcRuntime(_native: string, _record: WindowsRecord, _from: s
  * way Windows will: Electron's against the app's own folder, Postgres's against
  * native/bin. Empty means a clean Windows 11 x64 can load all of it.
  */
-export function appImportProblems(app: string, nativeInApp: string): string[] {
+export function appImportProblems(app: string, nativeInApp: string, provided: ReadonlySet<string> = new Set()): string[] {
   const problems: string[] = [];
   const all = peFiles(app);
   for (const b of all) if (b.machine !== 'x64') problems.push(`${b.path} is ${b.machine}, not x64`);
@@ -91,7 +91,11 @@ export function appImportProblems(app: string, nativeInApp: string): string[] {
   ];
   for (const g of groups) {
     const askers = new Map<string, string[]>();
-    for (const m of unresolvedImports(g.files, g.beside)) askers.set(m.missing, [...(askers.get(m.missing) ?? []), m.path]);
+    for (const m of unresolvedImports(g.files, g.beside)) {
+      // A Microsoft runtime DLL is missing from the app on purpose: the verified prerequisite installs it beside Renaski.
+      if (provided.has(m.missing.toLowerCase())) continue;
+      askers.set(m.missing, [...(askers.get(m.missing) ?? []), m.path]);
+    }
     for (const [missing, by] of askers) problems.push(`${by[0]}${by.length > 1 ? ` and ${by.length - 1} more` : ''} needs ${missing}, which is neither in the package nor part of Windows`);
   }
   return problems;

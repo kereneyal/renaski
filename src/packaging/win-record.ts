@@ -64,6 +64,8 @@ export interface InstallerRequest {
   msvcRuntime: string | undefined;
   /** The verified vc_redist.x64.exe to run as the Microsoft prerequisite. */
   prerequisite?: string | undefined;
+  /** The internal test build: an installer for a private check, with no privacy scan. Never publishable. */
+  internalTest?: boolean;
 }
 
 /**
@@ -72,6 +74,10 @@ export interface InstallerRequest {
  * verification alone, never for an installer, even an internal one.
  */
 export function installerRefusal(record: WindowsRecord, request: InstallerRequest): string | null {
+  if (request.internalTest) {
+    if (request.unpackedOnly) return '--internal-test makes an installer only; it is not combined with --unpacked-only';
+    if (request.syntheticTerms) return '--internal-test and --synthetic-terms cannot be combined';
+  }
   if (request.unpackedOnly) return null;
   if (request.syntheticTerms) return '--synthetic-terms clears nothing, so it is for --unpacked-only alone: an installer is made only after the privacy gate ran with the real private terms';
   if (request.platform !== 'win32' || request.arch !== 'x64') return 'the installer is made on Windows x64 only; --unpacked-only does the rest here';
