@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { keyMessage } from './master-key';
+import { EventEmitter } from 'node:events';
+import { MasterKeyError, answerKeyRequests, keyMessage, waitForKey, type KeyChannel } from './master-key';
+import { isLauncherMessage } from '../local/supervise';
 import { newMasterKey } from './seal';
 
 /*
@@ -36,9 +38,18 @@ async function runChild(role: string, waitMs: number, messages: object[], late?:
       const proc = fork(file, [String(waitMs), role], { execArgv: ['--require', require.resolve('tsx/cjs')] });
       for (const m of messages) proc.send(m);
       if (late) setTimeout(() => proc.send(late), 2500);
+      // As the launcher does: a child that asks for the key is answered with the key it was given, and only the child's
+      // own report ends the wait.
+      const keyGiven = messages.find((m) => isLauncherMessage(m, 'secret-key'));
       const giveUp = setTimeout(() => proc.kill('SIGKILL'), 20_000);
       proc.once('exit', () => clearTimeout(giveUp));
-      proc.once('message', (m) => resolve(m as never));
+      proc.on('message', (m) => {
+        if (isLauncherMessage(m, 'secret-key-request')) {
+          if (keyGiven) proc.send(keyGiven);
+          return;
+        }
+        resolve(m as never);
+      });
       proc.once('error', reject);
       proc.once('exit', (code) => reject(new Error(`the child said nothing (exit ${code})`)));
     });
@@ -66,3 +77,64 @@ test('a key that is not one, or none in time, is a failure the reader gets', asy
 test('no key in time: the reader gets the failure', async () => {
   assert.match((await runChild('worker', 200, [], { type: 'shutdown' })).key, /^ERR .*did not hand over/);
 });
+
+/** A channel for one process: `sent` records what it sent, and `listeningWhenSent` records whether a listener was attached then. */
+function fakeChannel(): KeyChannel & { emitter: EventEmitter; sent: unknown[]; listeningWhenSent: boolean[] } {
+  const emitter = new EventEmitter();
+  const sent: unknown[] = [];
+  const listeningWhenSent: boolean[] = [];
+  return {
+    emitter,
+    sent,
+    listeningWhenSent,
+    on: (event, listener) => emitter.on(event, listener),
+    off: (event, listener) => emitter.off(event, listener),
+    send: (message) => {
+      sent.push(message);
+      listeningWhenSent.push(emitter.listenerCount('message') > 0);
+      return true;
+    },
+  };
+}
+
+test('a process asks for the key only once it listens for the answer', async () => {
+  const channel = fakeChannel();
+  const key = newMasterKey();
+  const wait = waitForKey(channel, 2000);
+  assert.deepEqual(channel.sent, [{ type: 'secret-key-request' }]);
+  assert.deepEqual(channel.listeningWhenSent, [true], 'the request went out with its listener in place');
+  channel.emitter.emit('message', keyMessage(key));
+  assert.deepEqual(await wait, key);
+});
+
+test('a key that arrives after a delay still opens the wait: a slow start is not a failure', async () => {
+  const channel = fakeChannel();
+  const key = newMasterKey();
+  const wait = waitForKey(channel, 2000);
+  await new Promise((r) => setTimeout(r, 150));
+  channel.emitter.emit('message', keyMessage(key));
+  assert.deepEqual(await wait, key);
+});
+
+test('a real failure stays safe: no key in time rejects with the handover error, and no other key is made', async () => {
+  const channel = fakeChannel();
+  await assert.rejects(waitForKey(channel, 30), (err: unknown) => err instanceof MasterKeyError && /did not hand over/.test(err.message));
+});
+
+test('an invalid key is refused, not accepted', async () => {
+  const channel = fakeChannel();
+  const wait = waitForKey(channel, 2000);
+  channel.emitter.emit('message', { type: 'secret-key', key: Buffer.from('too short').toString('base64') });
+  await assert.rejects(wait, (err: unknown) => err instanceof MasterKeyError && /not valid/.test(err.message));
+});
+
+test('a launcher answers each child that asks with the key, and ignores its other messages', () => {
+  const child = fakeChannel();
+  const key = newMasterKey();
+  answerKeyRequests(child, key);
+  child.emitter.emit('message', { type: 'desktop-auth', token: 'x' });
+  assert.deepEqual(child.sent, []);
+  child.emitter.emit('message', { type: 'secret-key-request' });
+  assert.deepEqual(child.sent, [keyMessage(key)]);
+});
+

@@ -31,6 +31,13 @@ let pending: Promise<Buffer> | null = null;
 /** Other messages that came while this module held the channel's only listener. */
 const held: unknown[] = [];
 
+/** The part of a process channel this module uses: a child's own `process`, or a launcher's handle to a child. */
+export interface KeyChannel {
+  on(event: 'message', listener: (message: unknown) => void): unknown;
+  off(event: 'message', listener: (message: unknown) => void): unknown;
+  send?(message: unknown): unknown;
+}
+
 /**
  * The launcher's message of this type, when it came before its own listener did. Node queues messages until there is
  * a listener and then delivers them all at once, so a stop or a token sent just after the key would otherwise be lost.
@@ -40,21 +47,20 @@ export function heldMessage(type: LauncherMessage['type']): unknown {
 }
 
 /**
- * Starts listening for the key. Called first thing (env-load.ts), because a
- * process reads its other messages from the same channel: Node holds messages
- * back until the first listener, and this one must be there for its own.
+ * Waits for the key on `channel`. The listener is attached first, and only then is the key requested: the answer
+ * can never be sent to a process that is not yet listening, so it does not depend on Node's queueing. Rejects,
+ * with no fallback, when no valid key arrives in time.
  */
-export function armMasterKey(waitMs = KEY_WAIT_MS): void {
-  if (pending) return;
-  pending = new Promise<Buffer>((resolve, reject) => {
-    if (typeof process.send !== 'function') {
+export function waitForKey(channel: KeyChannel | undefined, waitMs = KEY_WAIT_MS): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    if (!channel || typeof channel.send !== 'function') {
       reject(new MasterKeyError('this profile’s secrets open only inside the Renaski app'));
       return;
     }
     const done = (): void => {
       clearTimeout(timer);
       // Not at once: what was queued behind the key is delivered in this same turn.
-      setImmediate(() => process.off('message', onMessage));
+      setImmediate(() => channel.off('message', onMessage));
     };
     const onMessage = (message: unknown): void => {
       if (!isLauncherMessage(message, 'secret-key')) {
@@ -70,10 +76,31 @@ export function armMasterKey(waitMs = KEY_WAIT_MS): void {
       done();
       reject(new MasterKeyError('the Renaski app did not hand over the protection key'));
     }, waitMs);
-    process.on('message', onMessage);
+    channel.on('message', onMessage);
+    channel.send!({ type: 'secret-key-request' });
   });
+}
+
+/**
+ * Starts listening for the key. Called first thing (env-load.ts), because a
+ * process reads its other messages from the same channel: Node holds messages
+ * back until the first listener, and this one must be there for its own.
+ */
+export function armMasterKey(waitMs = KEY_WAIT_MS): void {
+  if (pending) return;
+  pending = waitForKey(process as unknown as KeyChannel, waitMs);
   // Whoever asks for the key gets the failure; a process that never asks is not ended by it.
   pending.catch(() => undefined);
+}
+
+/**
+ * A launcher's side of the handoff: each child that asks for the key is answered with it, over that child's own
+ * channel. Nothing else is sent, and the key never goes on a command line or into the environment.
+ */
+export function answerKeyRequests(child: KeyChannel, key: Buffer): void {
+  child.on('message', (message: unknown) => {
+    if (isLauncherMessage(message, 'secret-key-request') && typeof child.send === 'function') child.send(keyMessage(key));
+  });
 }
 
 /** The key, once it arrives; rejects when it cannot. */
