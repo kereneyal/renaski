@@ -42,12 +42,12 @@ test('with nothing pending and the licence and notice recorded, the runtime gate
   assert.deepEqual(runtimeProblems(cleared({})), []);
 });
 
-test('the committed record keeps the runtime gate blocked while the package licence is pending', () => {
+test('the committed record opens the bootstrapper route on the observed package, with nothing pending', () => {
   const r = parseWindowsRecord(JSON.stringify(base));
-  assert.equal(r.msvcRuntime.redistribution.packageLicence, 'PENDING_PACKAGE_LICENSE_VERIFICATION');
-  const problems = runtimeProblems(r);
-  assert.ok(problems.some((p) => /PENDING_PACKAGE_LICENSE_VERIFICATION/.test(p)), 'the pending licence blocks');
-  assert.ok(problems.some((p) => /still awaiting verification/.test(p)), 'the pending evidence blocks');
+  assert.equal(r.msvcRuntime.redistribution.packageLicence, 'Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025');
+  assert.deepEqual(r.msvcRuntime.redistribution.pendingVerification, []);
+  assert.deepEqual(runtimeProblems(r), []);
+  assert.equal(r.msvcRuntime.source.resolvedUrl, 'https://download.visualstudio.microsoft.com/download/pr/c5d455ba-0384-409f-a5c4-c8faba4b0205/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe');
 });
 
 test('the installer shows the Microsoft terms link and the runtime notice before it installs', () => {

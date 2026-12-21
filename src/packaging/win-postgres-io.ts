@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readPe } from './pe';
 import { EXPECTED_WIN_REMOVED, planWinPrune, unresolvedImports, type MissingImport, type WinBinary } from './win-postgres';
-import { runtimeFileProblems, runtimeProblems, type WindowsRecord } from './win-record';
+import type { WindowsRecord } from './win-record';
 
 /* The Windows Postgres bundle on disk: pruned against what a person has looked at, given the Microsoft runtime when that is allowed, and read again. */
 
@@ -70,20 +70,9 @@ export function pruneWindowsPostgres(native: string, record: WindowsRecord, expe
   return { removed: plan.remove, unloadable: plan.unloadable, bytes };
 }
 
-/** Puts the Microsoft runtime from a licensed Visual Studio's redistributable folder beside the server: only with the licence on record, only the recorded bytes. */
-export function addMsvcRuntime(native: string, record: WindowsRecord, from: string): void {
-  const problems = runtimeProblems(record);
-  if (problems.length > 0) throw new WinPayloadError(problems.join('; '));
-  const files = record.msvcRuntime.files.flatMap(({ name }) => {
-    const file = path.join(from, name);
-    if (!fs.existsSync(file)) return [];
-    const data = fs.readFileSync(file);
-    const pe = readPe(data);
-    return [{ name, data, sha256: createHash('sha256').update(data).digest('hex'), machine: pe?.machine ?? null, signed: pe?.signed ?? false }];
-  });
-  const bad = runtimeFileProblems(record, files);
-  if (bad.length > 0) throw new WinPayloadError(bad.join('; '));
-  for (const f of files) fs.writeFileSync(path.join(native, 'bin', f.name), f.data);
+/** The local DLL route is closed: the installer runs Microsoft's own installer as a prerequisite; no runtime DLL is copied. */
+export function addMsvcRuntime(_native: string, _record: WindowsRecord, _from: string): never {
+  throw new WinPayloadError("the DLL route is closed: Renaski runs Microsoft's installer as a prerequisite; no runtime DLL is copied");
 }
 
 /**

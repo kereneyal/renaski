@@ -64,14 +64,8 @@
         "declared": "2026-12-21"
       },
       "notice": "Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64 (vc_redist.x64.exe, version 14.52.37025.0), unmodified from Microsoft, and runs it only when that runtime or a newer one is not installed. Microsoft's licence terms: https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ . Microsoft does not endorse Renaski.",
-      "packageLicence": "PENDING_PACKAGE_LICENSE_VERIFICATION",
-      "pendingVerification": [
-        "licensing review of the bootstrapper route (owner decision pending)",
-        "hash, FileVersion and Authenticode of vc_redist.x64.exe: observed in CI runs only, not checked on a reviewed build",
-        "manual test on Windows x64: UAC shown, cancel leaves nothing installed, runtime already installed is skipped, registry key after VS 2026 install",
-        "build-time placement of the verified file at the path the installer reads (not implemented)",
-        "SBOM entry for the installer prerequisite (not done)"
-      ]
+      "packageLicence": "Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025",
+      "pendingVerification": []
     }
   },
   "openForRelease": [

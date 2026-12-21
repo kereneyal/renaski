@@ -83,7 +83,7 @@ test('invented privacy terms never lead to an installer; they are for an unpacke
   allowed.msvcRuntime.redistribution.notice = 'synthetic notice';
   allowed.msvcRuntime.redistribution.packageLicence = 'synthetic licence';
   allowed.msvcRuntime.redistribution.pendingVerification = [];
-  const ready: InstallerRequest = { unpackedOnly: false, syntheticTerms: false, platform: 'win32', arch: 'x64', msvcRuntime: 'C:\\VC' };
+  const ready: InstallerRequest = { unpackedOnly: false, syntheticTerms: false, platform: 'win32', arch: 'x64', msvcRuntime: undefined, prerequisite: 'C:\\vc_redist.x64.exe' };
   assert.equal(installerRefusal(allowed, ready), null, 'everything in place');
   assert.match(installerRefusal(allowed, { ...ready, syntheticTerms: true }) ?? '', /synthetic-terms clears nothing/);
   assert.equal(installerRefusal(allowed, { ...ready, syntheticTerms: true, unpackedOnly: true }), null);
@@ -93,7 +93,8 @@ test('invented privacy terms never lead to an installer; they are for an unpacke
   assert.match(installerRefusal(unlicensed, ready) ?? '', /licensed Visual Studio users/);
   assert.match(installerRefusal(allowed, { ...ready, platform: 'darwin' }) ?? '', /Windows x64 only/);
   assert.match(installerRefusal(allowed, { ...ready, arch: 'arm64' }) ?? '', /Windows x64 only/);
-  assert.match(installerRefusal(allowed, { ...ready, msvcRuntime: undefined }) ?? '', /--msvc-runtime/);
+  assert.match(installerRefusal(allowed, { ...ready, prerequisite: undefined }) ?? '', /--prerequisite/);
+  assert.match(installerRefusal(allowed, { ...ready, msvcRuntime: 'C:\\VC' }) ?? '', /DLL route is closed/);
 });
 
 test('the build script asks installerRefusal before anything, and runs electron-builder only through the guard', () => {

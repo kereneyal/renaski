@@ -218,7 +218,7 @@ async function build(): Promise<number> {
   const unpackedOnly = flag('unpacked-only');
   const head = assertClean(source, arg('commit'), { requireBuild: false });
   const record = loadRecord(source);
-  const refusal = installerRefusal(record, { unpackedOnly, syntheticTerms: arg('synthetic-terms') !== undefined, platform: process.platform, arch: process.arch, msvcRuntime: arg('msvc-runtime') });
+  const refusal = installerRefusal(record, { unpackedOnly, syntheticTerms: arg('synthetic-terms') !== undefined, platform: process.platform, arch: process.arch, msvcRuntime: arg('msvc-runtime'), prerequisite: arg('prerequisite') });
   if (refusal) throw new Refusal(refusal);
   const pin = npmPinProblem(npmPinOf(JSON.parse(git(source, ['show', 'HEAD:package.json'])) as { packageManager?: unknown }), npm(['--version'], source));
   if (pin) throw new Refusal(pin);
