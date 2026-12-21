@@ -66,11 +66,6 @@ jobs:
             if ($sig.Status -ne 'Valid') { throw "Authenticode status is $($sig.Status)" }
             if ($sig.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation,*') { throw 'Authenticode subject is not Microsoft Corporation' }
             "verified: sha256 $hash, FileVersion $($vi.FileVersion), Authenticode Valid, Microsoft Corporation"
-            # Diagnostic only: which payloads the bootstrapper's own /extract writes (names and sizes, no contents).
-            $ext = Join-Path $tmp 'extract'
-            $p = Start-Process -FilePath $exe -ArgumentList '/quiet', '/norestart', '/extract', "`"$ext`"" -Wait -PassThru
-            "extract exit code: $($p.ExitCode)"
-            Get-ChildItem -Path $ext -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "extracted: $($_.Name) bytes=$($_.Length)" }
           } finally {
             if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
             "temp folder removed: $(-not (Test-Path $tmp))"
