@@ -33,6 +33,7 @@ const held: unknown[] = [];
 
 /** The part of a process channel this module uses: a child's own `process`, or a launcher's handle to a child. */
 export interface KeyChannel {
+  pid?: number;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   off(event: 'message', listener: (message: unknown) => void): unknown;
   send?(message: unknown): unknown;
@@ -51,7 +52,16 @@ export function heldMessage(type: LauncherMessage['type']): unknown {
  * can never be sent to a process that is not yet listening, so it does not depend on Node's queueing. Rejects,
  * with no fallback, when no valid key arrives in time.
  */
+/**
+ * A timing line for the desktop log: what happened and when, with the process and never the key. The desktop app
+ * writes the launcher's output to desktop.log, so a failed start shows which side waited, and for how long.
+ */
+export function traceKey(text: string): void {
+  process.stderr.write(`[secret-key] ${new Date().toISOString()} pid=${process.pid} ${text}\n`);
+}
+
 export function waitForKey(channel: KeyChannel | undefined, waitMs = KEY_WAIT_MS): Promise<Buffer> {
+  const started = Date.now();
   return new Promise<Buffer>((resolve, reject) => {
     if (!channel || typeof channel.send !== 'function') {
       reject(new MasterKeyError('this profile’s secrets open only inside the Renaski app'));
@@ -69,15 +79,18 @@ export function waitForKey(channel: KeyChannel | undefined, waitMs = KEY_WAIT_MS
       }
       done();
       const key = readKeyMessage(message);
+      traceKey(key ? `key received after ${Date.now() - started} ms` : 'a key message that is not valid arrived');
       if (key) resolve(key);
       else reject(new MasterKeyError('the protection key that arrived is not valid'));
     };
     const timer = setTimeout(() => {
       done();
+      traceKey(`no key after ${waitMs} ms; the launcher did not answer this process`);
       reject(new MasterKeyError('the Renaski app did not hand over the protection key'));
     }, waitMs);
     channel.on('message', onMessage);
     channel.send!({ type: 'secret-key-request' });
+    traceKey('key requested from the launcher');
   });
 }
 
@@ -97,9 +110,11 @@ export function armMasterKey(waitMs = KEY_WAIT_MS): void {
  * A launcher's side of the handoff: each child that asks for the key is answered with it, over that child's own
  * channel. Nothing else is sent, and the key never goes on a command line or into the environment.
  */
-export function answerKeyRequests(child: KeyChannel, key: Buffer): void {
+export function answerKeyRequests(child: KeyChannel, key: Buffer, label = 'process'): void {
   child.on('message', (message: unknown) => {
-    if (isLauncherMessage(message, 'secret-key-request') && typeof child.send === 'function') child.send(keyMessage(key));
+    if (!isLauncherMessage(message, 'secret-key-request') || typeof child.send !== 'function') return;
+    child.send(keyMessage(key));
+    traceKey(`key answered to ${label} pid=${child.pid ?? 'unknown'}`);
   });
 }
 
