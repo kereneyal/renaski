@@ -25,7 +25,7 @@
 ; The folder goes over in the environment, so no character of it is read as PowerShell. The uninstaller itself does not count.
 !macro renaskiProbe
   System::Call 'kernel32::SetEnvironmentVariable(t "RENASKI_INSTALL_DIR", t "$INSTDIR")'
-  nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -Command "try { $$d = $$env:RENASKI_INSTALL_DIR.TrimEnd('\') + '\'; $$p = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, 'OrdinalIgnoreCase') -and $$_.Name -notlike 'Uninstall *' }); if ($$p.Count -gt 0) { [Console]::Out.Write((@($$p | ForEach-Object { $$_.Name } | Select-Object -Unique -First 5)) -join ', '); exit 0 } else { exit 1 } } catch { exit 2 }"`
+  nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -Command "try { $$d = $$env:RENASKI_INSTALL_DIR.TrimEnd('\') + '\'; $$p = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $$f = $$null; try { $$f = $$_.Path } catch { }; if ($$f -and $$f.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) -and $$_.ProcessName -notlike 'Uninstall*' -and $$_.ProcessName -notlike '*Setup*' -and $$_.ProcessName -ne 'old-uninstaller') { $$_ } }); if ($$p.Count -gt 0) { [Console]::Out.Write(((@($$p | ForEach-Object { $$_.ProcessName + '.exe' } | Select-Object -Unique -First 5)) -join ', ') + ' (' + $$p[0].Path + ')'); exit 0 } else { exit 1 } } catch { exit 2 }"`
   Pop $R0
   Pop $R3
   ${If} $R0 != 0
