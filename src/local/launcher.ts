@@ -5,7 +5,7 @@ import path from 'node:path';
 import { dataDirFor, localPaths } from './data-dir';
 import { DesktopConfigError, resolveDesktopConfig } from './desktop-mode';
 import { loadEnvironment } from './environment';
-import { MasterKeyError, SEALED_STORE, answerKeyRequests, armMasterKey, masterKey, traceKey } from '../secrets/master-key';
+import { MasterKeyError, SEALED_STORE, answerKeyRequests, armMasterKey, masterKey } from '../secrets/master-key';
 import { DESKTOP_HOST, newDesktopToken } from '../web/desktop-access';
 import { LocalDatabaseError, commandLineOf, databaseAnswers, pidAlive, portIsFree, startLocalDatabase, type LocalDatabase } from './postgres';
 import { firstLinePid } from './postgres-setup';
@@ -193,8 +193,7 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
       const proc = fork(path.join(ROOT, child.script), [], { cwd: ROOT, env, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
       child.process = proc;
       child.ready = false;
-      if (profileKey) answerKeyRequests(proc, profileKey, child.name);
-      else traceKey(`no key to answer ${child.name}`);
+      answerKeyRequests(proc, profileKey, child.name);
       // The token goes to the dashboard alone, over its IPC channel, before it may listen.
       if (desktopToken && child.name === 'dashboard') {
         const auth: LauncherMessage = { type: 'desktop-auth', token: desktopToken };
@@ -296,7 +295,7 @@ function runScript(file: string, args: string[], env: NodeJS.ProcessEnv): Promis
     let stderr = '';
     const proc = fork(file, args, { cwd: ROOT, env, silent: true, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
     // The encrypted copy is made with a key from the secret store.
-    if (profileKey) answerKeyRequests(proc, profileKey, 'script');
+    answerKeyRequests(proc, profileKey, 'script');
     proc.stdout?.resume();
     proc.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
     proc.on('error', (err) => resolve({ status: 1, stderr: err.message }));
@@ -367,7 +366,7 @@ async function migrateDesktop(database: LocalDatabase, guarded: Guarded): Promis
     let stdout = '';
     let timedOut = false;
     const proc = fork(script, args, { cwd: ROOT, env, silent: true, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
-    if (profileKey) answerKeyRequests(proc, profileKey, 'migration');
+    answerKeyRequests(proc, profileKey, 'migration');
     const timer = setTimeout(() => {
       timedOut = true;
       proc.kill('SIGKILL');

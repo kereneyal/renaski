@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { MASTER_KEY_BYTES } from './seal';
 import { isLauncherMessage, type LauncherMessage } from '../local/supervise';
 
@@ -9,7 +10,6 @@ import { isLauncherMessage, type LauncherMessage } from '../local/supervise';
  * never handed one fails every read and write of a secret; there is no other way in.
  */
 
-const KEY_WAIT_MS = 15_000;
 export const SEALED_STORE = 'sealed';
 
 export class MasterKeyError extends Error {
@@ -30,12 +30,13 @@ export const keyMessage = (key: Buffer): LauncherMessage => ({ type: 'secret-key
 let pending: Promise<Buffer> | null = null;
 /** Other messages that came while this module held the channel's only listener. */
 const held: unknown[] = [];
+const NOT_HANDED_OVER = 'the Renaski app did not hand over the protection key';
 
 /** The part of a process channel this module uses: a child's own `process`, or a launcher's handle to a child. */
 export interface KeyChannel {
   pid?: number;
-  on(event: 'message', listener: (message: unknown) => void): unknown;
-  off(event: 'message', listener: (message: unknown) => void): unknown;
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
+  off(event: string, listener: (...args: unknown[]) => void): unknown;
   send?(message: unknown): unknown;
 }
 
@@ -48,48 +49,65 @@ export function heldMessage(type: LauncherMessage['type']): unknown {
 }
 
 /**
- * Waits for the key on `channel`. The listener is attached first, and only then is the key requested: the answer
- * can never be sent to a process that is not yet listening, so it does not depend on Node's queueing. Rejects,
- * with no fallback, when no valid key arrives in time.
- */
-/**
  * A timing line for the desktop log: what happened and when, with the process and never the key. The desktop app
  * writes the launcher's output to desktop.log, so a failed start shows which side waited, and for how long.
  */
-export function traceKey(text: string): void {
+function traceKey(text: string): void {
   process.stderr.write(`[secret-key] ${new Date().toISOString()} pid=${process.pid} ${text}\n`);
 }
 
-export function waitForKey(channel: KeyChannel | undefined, waitMs = KEY_WAIT_MS): Promise<Buffer> {
+/**
+ * The key for this process. The request carries a fresh random id, and only the reply with that id ends the wait.
+ * The listener is attached before the request goes out. There is no timer: the launcher always answers, with the
+ * key or with the reason it has none, and a launcher that is gone ends the wait by disconnect. A process whose event
+ * loop is busy gets its reply when the loop is free again; a late reply is still the answer, never a failure.
+ */
+export function waitForKey(channel: KeyChannel | undefined): Promise<Buffer> {
   const started = Date.now();
   return new Promise<Buffer>((resolve, reject) => {
     if (!channel || typeof channel.send !== 'function') {
       reject(new MasterKeyError('this profile’s secrets open only inside the Renaski app'));
       return;
     }
-    const done = (): void => {
-      clearTimeout(timer);
-      // Not at once: what was queued behind the key is delivered in this same turn.
-      setImmediate(() => channel.off('message', onMessage));
+    const requestId = randomUUID();
+    let finished = false;
+    const finish = (): void => {
+      finished = true;
+      // Not at once: what was queued behind the reply is delivered in this same turn, and it is kept, not lost.
+      setImmediate(() => {
+        channel.off('message', onMessage);
+        channel.off('disconnect', onDisconnect);
+      });
     };
     const onMessage = (message: unknown): void => {
-      if (!isLauncherMessage(message, 'secret-key')) {
+      if (finished || !isLauncherMessage(message, 'secret-key')) {
         held.push(message);
         return;
       }
-      done();
+      // A reply names the request it answers. A message without an id is the desktop app's own hand-over to the launcher.
+      const id = (message as { requestId?: unknown }).requestId;
+      if (id !== undefined && id !== requestId) return;
+      finish();
+      const refused = (message as { refused?: unknown }).refused;
+      if (typeof refused === 'string') {
+        traceKey('the launcher has no protection key to give');
+        reject(new MasterKeyError(NOT_HANDED_OVER));
+        return;
+      }
       const key = readKeyMessage(message);
       traceKey(key ? `key received after ${Date.now() - started} ms` : 'a key message that is not valid arrived');
       if (key) resolve(key);
       else reject(new MasterKeyError('the protection key that arrived is not valid'));
     };
-    const timer = setTimeout(() => {
-      done();
-      traceKey(`no key after ${waitMs} ms; the launcher did not answer this process`);
-      reject(new MasterKeyError('the Renaski app did not hand over the protection key'));
-    }, waitMs);
+    const onDisconnect = (): void => {
+      if (finished) return;
+      finish();
+      traceKey('the launcher closed the channel before it handed over the key');
+      reject(new MasterKeyError('the launcher stopped before it handed over the protection key'));
+    };
     channel.on('message', onMessage);
-    channel.send!({ type: 'secret-key-request' });
+    channel.on('disconnect', onDisconnect);
+    channel.send!({ type: 'secret-key-request', requestId });
     traceKey('key requested from the launcher');
   });
 }
@@ -99,22 +117,30 @@ export function waitForKey(channel: KeyChannel | undefined, waitMs = KEY_WAIT_MS
  * process reads its other messages from the same channel: Node holds messages
  * back until the first listener, and this one must be there for its own.
  */
-export function armMasterKey(waitMs = KEY_WAIT_MS): void {
+export function armMasterKey(): void {
   if (pending) return;
-  pending = waitForKey(process as unknown as KeyChannel, waitMs);
+  pending = waitForKey(process as unknown as KeyChannel);
   // Whoever asks for the key gets the failure; a process that never asks is not ended by it.
   pending.catch(() => undefined);
 }
 
 /**
- * A launcher's side of the handoff: each child that asks for the key is answered with it, over that child's own
- * channel. Nothing else is sent, and the key never goes on a command line or into the environment.
+ * A launcher's side of the handoff: each process that asks for the key is answered over its own channel, with the
+ * request's id. With no key, the answer says so, and the asking process fails at once with the same clear error.
+ * The key never goes on a command line or into the environment, and never into a log line.
  */
-export function answerKeyRequests(child: KeyChannel, key: Buffer, label = 'process'): void {
+export function answerKeyRequests(child: KeyChannel, key: Buffer | undefined, label = 'process'): void {
   child.on('message', (message: unknown) => {
     if (!isLauncherMessage(message, 'secret-key-request') || typeof child.send !== 'function') return;
-    child.send(keyMessage(key));
-    traceKey(`key answered to ${label} pid=${child.pid ?? 'unknown'}`);
+    const requestId = (message as { requestId?: unknown }).requestId;
+    if (typeof requestId !== 'string' || requestId.length === 0 || requestId.length > 64) return;
+    if (key) {
+      child.send({ type: 'secret-key', requestId, key: key.toString('base64') });
+      traceKey(`key answered to ${label} pid=${child.pid ?? 'unknown'}`);
+    } else {
+      child.send({ type: 'secret-key', requestId, refused: 'no protection key' });
+      traceKey(`no key to answer ${label} pid=${child.pid ?? 'unknown'}`);
+    }
   });
 }
 

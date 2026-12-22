@@ -19,9 +19,9 @@ export type LauncherMessage =
   /** Launcher → the app that started it, in desktop mode: where the dashboard answers and the token its window sends. */
   | { type: 'desktop-ready'; url: string; token: string }
   /** Shell → launcher → what it starts, on Windows: the key the profile's secrets are sealed with (secrets/master-key.ts). Never argv or env. */
-  | { type: 'secret-key'; key: string }
-  /** What starts asks the launcher for the key once it listens for it, so the key never depends on arriving before it listens (secrets/master-key.ts). */
-  | { type: 'secret-key-request' }
+  | { type: 'secret-key'; key?: string; requestId?: string; refused?: string }
+  /** What starts asks the launcher for the key once it listens for it: the request names itself, and so does the answer (secrets/master-key.ts). */
+  | { type: 'secret-key-request'; requestId?: string }
   /** Launcher → the Windows app: it acts on a stop request, so its clean exit is one that was asked for. */
   | { type: 'stop-requested' }
   /** Launcher → the Windows app: another launcher holds this data, so this one ends without starting anything. */
