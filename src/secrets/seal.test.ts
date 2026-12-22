@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { databaseUrl, isSealedDbState, openDbState, parseDbState, resolveDatabaseUrl, sealDbState } from '../local/db-state';
-import { readKeyMessage, keyMessage } from './master-key';
+import { KeyNoReplyError, readKeyMessage, keyMessage } from './master-key';
 import { SealError, newMasterKey, openText, scramVerifier, sealText } from './seal';
 import { KeyUnavailableError, SecretStoreError, sealedStore } from './store';
 
@@ -101,4 +101,10 @@ test('a Windows profile whose protection key never arrives gets its own error, n
   const file = path.join(folder(t), 'secrets.sealed.json');
   const store = sealedStore(file, () => Promise.reject(new Error('the Renaski app did not hand over the protection key')), path.join(path.dirname(file), 'secrets.json'));
   await assert.rejects(store.get('ai-keys'), (err: unknown) => err instanceof KeyUnavailableError && err instanceof SecretStoreError);
+});
+
+test('a launcher that never answers is reported with its diagnostic code, never a generic or a silent failure', async (t) => {
+  const file = path.join(folder(t), 'secrets.sealed.json');
+  const store = sealedStore(file, () => Promise.reject(new KeyNoReplyError('the Renaski launcher did not answer within 60 seconds')), path.join(path.dirname(file), 'secrets.json'));
+  await assert.rejects(store.get('ai-keys'), (err: unknown) => err instanceof KeyUnavailableError && (err as KeyUnavailableError).diagnosticCode === 'KEY-NO-REPLY');
 });

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
-import { MasterKeyError, answerKeyRequests, waitForKey, type KeyChannel } from './master-key';
+import { KEY_REPLY_GUARD_MS, KeyNoReplyError, MasterKeyError, answerKeyRequests, waitForKey, type KeyChannel } from './master-key';
 import { isLauncherMessage } from '../local/supervise';
 import { newMasterKey } from './seal';
 
@@ -168,4 +168,23 @@ test('a launcher answers each request with its own id and the key, ignores its o
   answerKeyRequests(none, undefined, 'test');
   none.emitter.emit('message', { type: 'secret-key-request', requestId: 'def' });
   assert.deepEqual(none.sent, [{ type: 'secret-key', requestId: 'def', refused: 'no protection key' }]);
+});
+
+test('a launcher that stays connected but never answers ends the wait with a coded error, after the guard', async () => {
+  assert.equal(KEY_REPLY_GUARD_MS, 60_000);
+  const channel = fakeChannel();
+  const started = Date.now();
+  const wait = waitForKey(channel, 80);
+  await assert.rejects(wait, (err: unknown) => err instanceof KeyNoReplyError && err.code === 'KEY-NO-REPLY' && err.message.includes('did not answer'));
+  assert.ok(Date.now() - started >= 75, 'it waited the whole guard, not less');
+});
+
+test('a reply that arrives inside the guard still wins, and the guard does not fire afterwards', async () => {
+  const channel = fakeChannel();
+  const key = newMasterKey();
+  const wait = waitForKey(channel, 200);
+  const { requestId } = channel.sent[0] as { requestId: string };
+  channel.emitter.emit('message', { type: 'secret-key', requestId, key: key.toString('base64') });
+  assert.deepEqual(await wait, key);
+  await new Promise((r) => setTimeout(r, 260));
 });

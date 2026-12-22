@@ -36,6 +36,8 @@ export class SecretStoreError extends Error {
 /** The protection key did not reach this process (a Windows profile): nothing can be opened until Renaski restarts. */
 export class KeyUnavailableError extends SecretStoreError {
   override name = 'KeyUnavailableError';
+  /** Set when the launcher never answered: a code the person can report. Never the key. */
+  diagnosticCode?: string;
 }
 
 export type SecretStoreKind = 'keychain' | 'sealed' | 'file' | 'memory';
@@ -263,7 +265,9 @@ export function sealedStore(file: string, key: () => Promise<Buffer>, unprotecte
     try {
       return await key();
     } catch (err) {
-      throw new KeyUnavailableError(err instanceof Error ? err.message : 'no protection key');
+      const unavailable = new KeyUnavailableError(err instanceof Error ? err.message : 'no protection key');
+      if ((err as { code?: unknown }).code === 'KEY-NO-REPLY') unavailable.diagnosticCode = 'KEY-NO-REPLY';
+      throw unavailable;
     }
   }
   return {

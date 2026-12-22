@@ -128,6 +128,7 @@
   "http.malformedBody": "Corps de la requête mal formé",
   "http.serverError": "Erreur interne du serveur",
   "http.keyUnavailable": "Renaski ne peut pas ouvrir ses données protégées pour le moment. Quittez Renaski complètement, puis relancez-le.",
+  "http.keyNoReply": "Le lanceur de Renaski n'a pas répondu pendant 60 secondes. Signalez ce code au support ; rien n'a été modifié.",
   "overview.someSetupStepsAreStill": "Il reste des étapes de configuration initiale",
   "overview.finishSetup": "Terminer la configuration initiale",
   "overview.pipelinePaused": "Collecte en pause",

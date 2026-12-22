@@ -128,6 +128,7 @@
   "http.malformedBody": "Некоректне тіло запиту",
   "http.serverError": "Внутрішня помилка сервера",
   "http.keyUnavailable": "Renaski зараз не може відкрити свої захищені дані. Повністю закрийте Renaski і запустіть його знову.",
+  "http.keyNoReply": "Лаунчер Renaski не відповідав 60 секунд. Передайте цей код підтримці; нічого не змінено.",
   "overview.someSetupStepsAreStill": "Деякі кроки налаштування ще не завершено",
   "overview.finishSetup": "Завершити налаштування",
   "overview.pipelinePaused": "Збір вакансій на паузі",

@@ -16,6 +16,18 @@ export class MasterKeyError extends Error {
   override name = 'MasterKeyError';
 }
 
+/**
+ * The launcher stayed connected and did not answer within the guard. Rare and explicit: a diagnostic code the person can
+ * report. It is not a normal start-up race, which the reply's own id already covers.
+ */
+export class KeyNoReplyError extends MasterKeyError {
+  override name = 'KeyNoReplyError';
+  readonly code = 'KEY-NO-REPLY';
+}
+
+/** The longest a process waits for the launcher's answer. A guard against a launcher that is alive but stuck, never a race timer. */
+export const KEY_REPLY_GUARD_MS = 60_000;
+
 /** The key out of a `secret-key` message, or null when it is not one of the right length. */
 export function readKeyMessage(message: unknown): Buffer | null {
   if (!isLauncherMessage(message, 'secret-key')) return null;
@@ -62,7 +74,7 @@ function traceKey(text: string): void {
  * key or with the reason it has none, and a launcher that is gone ends the wait by disconnect. A process whose event
  * loop is busy gets its reply when the loop is free again; a late reply is still the answer, never a failure.
  */
-export function waitForKey(channel: KeyChannel | undefined): Promise<Buffer> {
+export function waitForKey(channel: KeyChannel | undefined, guardMs = KEY_REPLY_GUARD_MS): Promise<Buffer> {
   const started = Date.now();
   return new Promise<Buffer>((resolve, reject) => {
     if (!channel || typeof channel.send !== 'function') {
@@ -71,8 +83,15 @@ export function waitForKey(channel: KeyChannel | undefined): Promise<Buffer> {
     }
     const requestId = randomUUID();
     let finished = false;
+    const guard = setTimeout(() => {
+      if (finished) return;
+      finish();
+      traceKey(`the launcher did not answer within ${guardMs} ms`);
+      reject(new KeyNoReplyError(`the Renaski launcher did not answer within ${Math.round(guardMs / 1000)} seconds`));
+    }, guardMs);
     const finish = (): void => {
       finished = true;
+      clearTimeout(guard);
       // Not at once: what was queued behind the reply is delivered in this same turn, and it is kept, not lost.
       setImmediate(() => {
         channel.off('message', onMessage);
