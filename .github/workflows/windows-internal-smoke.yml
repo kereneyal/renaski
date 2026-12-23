@@ -6,6 +6,8 @@ name: Windows internal packaging smoke
 # artifact, and publishes nothing. A passing run is not Windows acceptance: the clean
 # Windows 11 x64 machine in docs/windows.md is still required.
 on:
+  # The internal installer is built only on request (one run, a private artifact); the unpacked check runs on each change.
+  workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/windows-internal-smoke.yml
@@ -45,17 +47,42 @@ jobs:
           npm run lint:types
           npm run typecheck --prefix desktop
       - name: Focused tests for the build
-        run: npx tsx --test src/packaging/win-build-guard.test.ts src/packaging/win-payload.test.ts src/packaging/win-record.test.ts src/sbom/win-inventory.test.ts
+        run: npx tsx --test src/packaging/win-build-guard.test.ts src/packaging/win-payload.test.ts src/packaging/win-record.test.ts src/packaging/win-prereq.test.ts src/packaging/win-internal.test.ts src/sbom/win-inventory.test.ts
       - name: Pin npm to the project's packageManager
         run: npm install -g npm@11.19.1
+      - name: Fetch and verify the official prerequisite (temp, removed at the end)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = (Get-Content -Raw (Join-Path $env:GITHUB_WORKSPACE 'third-party/windows/record.json') | ConvertFrom-Json).msvcRuntime.source
+          $dir = Join-Path $env:RUNNER_TEMP 'vc-prereq'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $exe = Join-Path $dir 'vc_redist.x64.exe'
+          Invoke-WebRequest -Uri $src.url -OutFile $exe -MaximumRedirection 5 -UseBasicParsing
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+          if ($hash -ne $src.sha256) { throw "sha256 $hash does not match the record" }
+          $vi = (Get-Item $exe).VersionInfo
+          if ($vi.FileVersion -ne $src.version) { throw "FileVersion $($vi.FileVersion) does not match the record $($src.version)" }
+          $sig = Get-AuthenticodeSignature -FilePath $exe
+          if ($sig.Status -ne 'Valid') { throw "Authenticode status is $($sig.Status)" }
+          if ($sig.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation,*') { throw 'Authenticode subject is not Microsoft Corporation' }
+          "verified: sha256 $hash, FileVersion $($vi.FileVersion), Authenticode Valid, Microsoft Corporation"
       - name: Build the unpacked app (no installer, publish never)
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'renaski-internal-build'
           # CI has no personal private terms, so the privacy scan runs on an explicit synthetic placeholder: it is
           # labelled synthetic in the build output, and it clears nothing.
-          npm run desktop:build:win -- --source "$env:GITHUB_WORKSPACE" --out "$out" --unpacked-only --synthetic-terms "ci-smoke-placeholder-term"
+          $prereq = Join-Path $env:RUNNER_TEMP 'vc-prereq\vc_redist.x64.exe'
+          npm run desktop:build:win -- --source "$env:GITHUB_WORKSPACE" --out "$out" --unpacked-only --prerequisite "$prereq" --synthetic-terms "ci-smoke-placeholder-term"
           if ($LASTEXITCODE -ne 0) { throw "desktop:build:win exited $LASTEXITCODE" }
+      - name: Remove the prerequisite copy (always)
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'vc-prereq'
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+          "temp prerequisite removed: $(-not (Test-Path $dir))"
       - name: Inventory (nothing uploaded)
         shell: pwsh
         run: |
@@ -79,6 +106,78 @@ jobs:
           "dlls checked: $($dlls.Count); no vcruntime or msvcp file in the payload"
           $files = (Get-ChildItem -Path $out -Recurse -File | Measure-Object -Property Length -Sum)
           "unpacked files: $($files.Count), total $($files.Sum) bytes"
+
+  # Owner-approved internal test only: one private installer for a manual Windows x64 check. No privacy scan
+  # (--internal-test), no signing, no publishing; the artifact is private and kept for two days.
+  internal-test-installer:
+    name: Windows x64 INTERNAL TEST installer (private artifact, never publishable)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Pin npm to the project's packageManager
+        run: npm install -g npm@11.19.1
+      - name: Fetch and verify the official prerequisite (temp, removed at the end)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = (Get-Content -Raw (Join-Path $env:GITHUB_WORKSPACE 'third-party/windows/record.json') | ConvertFrom-Json).msvcRuntime.source
+          $dir = Join-Path $env:RUNNER_TEMP 'vc-prereq'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $exe = Join-Path $dir 'vc_redist.x64.exe'
+          Invoke-WebRequest -Uri $src.url -OutFile $exe -MaximumRedirection 5 -UseBasicParsing
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+          if ($hash -ne $src.sha256) { throw "sha256 $hash does not match the record" }
+          $vi = (Get-Item $exe).VersionInfo
+          if ($vi.FileVersion -ne $src.version) { throw "FileVersion $($vi.FileVersion) does not match the record $($src.version)" }
+          $sig = Get-AuthenticodeSignature -FilePath $exe
+          if ($sig.Status -ne 'Valid') { throw "Authenticode status is $($sig.Status)" }
+          if ($sig.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation,*') { throw 'Authenticode subject is not Microsoft Corporation' }
+          "verified: sha256 $hash, FileVersion $($vi.FileVersion), Authenticode Valid, Microsoft Corporation"
+      - name: Build the INTERNAL TEST installer (--internal-test, no privacy scan)
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'renaski-internal-installer'
+          $prereq = Join-Path $env:RUNNER_TEMP 'vc-prereq\vc_redist.x64.exe'
+          npm run desktop:build:win -- --source "$env:GITHUB_WORKSPACE" --out "$out" --prerequisite "$prereq" --internal-test
+          if ($LASTEXITCODE -ne 0) { throw "desktop:build:win exited $LASTEXITCODE" }
+      - name: Collect only the internal test files (no unpacked app, no build tree)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'renaski-internal-installer'
+          $pub = Join-Path $env:RUNNER_TEMP 'internal-test-publish'
+          New-Item -ItemType Directory -Path $pub | Out-Null
+          Get-ChildItem -Path $out -File | Where-Object { $_.Name -like 'INTERNAL-TEST-*' -or $_.Name -eq 'SHA256SUMS' } | Copy-Item -Destination $pub
+          Copy-Item -Path (Join-Path $out 'reports') -Destination $pub -Recurse
+          $files = @(Get-ChildItem -Path $pub -Recurse -File)
+          if (-not ($files | Where-Object { $_.Name -like 'INTERNAL-TEST-ONLY_*.exe' })) { throw 'no INTERNAL-TEST-ONLY installer was made' }
+          $files | ForEach-Object { "$($_.FullName.Substring($pub.Length)) $($_.Length) bytes" }
+      - name: Remove the prerequisite copy (always)
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'vc-prereq'
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
+          "temp prerequisite removed: $(-not (Test-Path $dir))"
+      - name: Upload the private internal test artifact (2 days)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: renaski-internal-test-only-win-x64
+          path: ${{ runner.temp }}/internal-test-publish
+          if-no-files-found: error
+          retention-days: 2
 
   # Facts for the Microsoft runtime licence record only: the official redistributable is downloaded into a
   # per-run temp folder, its hash, version and Authenticode signature are logged, and /layout (no /install,

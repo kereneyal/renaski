@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono';
 import { desktopMode } from '../local/desktop-mode';
 import { logger } from '../logger';
-import { desktopAccessDecision, isDesktopToken, type DesktopAccess } from './desktop-access';
+import { DESKTOP_HOST, desktopAccessDecision, isDesktopToken, type DesktopAccess } from './desktop-access';
 
 /*
  * The desktop access guard's state and middleware (ADR 1064, P1-2). The
@@ -52,12 +52,17 @@ export function desktopGuard(): MiddlewareHandler {
     );
     if (!verdict.ok) {
       // The rule and the path, never a header's value: the cookie is the token.
-      logger.warn({ method: c.req.method, path: c.req.path, reason: verdict.reason }, 'web: desktop request refused');
+      const origin = c.req.header('origin');
+      // The kind of origin only, never its value: a foreign origin and the opaque "null" are told apart in the log.
+      const originKind = origin === undefined ? 'absent' : origin === 'null' ? 'null' : origin === `http://${DESKTOP_HOST}:${access?.port}` ? 'expected' : 'other';
+      logger.warn({ method: c.req.method, path: c.req.path, reason: verdict.reason, originKind }, 'web: desktop request refused');
       return c.body(null, verdict.status, { 'Cache-Control': 'no-store' });
     }
     await next();
     // What the app's window loads never tells another site where it came from, and is never framed by one.
-    c.header('Referrer-Policy', 'no-referrer');
+    // same-origin, not no-referrer: a form POST from a page with no-referrer is sent with Origin: null, and the window's own
+    // locale form was then refused as a foreign origin. Referrers still never leave for another site.
+    c.header('Referrer-Policy', 'same-origin');
     c.header('X-Frame-Options', 'DENY');
     c.header('Cross-Origin-Resource-Policy', 'same-origin');
   };

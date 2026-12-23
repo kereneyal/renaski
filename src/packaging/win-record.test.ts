@@ -11,6 +11,8 @@ const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'third-party/windows/rec
 function cleared(extra: Record<string, unknown>) {
   const r = structuredClone(base);
   r.msvcRuntime.redistribution.ownerLicence = { edition: 'Visual Studio Community 2022 (individual licensed user)', declared: '2026-12-20' };
+  r.msvcRuntime.redistribution.packageLicence = 'synthetic licence';
+  r.msvcRuntime.redistribution.pendingVerification = [];
   r.msvcRuntime.redistribution.notice = 'notice text';
   Object.assign(r.msvcRuntime.redistribution, extra);
   return parseWindowsRecord(JSON.stringify(r));
@@ -38,4 +40,24 @@ test('the two pending markers survive parsing, so the gate sees them', () => {
 test('with nothing pending and the licence and notice recorded, the runtime gate is open', () => {
   assert.deepEqual(runtimeProblems(cleared({ packageLicence: 'verified', pendingVerification: [] })), []);
   assert.deepEqual(runtimeProblems(cleared({})), []);
+});
+
+test('the committed record opens the bootstrapper route on the observed package, with nothing pending', () => {
+  const r = parseWindowsRecord(JSON.stringify(base));
+  assert.equal(r.msvcRuntime.redistribution.packageLicence, 'Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025');
+  assert.deepEqual(r.msvcRuntime.redistribution.pendingVerification, []);
+  assert.deepEqual(runtimeProblems(r), []);
+  assert.equal(r.msvcRuntime.source.resolvedUrl, 'https://download.visualstudio.microsoft.com/download/pr/c5d455ba-0384-409f-a5c4-c8faba4b0205/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe');
+});
+
+test('the installer shows the Microsoft terms link and the runtime notice before it installs', () => {
+  const licence = fs.readFileSync(path.join(ROOT, 'desktop/nsis/license.txt'), 'utf8');
+  assert.match(licence, /https:\/\/visualstudio\.microsoft\.com\/license-terms\/vs2026-ga-visualcpp-v14-redist-runtime\//);
+  assert.match(licence, /vc_redist\.x64\.exe, version 14\.52\.37025\.0/);
+  assert.match(licence, /not already installed/);
+  assert.match(licence, /"I Agree"/);
+  const config = fs.readFileSync(path.join(ROOT, 'desktop/electron-builder.win.config.cjs'), 'utf8');
+  assert.match(config, /license: path\.join\(__dirname, 'nsis', 'license\.txt'\)/);
+  assert.match(config, /perMachine: false/);
+  assert.match(config, /allowElevation: false/);
 });

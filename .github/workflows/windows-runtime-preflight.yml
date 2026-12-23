@@ -1,0 +1,68 @@
+name: Windows runtime package preflight (metadata only)
+
+# A one-off evidence run for the Microsoft Visual C++ Redistributable x64 bootstrapper. It downloads the
+# official file from its official link into a temporary folder, reads its metadata, and deletes everything.
+# It does not run, install, extract, or attach the package; it builds nothing and uploads nothing. The record
+# and the runtime gate are not touched. Triggered only by changes to this file.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-runtime-preflight.yml
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Microsoft VC++ bootstrapper metadata (temp only)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Download, read metadata, delete (temp only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $rec = (Get-Content -Raw (Join-Path $env:GITHUB_WORKSPACE 'third-party/windows/record.json') | ConvertFrom-Json).msvcRuntime.source
+          $tmp = Join-Path $env:RUNNER_TEMP ('vc-preflight-' + [guid]::NewGuid().ToString('N'))
+          $exe = Join-Path $tmp 'vc_redist.x64.exe'
+          try {
+            New-Item -ItemType Directory -Path $tmp | Out-Null
+            # Follow redirects; print the final address. Nothing in the file is executed.
+            $final = & curl.exe -sSL --fail -o $exe -w '%{url_effective}' $rec.url
+            if ($LASTEXITCODE -ne 0) { throw "download failed (curl exit $LASTEXITCODE)" }
+            "requested url: $($rec.url)"
+            "final url after redirects: $final"
+            $host_ = ([uri]$final).Host
+            "final host: $host_"
+            if ($host_ -notmatch '(^|\.)microsoft\.com$') { throw "final host $host_ is not within microsoft.com" }
+
+            $item = Get-Item $exe
+            "size bytes: $($item.Length)"
+            $sha = (Get-FileHash -Algorithm SHA256 -Path $exe).Hash.ToLower()
+            "sha256: $sha"
+            "record sha256: $($rec.sha256)"
+            "FileVersion: $($item.VersionInfo.FileVersion)"
+            "ProductVersion: $($item.VersionInfo.ProductVersion)"
+            "record version: $($rec.version)"
+
+            $sig = Get-AuthenticodeSignature -FilePath $exe
+            "Authenticode status: $($sig.Status)"
+            "Authenticode subject: $($sig.SignerCertificate.Subject)"
+            "Authenticode issuer: $($sig.SignerCertificate.Issuer)"
+            $ts = $sig.TimeStamperCertificate
+            "Authenticode timestamp: $(if ($ts) { $ts.Subject + ' (valid from ' + $ts.NotBefore.ToString('u') + ')' } else { 'none' })"
+
+            if ($sha -ne $rec.sha256) { throw 'sha256 differs from the record' }
+            if ($item.VersionInfo.FileVersion -ne $rec.version) { throw 'FileVersion differs from the record' }
+            if ($sig.Status -ne 'Valid') { throw "Authenticode status is $($sig.Status)" }
+            if ($sig.SignerCertificate.Subject -notlike 'CN=Microsoft Corporation,*') { throw 'Authenticode subject is not Microsoft Corporation' }
+            'preflight: all checks passed'
+          } finally {
+            if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+            $removed = -not (Test-Path $tmp)
+            "temporary files removed: $removed"
+            if (-not $removed) { throw 'temporary folder was not removed' }
+          }

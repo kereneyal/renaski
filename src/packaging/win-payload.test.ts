@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +9,7 @@ import { forbiddenPath } from './rules';
 import { syntheticPe, syntheticVersion } from './win-fixtures';
 import { planWinPrune, unresolvedImports } from './win-postgres';
 import { WinPayloadError, addMsvcRuntime, appImportProblems } from './win-postgres-io';
-import { parseWindowsRecord, runtimeFileProblems, runtimeProblems } from './win-record';
+import { parseWindowsRecord } from './win-record';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -75,28 +74,13 @@ test('an unpacked app: a missing DLL, another architecture and a false .dll are 
   assert.throws(() => appImportProblems(app, native), WinPayloadError);
 });
 
-test('the Microsoft runtime stays out until the licence is on record, and then only the recorded bytes get in', (t) => {
-  assert.ok(runtimeProblems(record).some((p) => /licensed Visual Studio users/.test(p)), 'today it is blocked');
+test('the local DLL route is closed: no runtime file is copied, whatever the record says', (t) => {
   const native = folder(t);
   fs.mkdirSync(path.join(native, 'bin'));
   const from = folder(t);
-  assert.throws(() => addMsvcRuntime(native, record, from), /licensed Visual Studio users/);
-
-  const file = syntheticPe(['kernel32.dll'], { signed: true });
-  const sha256 = createHash('sha256').update(file).digest('hex');
-  const allowed = structuredClone(record);
-  allowed.msvcRuntime.redistribution.ownerLicence = { edition: 'synthetic edition', declared: '2000-01-01' };
-  allowed.msvcRuntime.redistribution.notice = 'synthetic notice';
-  allowed.msvcRuntime.files = [{ ...allowed.msvcRuntime.files[1]!, sha256 }];
-  assert.throws(() => addMsvcRuntime(native, allowed, from), /is missing/);
   fs.writeFileSync(path.join(from, 'vcruntime140.dll'), syntheticPe(['user32.dll'], { signed: true }));
-  assert.throws(() => addMsvcRuntime(native, allowed, from), /is not the recorded/);
-  assert.deepEqual(fs.readdirSync(path.join(native, 'bin')), []);
-  fs.writeFileSync(path.join(from, 'vcruntime140.dll'), file);
-  addMsvcRuntime(native, allowed, from);
-  assert.deepEqual(fs.readFileSync(path.join(native, 'bin', 'vcruntime140.dll')), file);
-  assert.match(runtimeFileProblems(allowed, [{ name: 'vcruntime140.dll', sha256, machine: 'x64', signed: false }]).join(), /not a signed x64/);
-  assert.match(runtimeFileProblems(allowed, [{ name: 'vcruntime140.dll', sha256, machine: 'x64', signed: true }, { name: 'ucrtbase.dll', sha256, machine: 'x64', signed: true }]).join(), /not a recorded runtime file/);
+  assert.throws(() => addMsvcRuntime(native, record, from), /DLL route is closed/);
+  assert.deepEqual(fs.readdirSync(path.join(native, 'bin')), [], 'nothing copied');
 });
 
 test('SQL: the Windows bundle’s own scripts pass, and nothing else does', () => {

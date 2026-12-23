@@ -54,11 +54,18 @@
     "redistribution": {
       "documents": [
         "https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files",
-        "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution"
+        "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution",
+        "https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution",
+        "https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/"
       ],
       "condition": "Microsoft's documentation limits distribution of the Visual C++ runtime, individual files included, to licensed Visual Studio users, unmodified, under the Visual Studio licence terms.",
-      "ownerLicence": null,
-      "notice": null
+      "ownerLicence": {
+        "edition": "Visual Studio Community 2026, Stable 18.13.2 (individual licensed user)",
+        "declared": "2026-12-21"
+      },
+      "notice": "Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64 (vc_redist.x64.exe, version 14.52.37025.0), unmodified from Microsoft, and runs it only when that runtime or a newer one is not installed. Microsoft's licence terms: https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ . Microsoft does not endorse Renaski.",
+      "packageLicence": "Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025",
+      "pendingVerification": []
     }
   },
   "openForRelease": [

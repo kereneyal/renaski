@@ -127,6 +127,8 @@
   "http.notFound": "לא נמצא",
   "http.malformedBody": "גוף הבקשה פגום",
   "http.serverError": "שגיאת שרת פנימית",
+  "http.keyUnavailable": "רנסקי לא יכולה לפתוח כרגע את הנתונים המוגנים שלה. סגרו את רנסקי לגמרי והפעילו אותה מחדש.",
+  "http.keyNoReply": "מפעיל רנסקי לא השיב במשך 60 שניות. מסרו את הקוד הזה לתמיכה; דבר לא שונה.",
   "overview.someSetupStepsAreStill": "חלק משלבי ההגדרה הראשונית עדיין פתוחים",
   "overview.finishSetup": "השלמת ההגדרה הראשונית",
   "overview.pipelinePaused": "איסוף המשרות מושהה",

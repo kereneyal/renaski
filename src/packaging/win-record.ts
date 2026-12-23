@@ -56,25 +56,16 @@ export function runtimeProblems(record: WindowsRecord): string[] {
   return problems;
 }
 
-/** Holds runtime files to the record: exactly these, byte for byte. */
-export function runtimeFileProblems(record: WindowsRecord, files: readonly { name: string; sha256: string; machine: string | null; signed: boolean }[]): string[] {
-  const problems: string[] = [];
-  for (const want of record.msvcRuntime.files) {
-    const have = files.find((f) => f.name.toLowerCase() === want.name);
-    if (!have) problems.push(`${want.name} is missing`);
-    else if (have.sha256 !== want.sha256) problems.push(`${want.name} is not the recorded ${want.version}`);
-    else if (have.machine !== 'x64' || !have.signed) problems.push(`${want.name} is not a signed x64 library`);
-  }
-  for (const f of files) if (!record.msvcRuntime.files.some((w) => w.name === f.name.toLowerCase())) problems.push(`${f.name} is not a recorded runtime file`);
-  return problems;
-}
-
 export interface InstallerRequest {
   unpackedOnly: boolean;
   syntheticTerms: boolean;
   platform: NodeJS.Platform;
   arch: string;
   msvcRuntime: string | undefined;
+  /** The verified vc_redist.x64.exe to run as the Microsoft prerequisite. */
+  prerequisite?: string | undefined;
+  /** The internal test build: an installer for a private check, with no privacy scan. Never publishable. */
+  internalTest?: boolean;
 }
 
 /**
@@ -83,11 +74,16 @@ export interface InstallerRequest {
  * verification alone, never for an installer, even an internal one.
  */
 export function installerRefusal(record: WindowsRecord, request: InstallerRequest): string | null {
+  if (request.internalTest) {
+    if (request.unpackedOnly) return '--internal-test makes an installer only; it is not combined with --unpacked-only';
+    if (request.syntheticTerms) return '--internal-test and --synthetic-terms cannot be combined';
+  }
   if (request.unpackedOnly) return null;
   if (request.syntheticTerms) return '--synthetic-terms clears nothing, so it is for --unpacked-only alone: an installer is made only after the privacy gate ran with the real private terms';
   if (request.platform !== 'win32' || request.arch !== 'x64') return 'the installer is made on Windows x64 only; --unpacked-only does the rest here';
   const runtime = runtimeProblems(record);
   if (runtime.length > 0) return `no installer can be made yet: ${runtime.join('; ')}`;
-  if (!request.msvcRuntime) return '--msvc-runtime must name the x64 runtime folder of the licensed Visual Studio';
+  if (request.msvcRuntime) return '--msvc-runtime is refused: the local DLL route is closed; the installer runs Microsoft\'s own installer as a prerequisite';
+  if (!request.prerequisite) return '--prerequisite must name the verified vc_redist.x64.exe';
   return null;
 }

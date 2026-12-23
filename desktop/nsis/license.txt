@@ -1,0 +1,15 @@
+Renaski - notice before installation
+
+Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64
+(vc_redist.x64.exe, version 14.52.37025.0), included unmodified from Microsoft.
+
+The installer runs Microsoft's installer only if the Microsoft Visual C++ Runtime (x64) version
+14.52.37025.0 or newer is not already installed. Microsoft's installer is provided and installed by
+Microsoft, not by Renaski, and it asks for administrator permission (UAC) itself. Renaski does not
+claim that Microsoft endorses Renaski.
+
+The Microsoft licence terms for this installer are at:
+https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/
+
+Click "I Agree" only if you accept those Microsoft terms for the installer. Renaski itself is installed
+for the current user only and needs no administrator rights.
