@@ -9,6 +9,7 @@ import { AtsType, CronRunStatus } from '../../generated/prisma/client';
 import type { Prisma } from '../../generated/prisma/client';
 import { z } from 'zod';
 import { logger } from '../../logger';
+import { loadLocalSetup } from '../../local-ai/store';
 import { FitWeightsSchema } from '../../fit/weighted';
 import { requestWeightsChange } from '../../fit/store';
 import { pendingApprovalOf } from '../../approvals/store';
@@ -23,6 +24,8 @@ import {
   getPackSettings,
   getSchedule,
   getGmailScanConfig,
+  getInstanceId,
+  markGmailManualScanOk,
   getSettings,
   listActiveNotificationTargets,
   listNotificationTargets,
@@ -54,9 +57,11 @@ import {
   getSourceKeys,
   setSourceKey,
   setSchedule,
+  getDisplaySettings,
   setGmailScanConfig,
   setEmployerMode,
   setLocale,
+  setPreferredName,
   setScreeningRetentionDays,
   SCREENING_RETENTION_DAYS,
   SETTINGS_ID,
@@ -67,6 +72,8 @@ import { applicantNotice, LEGAL_NOTE } from '../../screening/notice';
 import { config, setInEnv } from '../../config';
 import { ALL_DAYS, MAX_DIGEST_HOURS, ScheduleSchema, describeSchedule, parseSchedule } from '../../user-schedule';
 import { canonicalZone, readZone, timeZoneChoices } from '../time-zones';
+import { cleanTypedName } from '../greeting';
+import { loadGreetingNames } from '../greeting-source';
 import { loadHeldLine, loadNextCheck } from '../schedule-view';
 import { alertsSwitchedLine } from '../held-line';
 import {
@@ -201,7 +208,20 @@ import { initialGmailQuery } from '../../mail/gmail-config';
 import { refreshGmailAccessToken } from '../../mail/gmail-token';
 import { readGmailForReview } from '../../mail/gmail-read';
 import { GmailReadError } from '../../mail/gmail-read';
-import { gmailReviewItems, setGmailReviewItems } from '../../mail/gmail-review-session';
+import { GmailReviewItemPage, type GmailReviewItemState } from '../pages/gmail-review-item';
+import { openStoredReviewItem } from '../../mail/gmail-review-open';
+import { automaticState, GMAIL_DAILY_HOUR } from '../../mail/gmail-daily';
+import { findReviewRowKey, listReviewRows, markReviewListSeen, reviewListSummary, saveReviewRows, toReviewRow } from '../../mail/gmail-review-store';
+import { lastGmailDailyRun } from '../../jobs/gmail-daily-job';
+import { GMAIL_AUTO_IMPORT_ENABLED } from '../../mail/gmail-import-policy';
+import { readImportSettings } from '../../mail/gmail-import-store';
+import { applyImportSettings } from '../../mail/gmail-import-settings';
+import { senderSupport } from '../../mail/gmail-import-plan';
+import { wireRunDeps } from '../../mail/gmail-import-production';
+import { previewImport } from '../../mail/gmail-import-run';
+import { approvePreview, importPanelView, revokeApproval, storePreview, type ImportPanelView } from '../../mail/gmail-import-approval';
+import { approveReasonText } from '../pages/gmail-import-approval';
+import { config as workerConfig } from '../../config';
 import { extractCandidates } from '../../mail/extract';
 import { stashMails, type MailFile } from '../mail-stash';
 import { suggestApplicationMatches } from '../../mail/application-match';
@@ -448,6 +468,8 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
   };
   const aiBudget = { cents: settings.aiBudgetCents, billedThisMonthMicro: billedMonth };
   const adaptiveAi = await getAdaptiveAi();
+  // One local request and two read-only system questions, on the AI tab alone (ADR 1072).
+  const localAiSetup = tab === 'ai' ? await loadLocalSetup() : null;
   return {
     telegramEnabled: settings.telegramEnabled,
     classifierMode: settings.classifierMode,
@@ -461,6 +483,7 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
     reapplyDays: settings.reapplyDays,
     fitWeights: { weights: await getFitWeights(), pendingId: (await pendingApprovalOf('scoring.weights.change'))?.id ?? null },
     dashboard: { url: settings.dashboardUrl, here },
+    greetingNames: tab === 'general' ? await loadGreetingNames() : { typed: null, fromResume: null },
     pack: parsePackSettings(settings.pack),
     loginItem: loginItemState(),
     updates: {
@@ -486,6 +509,7 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
     aiStatus,
     aiBudget,
     adaptiveAi,
+    localAiSetup,
     targets: targets.map((target) => ({
       id: target.id,
       name: target.name,
@@ -567,20 +591,31 @@ settingsRoute.get('/settings', async (c) => {
   );
 });
 
-settingsRoute.get('/settings/gmail', async (c) => {
-  const [config, connection, clientSecret, applications] = await Promise.all([
+/** The Gmail settings page. `invalid` re-renders it with the typed sender list kept; only a visit (not a refused save) marks the review list seen. */
+async function gmailSettingsPage(c: Context, invalid?: { text: string; badLines: number[] }) {
+  const now = new Date();
+  const [config, connection, clientSecret, lastDaily, review] = await Promise.all([
     getGmailScanConfig(),
     gmailConnectionStatus(),
     getGmailClientSecret(),
-    prisma.job.findMany({ where: { pipelineStage: { not: null } }, select: { id: true, title: true, employer: true }, take: 500 }),
+    lastGmailDailyRun(),
+    reviewListSummary(now),
   ]);
-  const items = gmailReviewItems();
-  const suggestions = new Map(items.filter((item) => item.review.kind === 'application_received' || item.review.kind === 'rejection').map((item) => [
-    item.gmailId,
-    suggestApplicationMatches(item.mail.subject, item.mail.text, applications.map((job) => ({ id: job.id, title: job.title, company: job.employer }))).map((match) => ({ ...match, title: applications.find((job) => job.id === match.id)?.title ?? '', company: applications.find((job) => job.id === match.id)?.employer ?? null })),
-  ]));
-  return c.html(<GmailSettingsPage config={config} connection={connection} hasClientSecret={clientSecret !== null} items={items} suggestions={suggestions} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, { 'Set-Cookie': clearFlashCookie() });
-});
+  // Counted above before the page is marked seen, so "new since your last visit" is what it was on arrival.
+  if (!invalid) await markReviewListSeen(now);
+  const automatic = {
+    state: automaticState(config, connection.connected),
+    hour: GMAIL_DAILY_HOUR,
+    timezone: workerConfig.TZ,
+    last: lastDaily,
+    review,
+  };
+  const rows = await listReviewRows(now);
+  const importPanel = { ...(await importPanelState(config.query.trim(), now)), ...(invalid ? { badLines: invalid.badLines, typed: invalid.text } : {}) };
+  return <GmailSettingsPage config={config} connection={connection} hasClientSecret={clientSecret !== null} rows={rows} automatic={automatic} flash={parseFlashCookie(c.req.header('cookie'))} importPanel={importPanel} />;
+}
+
+settingsRoute.get('/settings/gmail', async (c) => c.html(await gmailSettingsPage(c), 200, { 'Set-Cookie': clearFlashCookie() }));
 
 settingsRoute.post('/settings/gmail/scan', async (c) => {
   const [config, credential, clientSecret] = await Promise.all([getGmailScanConfig(), getGmailCredential(), getGmailClientSecret()]);
@@ -589,7 +624,13 @@ settingsRoute.post('/settings/gmail/scan', async (c) => {
   try {
     const accessToken = await refreshGmailAccessToken(credential.clientId, clientSecret, credential.refreshToken);
     const items = await readGmailForReview(accessToken, config, query);
-    setGmailReviewItems(items);
+    // Written only after the read succeeds, so a failed read leaves the earlier results as they were.
+    const instanceId = await getInstanceId();
+    const finished = new Date();
+    // Only metadata is kept. The mail read here lives in this request and is dropped when it ends (ADR 1041 addendum, option A).
+    await saveReviewRows(items.map((item) => toReviewRow(instanceId, item)), finished);
+    // Only a finished, successful manual scan lets the automatic read start (ADR 1041 addendum).
+    await markGmailManualScanOk(finished);
     // Audit the read: outcome and a message count only — never a subject,
     // sender, body, snippet, message-id or token (ADR 1041, gap 1).
     await recordEvent({ actor: 'user', action: 'mailbox.read', entityType: 'gmail', details: { outcome: 'ok', messages: items.length } });
@@ -609,6 +650,108 @@ settingsRoute.post('/settings/gmail/scan', async (c) => {
   }
 });
 
+/** The approval panel's state: reads only. Without a complete consent there is nothing to approve, so the panel shows no preview. */
+async function importPanelState(query: string, now: Date) {
+  // With the flag off the page reads no import settings: on an install where the import columns are not migrated yet, the Gmail page still loads.
+  const { timezone } = await getDisplaySettings();
+  if (!GMAIL_AUTO_IMPORT_ENABLED) return { view: { status: 'none', approved: false, preview: null } as ImportPanelView, flagOn: false, query, senders: [] as string[], domains: [] as string[], consented: false, timezone, supports: {} };
+  const { settings } = await readImportSettings();
+  const view: ImportPanelView = settings.consent?.limits
+    ? await importPanelView({ query, allowlist: settings.allowlist, limits: settings.consent.limits, now })
+    : { status: 'none', approved: false, preview: null };
+  const supports = Object.fromEntries(settings.allowlist.senders.map((address) => [address, senderSupport(address)]));
+  return { view, flagOn: GMAIL_AUTO_IMPORT_ENABLED, query, senders: settings.allowlist.senders, domains: settings.allowlist.domains, consented: settings.consent !== null, timezone, supports };
+}
+
+/** Why a request was refused, in words. Unknown codes get the generic line, never the raw code. */
+function refusalText(reason: string): string {
+  const keys: Record<string, Parameters<typeof t>[0]> = {
+    'flag-off': 'gmailImport.reason.flagOff',
+    'no-consent': 'gmailImport.reason.noConsent',
+    'no-allowlist': 'gmailImport.reason.noAllowlist',
+    'not-connected': 'gmailImport.reason.notConnected',
+    'no-client-secret': 'gmailImport.reason.noClientSecret',
+    'no-profile': 'gmailImport.reason.noProfile',
+    authorization: 'gmailImport.reason.authorization',
+  };
+  const key = keys[reason];
+  return key ? t(key) : approveReasonText('generic');
+}
+
+/** Line numbers from the refused-form redirect: digits only, so nothing else reaches the page. */
+// Settings form: consent and the sender allowlist. Saves only; reads no Gmail message and starts no preview or run.
+settingsRoute.post('/settings/gmail/import/settings', async (c) => {
+  const form = await c.req.parseBody();
+  const { timezone } = await getDisplaySettings();
+  const result = await applyImportSettings({
+    flag: GMAIL_AUTO_IMPORT_ENABLED,
+    now: new Date(),
+    timezone,
+    senders: typeof form.senders === 'string' ? form.senders : '',
+    consent: form.consent === 'yes',
+  });
+  if (!result.ok) {
+    // The page is shown again with the typed list and the bad lines marked. Nothing was saved, so the status says so.
+    if (result.badLines.length > 0) return c.html(await gmailSettingsPage(c, { text: typeof form.senders === 'string' ? form.senders : '', badLines: result.badLines }), 422);
+    const message = result.reason === 'flag-off' ? t('gmailImport.off') : result.reason === 'no-senders' ? t('gmailImport.settings.needSender') : result.reason === 'too-many' ? t('gmailImport.settings.tooMany') : t('gmailImport.settings.failed');
+    return flashRedirect('/settings/gmail', 'err', message);
+  }
+  const message = result.consent === 'given' || result.consent === 'kept' ? t('gmailImport.settings.saved') : result.consent === 'withdrawn' ? t('gmailImport.settings.withdrawn') : t('gmailImport.settings.savedNoConsent');
+  return flashRedirect('/settings/gmail', 'ok', message);
+});
+
+// Preview: reads Gmail through the production wiring, and only stores the preview. Gated on the flag before any Keychain read.
+settingsRoute.post('/settings/gmail/import/preview', async () => {
+  const now = new Date();
+  if (!GMAIL_AUTO_IMPORT_ENABLED) {
+    await recordEvent({ actor: 'user', action: 'gmail.import.preview', entityType: 'gmail', details: { outcome: 'refused', reason: 'flag-off' } });
+    return flashRedirect('/settings/gmail', 'err', t('gmailImport.flash.previewRefused', { reason: refusalText('flag-off') }));
+  }
+  const wired = await wireRunDeps({ now, flag: GMAIL_AUTO_IMPORT_ENABLED });
+  if (!wired.ok) {
+    // Without consent or with an empty allowlist nothing was read, and nothing is written, not even the audit row.
+    if (wired.reason !== 'no-consent' && wired.reason !== 'no-allowlist') {
+      await recordEvent({ actor: 'user', action: 'gmail.import.preview', entityType: 'gmail', details: { outcome: 'refused', reason: wired.reason } });
+    }
+    return flashRedirect('/settings/gmail', 'err', t('gmailImport.flash.previewRefused', { reason: refusalText(wired.reason) }));
+  }
+  const result = await previewImport(wired.deps);
+  if (!result.ok) {
+    await recordEvent({ actor: 'user', action: 'gmail.import.preview', entityType: 'gmail', details: { outcome: 'refused', reason: result.reason } });
+    return flashRedirect('/settings/gmail', 'err', t('gmailImport.flash.previewRefused', { reason: refusalText(result.reason) }));
+  }
+  await storePreview({ preview: result.preview, now });
+  // Counts only: never a title, employer, address, link or body.
+  const c = result.preview.counts;
+  await recordEvent({ actor: 'user', action: 'gmail.import.preview', entityType: 'gmail', details: { outcome: 'ok', messages: c.messages, high: result.preview.wouldWrite, review: c.review, skipped: c.rejected, duplicate: c.duplicate, unresolved: result.preview.refused.unresolvedEmployer } });
+  return flashRedirect('/settings/gmail', 'ok', t('gmailImport.flash.previewMade'));
+});
+
+// Approval: records consent for exactly one stored preview. Imports nothing; no Gmail, Keychain or AI call.
+settingsRoute.post('/settings/gmail/import/approve', async (c) => {
+  const body = await c.req.parseBody();
+  const previewId = Number(typeof body.previewId === 'string' ? body.previewId : NaN);
+  const fingerprint = typeof body.fingerprint === 'string' ? body.fingerprint : '';
+  if (!Number.isInteger(previewId) || previewId <= 0 || !/^[0-9a-f]{64}$/.test(fingerprint)) {
+    await recordEvent({ actor: 'user', action: 'gmail.import.approve', entityType: 'gmail', details: { outcome: 'refused', reason: 'malformed' } });
+    return flashRedirect('/settings/gmail', 'err', t('gmailImport.flash.approveRefused', { reason: refusalText('generic') }));
+  }
+  const config = await getGmailScanConfig();
+  const result = await approvePreview({ previewId, shownFingerprint: fingerprint, query: config.query.trim(), flag: GMAIL_AUTO_IMPORT_ENABLED, now: new Date() });
+  if (!result.ok) {
+    await recordEvent({ actor: 'user', action: 'gmail.import.approve', entityType: 'gmail', details: { outcome: 'refused', reason: result.reason } });
+    return flashRedirect('/settings/gmail', 'err', t('gmailImport.flash.approveRefused', { reason: approveReasonText(result.reason) }));
+  }
+  await recordEvent({ actor: 'user', action: 'gmail.import.approve', entityType: 'gmail', details: { outcome: result.created ? 'approved' : 'already', fingerprint: fingerprint.slice(0, 12) } });
+  return flashRedirect('/settings/gmail', 'ok', t(result.created ? 'gmailImport.flash.approved' : 'gmailImport.flash.alreadyApproved'));
+});
+
+settingsRoute.post('/settings/gmail/import/revoke', async () => {
+  const removed = await revokeApproval();
+  await recordEvent({ actor: 'user', action: 'gmail.import.revoke', entityType: 'gmail', details: { removed } });
+  return flashRedirect('/settings/gmail', 'ok', t(removed > 0 ? 'gmailImport.flash.revoked' : 'gmailImport.flash.revokedNone'));
+});
+
 settingsRoute.post('/settings/gmail/disconnect', async () => {
   // Deliberately local: do not revoke at Google, exchange a token or make any
   // network request. The saved scan configuration and OAuth client setup stay.
@@ -616,20 +759,53 @@ settingsRoute.post('/settings/gmail/disconnect', async () => {
   return flashRedirect('/settings/gmail', 'ok', t('gmail.disconnectedLocally'));
 });
 
-settingsRoute.post('/settings/gmail/review-jobs', async (c) => {
-  const alerts = gmailReviewItems().filter((item) => item.review.kind === 'job_alert');
-  if (alerts.length === 0) return flashRedirect('/settings/gmail', 'err', 'אין התראות משרה זמינות לסקירה. סרוק שוב תחילה.');
-  const files: MailFile[] = alerts.map(({ mail }, index) => {
-    const found = extractCandidates(mail);
-    return {
-      name: `gmail-${index + 1}.eml`,
-      subject: mail.subject,
-      sender: mail.from?.domain ?? null,
-      date: mail.date,
-      ...found,
-      note: found.candidates.length === 0 ? 'no-links' : null,
-    };
-  });
+/** Option A: opening an item fetches its content from Gmail now. Nothing is stored; a missing message is shown as unavailable. */
+async function openReviewRow(id: number): Promise<GmailReviewItemState> {
+  const stored = await findReviewRowKey(id);
+  if (!stored) return { status: 'unavailable' };
+  const [config, credential, clientSecret, instanceId] = await Promise.all([getGmailScanConfig(), getGmailCredential(), getGmailClientSecret(), getInstanceId()]);
+  const query = initialGmailQuery(config);
+  if (!credential || !clientSecret || !query) return { status: 'not-connected' };
+  try {
+    const accessToken = await refreshGmailAccessToken(credential.clientId, clientSecret, credential.refreshToken);
+    const opened = await openStoredReviewItem({ accessToken, config, query, instanceId, msgKey: stored.msgKey });
+    await recordEvent({ actor: 'user', action: 'mailbox.read', entityType: 'gmail', details: { outcome: opened.status === 'found' ? 'ok' : 'unavailable' } });
+    if (opened.status !== 'found') return { status: 'unavailable' };
+    const applications = await prisma.job.findMany({ where: { pipelineStage: { not: null } }, select: { id: true, title: true, employer: true }, take: 500 });
+    const suggestions = opened.item.review.kind === 'application_received' || opened.item.review.kind === 'rejection'
+      ? suggestApplicationMatches(opened.item.mail.subject, opened.item.mail.text, applications.map((job) => ({ id: job.id, title: job.title, company: job.employer }))).map((match) => ({ ...match, title: applications.find((job) => job.id === match.id)?.title ?? '', company: applications.find((job) => job.id === match.id)?.employer ?? null }))
+      : [];
+    return { status: 'found', item: opened.item, suggestions, rowId: id };
+  } catch (error) {
+    await recordEvent({ actor: 'user', action: 'mailbox.read', entityType: 'gmail', details: { outcome: 'failed' } });
+    if (error instanceof GmailReadError || error instanceof GmailTokenError) return { status: 'failed' };
+    throw error;
+  }
+}
+
+settingsRoute.get('/settings/gmail/review/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) return flashRedirect('/settings/gmail', 'err', 'הפריט לא נמצא.');
+  const state = await openReviewRow(id);
+  // The page holds mail content for this one response: never cache it.
+  return c.html(<GmailReviewItemPage state={state} />, 200, { 'Cache-Control': 'no-store' });
+});
+
+settingsRoute.post('/settings/gmail/review/:id/jobs', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) return flashRedirect('/settings/gmail', 'err', 'הפריט לא נמצא.');
+  const state = await openReviewRow(id);
+  if (state.status !== 'found' || state.item.review.kind !== 'job_alert') return flashRedirect('/settings/gmail', 'err', 'הפריט אינו זמין להעברה לסקירת משרות. לא נוצרה משרה.');
+  const { mail } = state.item;
+  const found = extractCandidates(mail);
+  const files: MailFile[] = [{
+    name: 'gmail-1.eml',
+    subject: mail.subject,
+    sender: mail.from?.domain ?? null,
+    date: mail.date,
+    ...found,
+    note: found.candidates.length === 0 ? 'no-links' : null,
+  }];
   const stash = stashMails(files);
   return c.redirect(`/jobs/email/${stash.id}`, 303);
 });
@@ -1327,6 +1503,14 @@ settingsRoute.post('/settings/pack', async (c) => {
         ? t('settingsRoute.pack.offCancelled', { n: cancelled })
         : t('settingsRoute.pack.off'),
   );
+});
+
+/** Today's greeting: the first name typed here wins over the resume's; an empty field goes back to the resume. */
+settingsRoute.post('/settings/name', async (c) => {
+  const form = await c.req.parseBody();
+  const name = cleanTypedName(typeof form.name === 'string' ? form.name : '');
+  await setPreferredName(name);
+  return flashRedirect('/settings?tab=general#name', 'ok', name ? t('settingsRoute.name.saved', { name }) : t('settingsRoute.name.cleared'));
 });
 
 /** #487: the dashboard's address for links in messages; an empty field takes the links out again. */

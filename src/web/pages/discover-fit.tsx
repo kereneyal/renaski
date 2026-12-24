@@ -15,7 +15,7 @@ import { DiscoverDeepEvalOutputSchema } from '../../discover/deep-eval';
 import type { DeepEvalPreviewResult } from '../../discover/deep-eval-service';
 import type { DiscoverResultWithListing } from '../../discover/store';
 
-const FIT_BAND_KEY: Record<DiscoverFitBand, MessageKey> = {
+export const FIT_BAND_KEY: Record<DiscoverFitBand, MessageKey> = {
   strong: 'discover.fit.band.strong',
   good: 'discover.fit.band.good',
   partial: 'discover.fit.band.partial',
@@ -23,7 +23,7 @@ const FIT_BAND_KEY: Record<DiscoverFitBand, MessageKey> = {
   insufficient_evidence: 'discover.fit.band.insufficient_evidence',
 };
 
-const FIT_BAND_TONE: Record<DiscoverFitBand, 'ok' | 'warn' | 'danger' | 'neutral'> = {
+export const FIT_BAND_TONE: Record<DiscoverFitBand, 'ok' | 'warn' | 'danger' | 'neutral'> = {
   strong: 'ok',
   good: 'ok',
   partial: 'warn',
@@ -66,7 +66,8 @@ const FIT_REASON_CODES = new Set<string>([
   'constraint.language_mismatch',
 ]);
 
-function translateFitCode(code: string): string {
+/** A stored fit reason code in the reader's language; an unknown code is shown as stored. */
+export function translateFitCode(code: string): string {
   if (!FIT_REASON_CODES.has(code)) return code;
   return t(`discover.fit.${code}` as MessageKey);
 }

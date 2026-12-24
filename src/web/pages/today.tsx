@@ -123,6 +123,8 @@ export interface TodayPageProps {
   weekly: WeeklySummary;
   speakApp: SpeakAppTodayStatus;
   fetchingEnabled: boolean;
+  /** "Good morning, Dana", already worded (web/greeting.ts). */
+  greeting: string;
   flash: FlashMessage | null;
 }
 
@@ -309,10 +311,10 @@ const MomentumCard: FC<{ weekly: WeeklySummary }> = ({ weekly }) => (
   </Card>
 );
 
-export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn, recommendation, approvals, rounds, waiting, packsTotal, weekly, speakApp, fetchingEnabled, flash }) => (
+export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn, recommendation, approvals, rounds, waiting, packsTotal, weekly, speakApp, fetchingEnabled, greeting, flash }) => (
   <Layout title={t('nav.today')} active="today">
     <PageHeader
-      title={t('today.title')}
+      title={greeting}
       help="getting-started"
       meta={dayLabel(today)}
       actions={trackingOn ? <Button href="/applications/timeline" variant="secondary" size="sm">{t('timeline.title')}</Button> : undefined}

@@ -26,6 +26,7 @@ import { watchlistRoute } from './routes/watchlist';
 import { runsRoute } from './routes/runs';
 import { aiUsageRoute } from './routes/ai-usage';
 import { settingsRoute } from './routes/settings';
+import { localAiRoute } from './routes/local-ai';
 import { applicationsRoute } from './routes/applications';
 import { todayRoute } from './routes/today';
 import { followUpsRoute } from './routes/followups';
@@ -283,6 +284,7 @@ app.route('/', answersRoute);
 app.route('/', levelsRoute);
 app.route('/', aiUsageRoute);
 app.route('/', screenRoute);
+app.route('/', localAiRoute);
 app.route('/', settingsRoute);
 app.route('/', healthRoute);
 

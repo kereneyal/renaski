@@ -15,6 +15,7 @@ export type RunName =
   | 'stale-applications'
   | 'cleanup'
   | 'discovery'
+  | 'gmail-daily'
   | 'pack'
   | 'reclassify-all'
   | 'score-unscored';

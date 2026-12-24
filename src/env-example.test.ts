@@ -18,6 +18,7 @@ const EXAMPLE = readFileSync(join(SRC, '..', '.env.example'), 'utf8');
 
 /** Documented in `.env.example`, read by something other than `config.ts`. */
 const READ_ELSEWHERE: Record<string, string> = {
+  GMAIL_AUTO_IMPORT_ENABLED: 'the Gmail import policy, read straight off process.env so the policy module needs no database setting (mail/gmail-import-policy.ts)',
   GEMINI_API_KEY: "the gemini_cli child's environment (ai-provider-parse.ts)",
   CLAUDE_CODE_OAUTH_TOKEN: "the claude_code child's environment (ai-provider-parse.ts)",
   [DATA_DIR_ENV]: 'the launcher, which reads .env itself (local/data-dir.ts)',
@@ -35,6 +36,8 @@ const UNDOCUMENTED: Record<string, string> = {
   DRILL_REQUIRE_PG_DUMP: "CI sets it for `npm run drill:migrations` (ADR 1067): a pg_dump comparison is required, not optional",
   RENASKI_EXPECTED_PENDING: "set by the desktop launcher for scripts/desktop-migrate.ts alone (ADR 1068): the migrations its guard expects the runner to apply, never a person's setting",
   CI: 'set by the CI runner, never by a person',
+  OLLAMA_MODELS: "Ollama's own setting, read only to measure free disk where it keeps models (local-ai/pull.ts, ADR 1072); Renaski never sets it",
+  LOCALAPPDATA: "Windows' own; the guided local set-up looks there for an installed Ollama (local-ai/pull.ts, ADR 1072)",
   SYSTEMROOT: "Windows' own; the desktop drill hands it to the launcher it starts with an otherwise empty environment (scripts/desktop-access-drill.ts)",
   NODE_TEST_CONTEXT: "set by node's own test runner; the diagnostics logger stays quiet under it (logger.ts)",
   HOME: "the system's own; the desktop build hands it to the npm it runs, with nothing else of the environment (scripts/desktop-build.ts)",
@@ -46,6 +49,8 @@ const UNDOCUMENTED: Record<string, string> = {
   PYTHON_PATH: 'optional custom python interpreter for neural voice synthesis (tutorial-studio/voice-synth.ts)',
   PIPER_TTS_PATH: 'optional local Piper binary path for offline neural fallback (tutorial-studio/voice-synth.ts)',
   RENASKI_PIPER_BIN: 'alternative environment override for piper binary (tutorial-studio/voice-synth.ts)',
+  SMOKE_DISPOSABLE_DATABASE: "set to 1 by a person for one run of the smoke script or the gated Gmail database test, to state that DATABASE_URL is a throwaway database (scripts/smoke-guard.ts)",
+  GMAIL_DAILY_TEST_DATABASE_URL: 'a throwaway Postgres for the gated Gmail daily-scan database test; the suite is skipped without it (mail/gmail-daily.db.test.ts)',
   PIPER_MODELS_DIR: 'optional local directory containing Piper ONNX voice models (tutorial-studio/voice-synth.ts)',
 };
 

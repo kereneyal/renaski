@@ -59,3 +59,17 @@ export function hideCellsClass(hideBelow: HideBelow | undefined): string {
     .filter(Boolean)
     .join(' ');
 }
+
+const ALIGNED = /(?:^|\s)text-(?:start|end|center|left|right)(?:\s|$)/;
+
+/**
+ * A header cell's alignment: the same as its column's cells. A `th` set on a
+ * row that says `text-start` is centred by the browser's own rule (HTML's
+ * `th { text-align: center }` takes an inherited "start" for none), so every
+ * header said nothing and drew in the middle, apart from the values under it.
+ * The class goes on the `th` itself: `start` unless the page asks for another
+ * (a numeric column's `text-end`). Logical sides, so it holds right to left.
+ */
+export function headerAlignClass(thClass: string | undefined): string {
+  return ALIGNED.test(thClass ?? '') ? '' : 'text-start';
+}

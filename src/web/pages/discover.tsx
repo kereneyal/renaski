@@ -48,11 +48,13 @@ import {
   type DismissReason,
 } from '../../discover/lifecycle';
 import type {
+  DailyReviewView,
   DiscoverResultsPage,
   DiscoverResultWithListing,
   DiscoverRunWithSources,
 } from '../../discover/store';
 import { ResultFitCell } from './discover-fit';
+import { DailyReviewCard, REASON_KEY } from './discover-review';
 import type { DeepEvalPreviewResult } from '../../discover/deep-eval-service';
 
 const STATE_TONE: Record<DiscoverResultState, 'info' | 'neutral' | 'ok' | 'warn'> = {
@@ -69,15 +71,6 @@ const STATE_KEY: Record<DiscoverResultState, MessageKey> = {
   DISMISSED: 'discover.state.DISMISSED',
 };
 
-const REASON_KEY: Record<DismissReason, MessageKey> = {
-  wrong_role: 'discover.reason.wrong_role',
-  wrong_seniority: 'discover.reason.wrong_seniority',
-  location: 'discover.reason.location',
-  company: 'discover.reason.company',
-  salary: 'discover.reason.salary',
-  duplicate: 'discover.reason.duplicate',
-  other: 'discover.reason.other',
-};
 
 const WORKPLACE_KEY: Record<WorkplaceCode, MessageKey> = {
   REMOTE: 'workplace.REMOTE',
@@ -127,6 +120,10 @@ export interface DiscoverPageProps {
   nextScheduledRunAt?: Date | null;
   latestDigest?: DiscoverDigest | null;
   suggestions?: DiscoverProfileSuggestion[];
+  /** The daily review above the default view; null on a tab, a filter or a later page. */
+  dailyReview?: DailyReviewView | null;
+  /** "Good morning, Dana": the review's greeting, null with no review. */
+  reviewGreeting?: string | null;
 }
 
 function buildDiscoverHref(
@@ -378,6 +375,8 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
   nextScheduledRunAt = null,
   latestDigest = null,
   suggestions = [],
+  dailyReview = null,
+  reviewGreeting = null,
 }) => {
   if (!activeProfile || profiles.length === 0) {
     return (
@@ -456,6 +455,16 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
       </PageHeader>
 
       <Flash flash={flash} />
+
+      {dailyReview && (
+        <DailyReviewCard
+          view={dailyReview}
+          greeting={reviewGreeting}
+          profileId={activeProfile.id}
+          returnHref={returnHref}
+          dismissedHref={buildDiscoverHref(activeProfile.id, filter, { state: 'DISMISSED' })}
+        />
+      )}
 
       <Notice tone={comeetEnabled ? 'warn' : 'ok'} class="mb-4" role="status">
         <div class="flex flex-wrap items-center justify-between gap-3">

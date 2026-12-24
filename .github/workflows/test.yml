@@ -6,8 +6,10 @@ name: CI
 # image run on a manual start (Actions → CI → Run workflow, pick a scope) and
 # in full on a `v*` tag: the release gate, a condition of every version.
 on:
+  # A branch is checked through its pull request: a push to any other branch
+  # would run the same jobs a second time.
   push:
-    branches: ['**']
+    branches: [main]
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -52,7 +54,7 @@ jobs:
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ci
+          POSTGRES_DB: smoke
         ports:
           - 5432:5432
         options: >-
@@ -64,10 +66,12 @@ jobs:
       # Dummy values so config.ts zod parse doesn't blow up if a test
       # transitively imports it. Tests themselves never connect to any
       # external service.
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/smoke
+      # The route smoke refuses any database not named as throwaway (src/scripts/smoke-guard.ts).
+      SMOKE_DISPOSABLE_DATABASE: '1'
       # The service container above is the tests' own throwaway database, declared
       # by name: under test isolation no other is accepted (src/test-isolation.ts).
-      RENASKI_TEST_DATABASE: localhost:5432/ci
+      RENASKI_TEST_DATABASE: localhost:5432/smoke
       ANTHROPIC_API_KEY: sk-ci-dummy
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -167,7 +171,7 @@ jobs:
         env:
           # ADR 1070: a drill opens only the database it is told to, by name.
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
-          RENASKI_DRILL_DATABASE: localhost:5432/ci
+          RENASKI_DRILL_DATABASE: localhost:5432/smoke
         run: npm run drill:restore
 
       # ADR 1004: the approval queue's SQL guarantees (one row per key, a yes
@@ -177,7 +181,7 @@ jobs:
         env:
           # ADR 1070: a drill opens only the database it is told to, by name.
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
-          RENASKI_DRILL_DATABASE: localhost:5432/ci
+          RENASKI_DRILL_DATABASE: localhost:5432/smoke
         run: npm run drill:approvals
 
       # ADR 1056: on a database of its own. It empties the tables it uses and
@@ -198,7 +202,7 @@ jobs:
         env:
           # ADR 1070: a drill opens only the database it is told to, by name.
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
-          RENASKI_DRILL_DATABASE: localhost:5432/ci
+          RENASKI_DRILL_DATABASE: localhost:5432/smoke
         run: npm run drill:discover
 
       # The drill compares `pg_dump --schema-only` text, so the client must be
@@ -302,36 +306,78 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: npm start, the route smoke, npm run stop
+      - name: npm start in an isolated run folder, the route smoke, npm run stop
         shell: bash
         run: |
-          export APPLYPACK_DATA_DIR="$RUNNER_TEMP/applypack-data"
-          npm start > "$RUNNER_TEMP/start.log" 2>&1 &
+          set -euo pipefail
+          # One folder per run, holding HOME, TMPDIR and the data folder. Everything the
+          # run starts (the dashboard, the embedded Postgres, the route smoke) lives in it.
+          RUN_ROOT="$(mktemp -d "$RUNNER_TEMP/renaski-npm-start.XXXXXX")"
+          mkdir -p "$RUN_ROOT/home" "$RUN_ROOT/tmp" "$RUN_ROOT/data"
+          export HOME="$RUN_ROOT/home" TMPDIR="$RUN_ROOT/tmp" APPLYPACK_DATA_DIR="$RUN_ROOT/data"
+          export APPLYPACK_ISOLATED_RUN="$RUN_ROOT" APPLYPACK_SECRET_STORE=file SMOKE_DISPOSABLE_DATABASE=1
+          unset DATABASE_URL ANTHROPIC_API_KEY
+          WEB_PORT="$(node -e "const s = require('node:net').createServer(); s.listen(0, '127.0.0.1', () => { console.log(s.address().port); s.close(); });")"
+          export WEB_PORT
+
+          cleanup() {
+            npm run stop > /dev/null 2>&1 || true
+            pkill -f "$RUN_ROOT" 2>/dev/null || true
+            for i in 1 2 3 4 5; do pgrep -f "$RUN_ROOT" > /dev/null 2>&1 || break; sleep 1; done
+            if pgrep -f "$RUN_ROOT" > /dev/null 2>&1; then echo "processes left running:"; pgrep -fl "$RUN_ROOT" || true; fi
+            rm -rf "$RUN_ROOT" || true
+          }
+          trap cleanup EXIT
+
+          # Refuses before anything starts when the run is not isolated.
+          npx tsx src/scripts/isolated-run-preflight.ts
+
+          npm start > "$RUN_ROOT/start.log" 2>&1 &
+          START_PID=$!
           for i in $(seq 1 240); do
-            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4747/)" = "303" ]; then
-              echo "the dashboard answered after ${i}s"
+            if ! kill -0 "$START_PID" 2>/dev/null; then echo 'npm start exited before the dashboard answered'; cat "$RUN_ROOT/start.log"; exit 1; fi
+            if curl -fs "http://127.0.0.1:$WEB_PORT/health" 2>/dev/null | grep -q '"db":"up"'; then
+              echo "the dashboard and its database answered after ${i}s"
               break
             fi
             if [ "$i" = 240 ]; then
-              cat "$RUNNER_TEMP/start.log"
-              cat "$APPLYPACK_DATA_DIR/logs/postgres.log" || true
+              cat "$RUN_ROOT/start.log"
+              cat "$RUN_ROOT/data/logs/postgres.log" || true
               exit 1
             fi
             sleep 1
           done
+
           npm run smoke:routes
+
+          # Negative checks: the guard and the preflight refuse before anything is written.
+          if DATABASE_URL=postgresql://applypack@127.0.0.1:9/applypack npm run -s smoke:routes > "$RUN_ROOT/refused.log" 2>&1; then
+            echo "the route smoke accepted a database that is not throwaway"; exit 1
+          fi
+          grep -q "refusing to write" "$RUN_ROOT/refused.log"
+          if APPLYPACK_DATA_DIR="$(dirname "$RUN_ROOT")" npx tsx src/scripts/isolated-run-preflight.ts > /dev/null 2>&1; then
+            echo "the preflight accepted a data folder outside this run"; exit 1
+          fi
+          if GMAIL_REFRESH_TOKEN=not-a-real-token npx tsx src/scripts/isolated-run-preflight.ts > /dev/null 2>&1; then
+            echo "the preflight accepted a run with a credential variable set"; exit 1
+          fi
+
+          # No mail or AI provider was called: none of their hosts appears in the log.
+          if grep -Eiq "googleapis|accounts\.google|api\.anthropic|api\.openai" "$RUN_ROOT/start.log"; then
+            echo "the log names an external service"; exit 1
+          fi
+
           npm run stop
           # ADR 1005: the second start takes the day's encrypted backup.
-          export APPLYPACK_SECRET_STORE=file
-          npm run db > "$RUNNER_TEMP/db.log" 2>&1 &
+          npm run db > "$RUN_ROOT/db.log" 2>&1 &
           for i in $(seq 1 120); do
             if ls "$APPLYPACK_DATA_DIR"/snapshots/*.jcbk >/dev/null 2>&1; then echo "the day's backup was taken after ${i}s"; break; fi
-            if [ "$i" = 120 ]; then cat "$RUNNER_TEMP/db.log"; exit 1; fi
+            if [ "$i" = 120 ]; then cat "$RUN_ROOT/db.log"; exit 1; fi
             sleep 1
           done
           npm run stop
           npm run backup -- --verify "$(ls "$APPLYPACK_DATA_DIR"/snapshots/*.jcbk | head -1)"
-          cat "$RUNNER_TEMP/start.log"
+          cat "$RUN_ROOT/start.log"
           node -e "
             const fs = require('node:fs'), path = require('node:path');
             const dir = process.env.APPLYPACK_DATA_DIR;

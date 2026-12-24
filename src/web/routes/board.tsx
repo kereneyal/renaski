@@ -12,8 +12,14 @@ import { t } from '../../i18n/t';
 import { idParam } from '../params';
 import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
 import { statusLabel } from '../format';
+import { columnLabel } from '../board-labels';
 import { labelFor, parseStageConfig } from '../stage-config';
-import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardColumns, boardHref, boardWhere, canMove, parseBoardFilters } from '../jobs-board';
+import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardColumns, boardHref, boardWhere, appliedColumnOf as appliedColumnOfJob, canMove, columnStatus, isAppliedColumn, parseBoardFilters, stageForColumn, type BoardColumnKey } from '../jobs-board';
+import { columnEntry } from '../board-dates';
+import { lastProgress, snoozeUntil, suggestsNoResponse } from '../no-response';
+import { stageChangeEvent } from '../stage-events';
+import { asPersonsChange, personsChangeMark } from '../../jobs/status-history';
+import { SETTINGS_ID } from '../../settings';
 import { BoardPage, type BoardCard, type BoardColumn } from '../pages/board';
 
 // ADR 1031: every job by its status, with the moves each card may make. A
@@ -21,21 +27,31 @@ import { BoardPage, type BoardCard, type BoardColumn } from '../pages/board';
 export const boardRoute = new Hono();
 
 boardRoute.get('/board', async (c) => {
-  const filters = parseBoardFilters({ q: c.req.query('q'), fit: c.req.query('fit'), dismissed: c.req.query('dismissed'), tracked: c.req.query('tracked') });
+  const filters = parseBoardFilters({ q: c.req.query('q'), fit: c.req.query('fit'), dismissed: c.req.query('dismissed'), tracked: c.req.query('tracked'), ended: c.req.query('ended') });
   const [settings, hidden, activeProfile] = await Promise.all([getSettings(), mutedKeys(), getActiveProfile()]);
   const profileId = activeProfile?.id ?? null;
   const minFitScore = filters.minFit ?? activeProfile?.minFitScore ?? 0;
   const work = parseStageConfig(settings.pipelineStages);
+  const workKeys = work.map((s) => s.key);
   const unmuted = withoutMuted(hidden);
+  const now = new Date();
+  const historySince = (await prisma.appSettings.findUnique({ where: { id: SETTINGS_ID }, select: { statusHistorySince: true } }))?.statusHistorySince ?? now;
   const columns: BoardColumn[] = await Promise.all(
-    boardColumns(filters).map(async (status) => {
-      const where = { AND: [boardWhere(status, filters, profileId, minFitScore), ...(unmuted ? [unmuted] : [])] };
+    boardColumns(filters, workKeys).map(async (column) => {
+      const where = { AND: [boardWhere(column, filters, profileId, minFitScore, workKeys), ...(unmuted ? [unmuted] : [])] };
       const [rows, total] = await Promise.all([
         prisma.job.findMany({
           where,
           orderBy: [{ fitScore: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
           take: BOARD_COLUMN_LIMIT,
-          select: { id: true, title: true, fitScore: true, pipelineStage: true, employer: true, _count: { select: { crossListings: true } }, company: { select: { name: true, atsType: true } } },
+          select: {
+            id: true, title: true, fitScore: true, pipelineStage: true, employer: true, fetchedAt: true, alertedAt: true, appliedAt: true,
+            noResponseSnoozedUntil: true, noResponseMuted: true,
+            _count: { select: { crossListings: true } }, company: { select: { name: true, atsType: true } },
+            statusEvents: { select: { toStatus: true, changedAt: true }, orderBy: { changedAt: 'desc' }, take: 20 },
+            stageEvents: { select: { fromStage: true, toStage: true, occurredOn: true, recordedAt: true, source: true }, orderBy: { recordedAt: 'desc' }, take: 40 },
+            interviewRounds: { select: { createdAt: true, scheduledAt: true } },
+          },
         }),
         prisma.job.count({ where }),
       ]);
@@ -59,19 +75,36 @@ boardRoute.get('/board', async (c) => {
             fitScore: r.fitScore,
             copies: r._count.crossListings,
             stage: r.pipelineStage ? labelFor(work, r.pipelineStage) : null,
+            since: columnEntry({ column, fetchedAt: r.fetchedAt, alertedAt: r.alertedAt, appliedAt: r.appliedAt, statusEvents: r.statusEvents, stageEvents: r.stageEvents, historySince, work: workKeys }),
+            noResponse: suggestsNoResponse(
+              {
+                column,
+                lastProgress: lastProgress(
+                  {
+                    appliedAt: r.appliedAt,
+                    stageDays: r.stageEvents.filter((e) => e.toStage !== null && e.source !== 'backfill').map((e) => e.occurredOn),
+                    roundDays: r.interviewRounds.flatMap((round) => (round.scheduledAt ? [round.createdAt, round.scheduledAt] : [round.createdAt])),
+                  },
+                  now,
+                ),
+                snoozedUntil: r.noResponseSnoozedUntil,
+                muted: r.noResponseMuted,
+              },
+              now,
+            ),
           };
           seen.set(key, card);
           dedupedCards.push(card);
         }
       }
       return {
-        status,
+        column,
         total,
         cards: dedupedCards,
       };
     }),
   );
-  return c.html(<BoardPage columns={columns} filters={filters} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, { 'Set-Cookie': clearFlashCookie() });
+  return c.html(<BoardPage columns={columns} filters={filters} work={workKeys} now={now} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, { 'Set-Cookie': clearFlashCookie() });
 });
 
 const MoveSchema = z.object({
@@ -92,14 +125,68 @@ boardRoute.post('/board/jobs/:id/move', async (c) => {
   if (!parsed.success) return c.text(t('http.invalidStatus'), 400);
   const { from, to } = parsed.data;
   const back = backTo(parsed.data.back);
-  const job = await prisma.job.findUnique({ where: { id }, select: { status: true, title: true } });
+  const [job, settings] = await Promise.all([
+    prisma.job.findUnique({ where: { id }, select: { status: true, title: true, pipelineStage: true, appliedAt: true } }),
+    getSettings(),
+  ]);
   if (!job) return c.text(t('http.notFound'), 404);
-  // The page was drawn with another status: the card moved elsewhere since, so nothing is changed.
-  if (job.status !== from) return flashRedirect(back, 'err', t('board.flash.changed', { title: job.title }));
-  if (!canMove(from, to)) return flashRedirect(back, 'err', t('board.flash.notAllowed', { from: statusLabel(from), to: statusLabel(to) }));
-  await prisma.job.update({ where: { id }, data: { status: to } });
+  const workKeys = parseStageConfig(settings.pipelineStages).map((s) => s.key);
+  // The page was drawn with the card elsewhere: it moved since, so nothing is changed.
+  const standing: BoardColumnKey = job.status === 'APPLIED' ? appliedColumnOfJob(job.pipelineStage, workKeys) : job.status;
+  if (standing !== from) return flashRedirect(back, 'err', t('board.flash.changed', { title: job.title }));
+  if (!canMove(from, to, workKeys)) return flashRedirect(back, 'err', t('board.flash.notAllowed', { from: columnLabel(from), to: columnLabel(to) }));
+  if (isAppliedColumn(to)) {
+    const toStage = stageForColumn(to, workKeys);
+    if (toStage === null) return flashRedirect(back, 'err', t('board.flash.notAllowed', { from: columnLabel(from), to: columnLabel(to) }));
+    await moveStage(id, job.pipelineStage, toStage, job.appliedAt, 'ui');
+    return flashRedirect(back, 'ok', t('board.flash.moved', { title: job.title, to: columnLabel(to) }));
+  }
+  await prisma.$transaction([personsChangeMark(), prisma.job.update({ where: { id }, data: { status: columnStatus(to) } })]);
   await recordEvent({ actor: 'user', action: 'job.status.changed', entityType: 'job', entityId: id, beforeRef: from, afterRef: to });
-  return flashRedirect(back, 'ok', t('board.flash.moved', { title: job.title, to: statusLabel(to) }));
+  return flashRedirect(back, 'ok', t('board.flash.moved', { title: job.title, to: columnLabel(to) }));
+});
+
+/** A stage move of an applied job: the stage, its ledger row and the activity log, as on /applications. */
+async function moveStage(id: number, fromStage: string | null, toStage: string, appliedAt: Date | null, source: 'ui' | 'no-response'): Promise<void> {
+  const event = stageChangeEvent(id, fromStage, toStage, appliedAt, new Date());
+  if (!event) return;
+  await prisma.$transaction([
+    prisma.job.update({ where: { id }, data: { pipelineStage: toStage } }),
+    prisma.jobStageEvent.create({ data: { ...event, source } }),
+  ]);
+  await recordEvent({ actor: 'user', action: 'job.stage.changed', entityType: 'job', entityId: id, beforeRef: event.fromStage ?? undefined, afterRef: toStage, details: source === 'no-response' ? { reason: 'no-response' } : undefined });
+}
+
+const NoResponseSchema = z.object({ do: z.enum(['confirm', 'later', 'never']), back: z.string().max(400).optional() });
+
+/**
+ * The "No response?" suggestion's three answers: move the card to No response
+ * (a stage change, reversible from the board), ask again a period later, or
+ * never for this job. Each is on the activity log.
+ */
+boardRoute.post('/board/jobs/:id/no-response', async (c) => {
+  const id = idParam(c.req.param('id'));
+  if (!Number.isFinite(id)) return c.text(t('http.badId'), 400);
+  const parsed = NoResponseSchema.safeParse(await c.req.parseBody());
+  if (!parsed.success) return c.text(t('http.invalidStatus'), 400);
+  const back = backTo(parsed.data.back);
+  const [job, settings] = await Promise.all([
+    prisma.job.findUnique({ where: { id }, select: { status: true, title: true, pipelineStage: true, appliedAt: true } }),
+    getSettings(),
+  ]);
+  if (!job) return c.text(t('http.notFound'), 404);
+  const workKeys = parseStageConfig(settings.pipelineStages).map((s) => s.key);
+  if (job.status !== 'APPLIED' || appliedColumnOfJob(job.pipelineStage, workKeys) !== 'APPLIED') {
+    return flashRedirect(back, 'err', t('board.flash.changed', { title: job.title }));
+  }
+  if (parsed.data.do === 'confirm') {
+    await moveStage(id, job.pipelineStage, 'ghosted', job.appliedAt, 'no-response');
+    return flashRedirect(back, 'ok', t('board.noResponse.moved', { title: job.title }));
+  }
+  const data = parsed.data.do === 'later' ? { noResponseSnoozedUntil: snoozeUntil(new Date()) } : { noResponseMuted: true };
+  await prisma.job.update({ where: { id }, data });
+  await recordEvent({ actor: 'user', action: parsed.data.do === 'later' ? 'job.noResponse.snoozed' : 'job.noResponse.muted', entityType: 'job', entityId: id });
+  return flashRedirect(back, 'ok', t(parsed.data.do === 'later' ? 'board.noResponse.snoozed' : 'board.noResponse.muted', { title: job.title }));
 });
 
 const BulkMoveSchema = z.object({
@@ -139,7 +226,7 @@ boardRoute.post('/board/bulk', async (c) => {
   // Transactional batch update in chunks of 100 for safety, strictly scoped to selected movable IDs
   const CHUNK_SIZE = 100;
   try {
-    await prisma.$transaction(async (tx) => {
+    await asPersonsChange(async (tx) => {
       for (let i = 0; i < movableIds.length; i += CHUNK_SIZE) {
         const chunk = movableIds.slice(i, i + CHUNK_SIZE);
         await tx.job.updateMany({

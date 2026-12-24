@@ -3,7 +3,7 @@ import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 import type { JobStatus } from '../generated/prisma/client';
 import { fitTone, fitWord, formatDate, formatRelative, statusLabel, statusTone, type Tone } from './format';
 import type { FlashKind, FlashMessage } from './flash';
-import { hideCellsClass, hideHeaderClass, type HideBelow } from './table-hide';
+import { headerAlignClass, hideCellsClass, hideHeaderClass, type HideBelow } from './table-hide';
 import { barHeights } from './chart-svg';
 import { Icon, type IconName } from './icons';
 import { TOKENS, hex } from './tokens';
@@ -724,14 +724,14 @@ export const Table: FC<
     <table class={`w-full text-sm ${widths ? 'table-fixed' : ''} ${hideCellsClass(hideBelow)}`}>
       {caption && <caption class="sr-only">{caption}</caption>}
       <thead>
-        <tr class="text-start text-label text-ink-muted">
+        <tr class="text-label text-ink-muted">
           {columns.map((c, i) => (
             // A fixed column cannot widen to its header: a longer word (French "Adéquation") is hyphenated, or broken, rather than drawn over the next one.
             <th
               scope="col"
               class={`bg-surface-overlay/70 px-2.5 py-2.5 font-[550] first:rounded-ss-none first:ps-3.5 last:pe-3.5 sm:px-4 sm:first:ps-5 sm:last:pe-5 ${
                 widths ? `break-words hyphens-auto ${widths[i] ?? ''}` : ''
-              } ${hideHeaderClass(hideBelow, i)} ${thClasses?.[i] ?? ''} ${
+              } ${hideHeaderClass(hideBelow, i)} ${headerAlignClass(thClasses?.[i])} ${thClasses?.[i] ?? ''} ${
                 stickyHeader
                   ? 'sticky top-0 z-10 shadow-[inset_0_-1px_0_rgb(var(--line))]'
                   : 'border-b border-line'
@@ -765,12 +765,21 @@ export const Tr: FC<PropsWithChildren<Record<string, unknown> & { class?: string
   </tr>
 );
 
-export const Td: FC<PropsWithChildren<{ class?: string; title?: string }>> = ({
+/**
+ * A table cell. `num` is a count, a share or an amount: it sits at the end,
+ * in figures of one width, so a column of them reads down by place value; its
+ * header takes `text-end` in `thClasses` (one rule for every table, #F5).
+ */
+export const Td: FC<PropsWithChildren<{ class?: string; title?: string; num?: boolean }>> = ({
   children,
   class: className = '',
   title,
+  num = false,
 }) => (
-  <td class={`px-2.5 py-3 first:ps-3.5 last:pe-3.5 sm:px-4 sm:first:ps-5 sm:last:pe-5 ${className}`} title={title}>
+  <td
+    class={`px-2.5 py-3 first:ps-3.5 last:pe-3.5 sm:px-4 sm:first:ps-5 sm:last:pe-5 ${num ? 'text-end tabular-nums' : ''} ${className}`}
+    title={title}
+  >
     {children}
   </td>
 );

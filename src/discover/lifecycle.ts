@@ -29,9 +29,11 @@ export type DiscoverResultState = (typeof DISCOVER_STATES)[number];
 export const DISMISS_REASONS = [
   'wrong_role',
   'wrong_seniority',
+  'salary',
   'location',
   'company',
-  'salary',
+  'missing_requirement',
+  'already_applied',
   'duplicate',
   'other',
 ] as const;

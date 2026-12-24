@@ -155,3 +155,14 @@ test('the starter-pack tables fit their card, the board under the name on a phon
     assert.ok(added! >= COMPANY_HEADER_PX && addedBoard! >= ATS_TAG_PX, `at ${where(at)} width an added row gets ${Math.round(added!)} and ${Math.round(addedBoard!)} px`);
   }
 });
+
+test('a header cell is aligned like its column: start, unless the page asks for another side', async () => {
+  const { headerAlignClass } = await import('./table-hide.js');
+  assert.equal(headerAlignClass(undefined), 'text-start');
+  assert.equal(headerAlignClass(''), 'text-start');
+  assert.equal(headerAlignClass('w-8'), 'text-start');
+  assert.equal(headerAlignClass('text-end'), '');
+  assert.equal(headerAlignClass('w-8 text-center'), '');
+  // A colour or a size is not an alignment.
+  assert.equal(headerAlignClass('text-ink-muted text-label'), 'text-start');
+});

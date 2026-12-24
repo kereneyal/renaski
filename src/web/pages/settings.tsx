@@ -4,6 +4,7 @@ import { FIT_DIMENSIONS, weightsVersion, type FitWeights } from '../../fit/weigh
 import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 import type { Profile } from '../../generated/prisma/client';
 import { Layout } from '../layout';
+import { MAX_NAME_LENGTH } from '../greeting';
 import { Icon, type IconName } from '../icons';
 import {
   ActionForm,
@@ -61,6 +62,8 @@ import { KIND_LABEL } from '../../notify/targets';
 import { SCHEDULE_HREF, type HeldLine } from '../held-line';
 import { RENAMED_ZONES } from '../time-zones';
 import { AiPlan, BILLING_TONE } from './ai-plan';
+import { LocalAiSetup } from './local-ai-card';
+import type { LocalSetupView } from '../../local-ai/store';
 import { LOCAL_WINDOW_ID, planSummary, type AiPlanRow } from '../ai-plan';
 import { billingWords, formatUsd } from '../../ai-spend';
 import type { AiBilling } from '../../ai-usage';
@@ -230,6 +233,8 @@ export interface SettingsProps {
   fitWeights: { weights: FitWeights; pendingId: number | null };
   /** #487: the address the dashboard is opened at, for links in messages (null = none), and the one this page was asked at. */
   dashboard: { url: string | null; here: string };
+  /** Today's greeting: the name typed here, and the one read off the resume (web/greeting.ts). */
+  greetingNames: { typed: string | null; fromResume: string | null };
   /** ADR 0063: application packs — off, and these defaults, until the person saves the form. */
   pack: PackSettings;
   /** TASKS N9: the optional weekly look at GitHub's releases, and what it last saw. */
@@ -253,6 +258,8 @@ export interface SettingsProps {
   aiBudget: { cents: number | null; billedThisMonthMicro: number };
   /** ADR 1060 phase 2: the adaptive engine's settings, off by default. */
   adaptiveAi: AdaptiveSettings;
+  /** ADR 1072: the guided local set-up, on the AI tab of a local install only (null elsewhere). */
+  localAiSetup: LocalSetupView | null;
   targets: MaskedTarget[];
   /** Latest failed notification delivery message, if any (#608). */
   deliveryTrouble?: string | null;
@@ -696,6 +703,7 @@ export const SettingsPage: FC<SettingsProps> = ({
   reapplyDays,
   fitWeights,
   dashboard,
+  greetingNames,
   pack,
   updates,
   loginItem,
@@ -711,6 +719,7 @@ export const SettingsPage: FC<SettingsProps> = ({
   aiStatus,
   aiBudget,
   adaptiveAi,
+  localAiSetup,
   targets,
   deliveryTrouble,
   profiles,
@@ -1549,7 +1558,13 @@ export const SettingsPage: FC<SettingsProps> = ({
 
       {activeTab === 'ai' && (
       <>
+      {localAiSetup && (
+        <Section id="local-ai" title={t('localAi.title')} desc={t('localAi.desc')}>
+          <LocalAiSetup view={localAiSetup} />
+        </Section>
+      )}
       <Section
+        id="engines"
         title={t('settings.aiEngines')}
         desc={t('settings.inPriorityOrderTheFirst')}
         more={t('settings.anEngineIsAnAi')}
@@ -1647,6 +1662,30 @@ export const SettingsPage: FC<SettingsProps> = ({
       {activeTab === 'general' && (
       <Section id="language" title={t('settings.language.title')} desc={t('settings.language.desc')}>
         <LanguageSettings />
+      </Section>
+      )}
+
+      {activeTab === 'general' && (
+      <Section id="name" title={t('settings.name.title')} desc={t('settings.name.desc')}>
+        {/* Empty is the default and goes back to the resume's name: one form, one button. */}
+        <form method="post" action="/settings/name" class="flex flex-wrap items-end gap-2">
+          <Field
+            label={t('settings.name.label')}
+            hint={greetingNames.fromResume ? t('settings.name.fromResume', { name: greetingNames.fromResume }) : t('settings.name.noResumeName')}
+            class="min-w-[14rem] flex-1"
+          >
+            <Input
+              type="text"
+              name="name"
+              autocomplete="given-name"
+              maxlength={MAX_NAME_LENGTH}
+              value={greetingNames.typed ?? ''}
+              placeholder={greetingNames.fromResume ?? ''}
+              translate="no"
+            />
+          </Field>
+          <Button variant="secondary">{t('common.save')}</Button>
+        </form>
       </Section>
       )}
 

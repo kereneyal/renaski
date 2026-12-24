@@ -84,6 +84,11 @@ export function setLocalServerDiscovery(enabled: boolean): void {
   localServerDiscoveryEnabled = enabled;
 }
 
+/** Whether this process may ask the default local addresses at all (the guided set-up asks first, ADR 1072). */
+export function localServerDiscoveryOn(): boolean {
+  return localServerDiscoveryEnabled;
+}
+
 /**
  * The local servers answering at their default addresses, with what they run
  * — one request per address, all at once, so the wizard waits at most

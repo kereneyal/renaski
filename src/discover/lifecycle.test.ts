@@ -53,6 +53,8 @@ describe('transitionResultState', () => {
   it('validates structured dismiss reasons', () => {
     assert.equal(isDismissReason('wrong_role'), true);
     assert.equal(isDismissReason('location'), true);
+    assert.equal(isDismissReason('missing_requirement'), true);
+    assert.equal(isDismissReason('already_applied'), true);
     assert.equal(isDismissReason('invalid_reason'), false);
   });
 });

@@ -33,7 +33,7 @@ export interface ScoreDiscoverResultsSummary {
   failed: number;
 }
 
-function parseJsonStringArray(raw: string | null | undefined): string[] {
+export function parseJsonStringArray(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
@@ -44,7 +44,7 @@ function parseJsonStringArray(raw: string | null | undefined): string[] {
   }
 }
 
-function parseMetricStrings(raw: string | null | undefined): string[] {
+export function parseMetricStrings(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);

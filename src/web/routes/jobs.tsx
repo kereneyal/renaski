@@ -24,6 +24,7 @@ import { idParam, intQuery } from '../params';
 import { JobStatus, type Prisma } from '../../generated/prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../db';
+import { personsChangeMark } from '../../jobs/status-history';
 import { logger } from '../../logger';
 import { hashShortId } from '../../text-utils';
 import { appliedResumeColumns, packAsShown, packChoiceValue, readAppliedResumeChoice } from '../applied-resume';
@@ -841,10 +842,10 @@ jobsRoute.post('/jobs/:id/status', async (c) => {
 
   const update = prisma.job.update({ where: { id }, data });
   if (seedEvent) {
-    await prisma.$transaction([update, prisma.jobStageEvent.create({ data: seedEvent })]);
+    await prisma.$transaction([personsChangeMark(), update, prisma.jobStageEvent.create({ data: seedEvent })]);
     await recordEvent({ actor: 'user', action: 'job.stage.changed', entityType: 'job', entityId: id, beforeRef: seedEvent.fromStage ?? undefined, afterRef: seedEvent.toStage ?? undefined });
   } else {
-    await update;
+    await prisma.$transaction([personsChangeMark(), update]);
   }
   if (sentPack) await markPackSent(id, new Date());
   return c.redirect(jobHref(id, formTab(form.tab)), 303);
