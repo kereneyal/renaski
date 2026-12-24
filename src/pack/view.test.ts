@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { packBusy, packFact, packLine, packNoticeLines, preparingLine, readPackEdits, tailorSeed, unplacedLines, type PackNotice } from './view';
+import { finishedWord, packBusy, packFact, packResumeLabel, packLine, packNoticeLines, preparingLine, readPackEdits, tailorSeed, unplacedLines, type PackNotice } from './view';
 
 const notice = (over: Partial<PackNotice> = {}): PackNotice => ({
   jobId: 12,
@@ -59,7 +59,7 @@ test('the tab says what stands behind it', () => {
   assert.equal(packFact({ status: 'queued', sentAt: null }), 'preparing');
   assert.equal(packFact({ status: 'running', sentAt: null }), 'preparing');
   assert.equal(packFact({ status: 'ready', sentAt: null }), 'ready');
-  assert.equal(packFact({ status: 'stopped', sentAt: null }), 'not worth it');
+  assert.equal(packFact({ status: 'stopped', sentAt: null }), 'assessed, no pack');
   assert.equal(packFact({ status: 'failed', sentAt: null }), 'failed');
   assert.equal(packFact({ status: 'ready', sentAt: new Date() }), 'sent');
 });
@@ -71,17 +71,17 @@ test('a pack is told by its score and the company verdict', () => {
   assert.equal(packLine(notice({ scoreBefore: null, scoreAfter: null })), 'company legit, apply');
 });
 
-test('one message: the ready packs, then the postings to skip', () => {
+test('one message: the ready packs, then the postings not prepared', () => {
   assert.deepEqual(texts([notice(), notice({ title: 'Go Developer', company: 'Bright', status: 'stopped', stop: 'failed-gate' })]), [
     'An application pack is ready:',
     '• Senior Laravel Engineer — Acme (match 76 → 100 · company legit, apply)',
     'Open the job in Renaski → Application pack: read the edits, download the resume, apply.',
     '',
-    'Not worth your time:',
+    'Not prepared:',
     '• Go Developer — Bright: the posting requires something the resume does not show',
   ]);
   assert.deepEqual(texts([notice({ status: 'stopped', stop: 'closed' }), notice({ status: 'stopped', stop: 'paused' })]), [
-    'Not worth your time (2):',
+    'Not prepared (2):',
     '• Senior Laravel Engineer — Acme: the posting is closed',
     '• Senior Laravel Engineer — Acme: stopped',
   ]);
@@ -141,4 +141,15 @@ test('unplacedLines: an edit that was not made says its own reason (#384)', () =
   ]);
   // An error this file has never heard of is still counted, without a reason it cannot give.
   assert.deepEqual(unplacedLines(['moved-on', 'something-new']), ['2 edits could not be made.']);
+});
+
+test('a pack names the resume with the version its comparison read', () => {
+  assert.equal(packResumeLabel('JANE DOE RESUME', 2), 'JANE DOE RESUME v2');
+  assert.equal(packResumeLabel('Resume', null), 'Resume');
+});
+
+test('only a ready pack is called prepared; a stopped run was an assessment', () => {
+  assert.equal(finishedWord('ready'), 'prepared');
+  assert.equal(finishedWord('stopped'), 'assessed');
+  assert.equal(finishedWord('failed'), 'attempted');
 });

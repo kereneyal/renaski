@@ -28,6 +28,7 @@ import { carryOverrides, effectiveKeywords } from './keyword-overrides';
 import { annotateAliasOnly, anchorKeywords, anchorStatuses, elsewhereForPosting } from './keyword-anchor';
 import { appliedWording, freshActions, rewritesOfApplied } from './applied';
 import { domainMismatch } from './domain';
+import { reconcilePrimary } from './core-stack';
 import { reconcileGroups } from './keyword-group';
 import { dropMalformedKeywords } from './keyword-shape';
 import { annotateEvidence } from './evidence';
@@ -178,7 +179,10 @@ export async function matchResumeToJob(
   // present vs add is one question about the TEXT, and the matcher answers it
   // more consistently than the model does — that flip is what made one pair
   // score 79 and then 30.
-  const anchoredStatuses = anchorStatuses(grouped.keywords, resume.text, matcher);
+  // The cap the primary flag drives is for hands-on technical work, so the
+  // flag stands only on a technical term of a technical posting (core-stack.ts).
+  const core = reconcilePrimary(grouped.keywords, briefed?.brief);
+  const anchoredStatuses = anchorStatuses(core.keywords, resume.text, matcher);
   // How strongly the text shows each term — read off the resume, never asked
   // of the model (evidence.ts): a skills line, a sentence about work, or a
   // sentence with a number in it.
@@ -265,6 +269,7 @@ export async function matchResumeToJob(
       overrides: carry.carried,
       readded: carry.readded,
       groupsDropped: grouped.dropped,
+      primaryDropped: core.dropped.length,
       flagsExempt: flags.exempt.length,
       malformed: shaped.dropped.length,
       unwritten: anchoredStatuses.downgraded,

@@ -14,7 +14,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node scripts/prisma.cjs generate && tsc && node -e \"require('node:fs').cpSync('src/resume/fonts', 'dist/resume/fonts', { recursive: true })\"",
+    "build": "node scripts/prisma.cjs generate && tsc && node -e \"require('node:fs').cpSync('src/resume/fonts', 'dist/resume/fonts', { recursive: true })\" && node scripts/build-info.cjs",
     "css": "tailwindcss -c tailwind.config.js -i src/web/tailwind.css -o src/web/public/tailwind.css --minify",
     "start": "npm run build && node dist/local/launcher.js",
     "db": "npm run build && node dist/local/launcher.js db",
@@ -62,6 +62,7 @@
     "drill:sealed": "tsx src/scripts/sealed-drill.ts",
     "drill:migrations": "tsx src/scripts/migration-drill.ts",
     "drill:parity": "tsx src/scripts/db-parity-drill.ts",
+    "drill:manual-company": "tsx src/scripts/manual-company-drill.ts",
     "test:telegram": "tsx src/scripts/test-telegram.ts",
     "prisma:generate": "node scripts/prisma.cjs generate",
     "prisma:migrate:deploy": "node scripts/prisma.cjs migrate deploy",

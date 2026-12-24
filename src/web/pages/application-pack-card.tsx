@@ -2,7 +2,8 @@
 import type { FC } from 'hono/jsx';
 import type { DiffOp } from '../../resume/line-diff';
 import type { PackRow } from '../../pack/store';
-import { HELD_WORDS, packBusy, preparingLine, stopTitle, unplacedLines, type PackEdits } from '../../pack/view';
+import { DEFAULT_MIN_CEILING } from '../../pack/gate';
+import { finishedWord, HELD_WORDS, packBusy, preparingLine, stopTitle, unplacedLines, type PackEdits } from '../../pack/view';
 import { t } from '../../i18n/t';
 import { tRich } from '../rich';
 import { ActionForm, Badge, Button, Card, ConfirmAction, Hint, Notice, SectionTitle, When } from '../ui';
@@ -18,6 +19,10 @@ export interface ApplicationPackProps {
   pack: PackRow | null;
   /** The job was applied to while this pack was ready: it is not started over (pack/store.ts:packIsKept). */
   kept: boolean;
+  /** The job was applied to, by any road (pack/store.ts:packJobState): a plain retry is not offered. */
+  applied: boolean;
+  /** The resume the pack read, with the version its comparison read ("Resume v2", pack/view.ts:packResumeLabel). */
+  resumeLabel: string | null;
   files: { docx: boolean; pdf: boolean };
   edits: PackEdits;
   /** The lines the edits changed, as the Tailor page's own diff reads them. */
@@ -43,6 +48,9 @@ export interface ApplicationPackProps {
 
 const LABEL = 'text-meta font-medium uppercase tracking-wide text-ink-faint';
 const QUOTE = 'mt-0.5 whitespace-pre-wrap break-words border-s-2 ps-2 text-sm leading-6';
+
+const FINISHED = { prepared: 'pack.card.prepared', assessed: 'pack.card.assessed', attempted: 'pack.card.attempted' } as const;
+const FINISHED_FROM = { prepared: 'pack.card.preparedFrom', assessed: 'pack.card.assessedFrom', attempted: 'pack.card.attemptedFrom' } as const;
 
 /** The id of the progress sentence: public/pack-tab.mjs rewrites it as the pack moves on. */
 export const PACK_LINE_ID = 'pack-line';
@@ -84,7 +92,7 @@ const Changes: FC<{ changes: DiffOp[] }> = ({ changes }) => (
   </ul>
 );
 
-export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack, kept, files, edits, changes, company, asks, unbacked, letter, automatic, sameRoleJobId, cost }) => {
+export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack, kept, applied, resumeLabel, files, edits, changes, company, asks, unbacked, letter, automatic, sameRoleJobId, cost }) => {
   const prepare = `/jobs/${jobId}/pack`;
   if (!pack) {
     return (
@@ -117,13 +125,31 @@ export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack
   const sentValue = packChoiceValue(pack);
   // The comparison the edits came from, with the edits on it as applied cards (pack/view.ts:tailorSeed).
   const tailorHref = pack.matchId ? `/jobs/${jobId}/target?match=${pack.matchId}&from=pack` : null;
-  const again = !busy && !pack.sentAt && !kept && (
+  // A plain retry reads the same stored comparison and lands where it stopped;
+  // on a job already applied to it is not offered at all.
+  const again = !busy && !pack.sentAt && !kept && !applied && (
     <ConfirmAction
       action={prepare}
       label={pack.status === 'ready' ? t('pack.card.prepareAgain') : t('pack.card.tryAgain')}
       confirm={t('pack.card.againConfirm')}
       yes={t('pack.card.prepareAgain')}
       variant="secondary"
+    />
+  );
+  // Under the recommended score the decision is the person's: preparing anyway
+  // lifts that floor and nothing else (gate.ts:ceilingFloor).
+  const belowFloor = pack.status === 'stopped' && pack.stop === 'low-ceiling';
+  // A stop a later correction lifted (pack/gate.ts:reassessCeilingStop): nothing was prepared, and the person goes on from here.
+  const reopened = pack.status === 'stopped' && pack.stop === null && !pack.sentAt && !busy;
+  const finished = finishedWord(pack.status);
+  const anyway = !busy && !pack.sentAt && belowFloor && (
+    <ConfirmAction
+      action={prepare}
+      label={t('pack.card.prepareAnyway')}
+      confirm={t('pack.card.anywayConfirm')}
+      yes={t('pack.card.prepareAnyway')}
+      hidden={{ anyway: 1 }}
+      variant="violet"
     />
   );
 
@@ -155,9 +181,9 @@ export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack
               {pack.sentAt && <Badge tone="ok">{tRich('pack.card.sent', {}, { when: () => <When at={pack.sentAt!} /> })}</Badge>}
               {pack.finishedAt && !busy && (
                 <span class="text-meta text-ink-faint">
-                  {pack.resumeName
-                    ? tRich('pack.card.preparedFrom', { resume: pack.resumeName }, { when: () => <When at={pack.finishedAt!} /> })
-                    : tRich('pack.card.prepared', {}, { when: () => <When at={pack.finishedAt!} /> })}
+                  {resumeLabel
+                    ? tRich(FINISHED_FROM[finished], { resume: resumeLabel }, { when: () => <When at={pack.finishedAt!} /> })
+                    : tRich(FINISHED[finished], {}, { when: () => <When at={pack.finishedAt!} /> })}
                 </span>
               )}
             </div>
@@ -189,10 +215,12 @@ export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack
             <Notice tone="danger">{t('pack.card.failed', { why: pack.why ?? t('pack.card.noReason') })}</Notice>
           )}
           {pack.status === 'stopped' && (
-            <Notice tone="warn">
-              <strong class="font-medium">{stopTitle(pack.stop)}</strong> {pack.why}
+            <Notice tone={pack.stop === null ? 'ok' : 'warn'}>
+              {pack.stop !== null && <strong class="font-medium">{stopTitle(pack.stop)}</strong>} {pack.why}
             </Notice>
           )}
+          {belowFloor && !pack.sentAt && <Hint>{t('pack.card.anywayHint')}</Hint>}
+          {pack.status === 'ready' && pack.ceilingWaived && <Hint>{t('pack.card.preparedAnyway', { floor: DEFAULT_MIN_CEILING })}</Hint>}
           {pack.status === 'ready' && pack.why && <Notice tone="warn">{pack.why}</Notice>}
           {pack.status === 'ready' && edits.checks.length > 0 && (
             <Notice tone="warn">{t('pack.card.checksFailed', { checks: edits.checks.join(', ') })}</Notice>
@@ -215,7 +243,7 @@ export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack
           {kept && !pack.sentAt && <Hint>{t('pack.card.keptHint')}</Hint>}
         </div>
 
-        {(tailorHref || again || letter) && !busy && (
+        {(tailorHref || again || anyway || letter || reopened) && !busy && (
           <div class="mt-4 flex flex-wrap items-center gap-2">
             {tailorHref && pack.status === 'ready' && (
               <Button href={tailorHref} variant="secondary" size="sm">
@@ -232,7 +260,16 @@ export const ApplicationPackCard: FC<ApplicationPackProps> = ({ jobId, url, pack
                 {t('pack.card.readLetter')}
               </Button>
             )}
-            {again}
+            {anyway}
+            {reopened ? (
+              <ActionForm action={prepare} once>
+                <Button variant="violet" size="sm">
+                  {t('pack.card.prepare')}
+                </Button>
+              </ActionForm>
+            ) : (
+              again
+            )}
           </div>
         )}
       </Card>

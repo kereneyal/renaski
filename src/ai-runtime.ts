@@ -40,6 +40,11 @@ const execFileAsync = promisify(execFile);
 
 const cooldowns = createCooldownTracker();
 
+/** The person says an engine is fixed: this process asks it again on the next call instead of waiting out its cooldown. */
+export function forgetEngineCooldown(id: AiProviderId): void {
+  cooldowns.success(id);
+}
+
 /**
  * The host side of the engine merge — computed per call: CLI auth can appear
  * while the process runs (login / mounted creds), and the resolver should

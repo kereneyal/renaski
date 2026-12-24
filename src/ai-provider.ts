@@ -39,6 +39,7 @@ import {
   failureKind,
   providerFailureMayFailover,
   failureOutcome,
+  PROVIDER_OUTCOMES,
   parseClaudeCodeOutput,
   parseCodexCliOutput,
   parseGeminiCliOutput,
@@ -658,7 +659,9 @@ class CliProvider implements AiProvider {
         const reason = printed?.error ? readableFailure(printed.error) : `${this.bin}: ${failure.reason}`;
         req.onError?.(describeAiFailure(refused ? refusedReason(reason, 'sign-in') : reason));
         const providerFailure = cliProcessFailureMayFailover(result.err, printed, stopping);
-        return failed(e.killed === true ? 'timeout' : refused ? 'unauthorized' : (printed?.outcome ?? 'error'), printed?.spend ?? null, providerFailure);
+        const stderrKind = failureKind(null, failure.reason);
+        const unprinted = stderrKind === 'other' ? 'error' : failureOutcome(stderrKind);
+        return failed(e.killed === true ? 'timeout' : refused ? 'unauthorized' : (printed?.outcome ?? unprinted), printed?.spend ?? null, providerFailure);
       }
       const parsedOut = this.spec.parse(result.stdout);
       // An empty reply is a failure to fail over from, not a text to parse.
@@ -678,7 +681,7 @@ class CliProvider implements AiProvider {
       const reason = readableFailure(out.error ?? CLI_NO_TEXT);
       req.onError?.(describeAiFailure(out.outcome === 'unauthorized' ? refusedReason(reason, 'sign-in') : reason));
       const outcome = parsedOut.text !== null ? 'empty' : (out.outcome ?? (out.rateLimited ? 'rate_limited' : 'error'));
-      return failed(outcome, out.spend ?? null, out.outcome === 'unauthorized' || out.rateLimited);
+      return failed(outcome, out.spend ?? null, (out.outcome !== undefined && PROVIDER_OUTCOMES.has(out.outcome)) || out.rateLimited);
     }
   }
 

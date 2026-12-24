@@ -8,6 +8,8 @@ import type { AiCallRequest } from './ai-runtime';
 import type { LedgerInput } from './ai-spend';
 import type { AiOutcome } from './ai-usage';
 import { logger } from './logger';
+import { onEngineAttempt } from './ai-attempts';
+import { hashShortId } from './text-utils';
 
 // H45: the failover loop on recorded answers — no backend, no ledger, no clock of its own.
 
@@ -387,4 +389,37 @@ test('adaptive: a one-engine call (Test, trial) is the person\'s own click and i
   const h = harness({ anthropic_api: [answer('x')] });
   const out = await runChain(engine, { ...REQ, engine: 'anthropic_api' }, { ...h.ctx, admit: () => [] }, h.deps);
   assert.equal(out?.providerId, 'anthropic_api');
+});
+
+test('an Anthropic account out of credits hands the call to Codex, and the run hears both', async () => {
+  const engine = resolveAiEngine({ order: ['anthropic_api', 'codex_cli'], models: {} }, ENV);
+  const h = harness({ anthropic_api: [failure('no_credits')], codex_cli: [answer('{"verdict":"legit"}')] }, { keys: { anthropic_api: 'sk-test' } });
+  const heard: { engine: string; outcome: string }[] = [];
+  const out = await onEngineAttempt((a) => heard.push(a), () => runChain(engine, REQ, h.ctx, h.deps));
+  assert.equal(out?.providerId, 'codex_cli');
+  assert.deepEqual(heard, [
+    { engine: 'anthropic_api', outcome: 'no_credits' },
+    { engine: 'codex_cli', outcome: 'ok' },
+  ]);
+  // Known empty: the next call does not ask it again until the cooldown or a new key.
+  assert.notEqual(h.cooldowns.blockedUntil('anthropic_api', hashShortId('sk-test')), null);
+  const second = harness({ codex_cli: [answer('{}')] });
+  second.deps.cooldowns = h.cooldowns;
+  await runChain(engine, REQ, { ...second.ctx, keyFor: (id) => (id === 'anthropic_api' ? 'sk-test' : undefined) }, second.deps);
+  assert.deepEqual(second.asked.map((a) => a.id), ['codex_cli']);
+});
+
+test('an engine left out of the chain is never asked, whatever the first one said', async () => {
+  const engine = resolveAiEngine({ order: ['anthropic_api'], models: {} }, ENV);
+  const h = harness({ anthropic_api: [failure('no_credits')], codex_cli: [answer('{}')] });
+  const out = await runChain(engine, REQ, h.ctx, h.deps);
+  assert.equal(out, null);
+  assert.deepEqual(h.asked.map((a) => a.id), ['anthropic_api']);
+});
+
+test('an unusable reply stops the chain: the same content is not fanned out', async () => {
+  const engine = resolveAiEngine({ order: ['anthropic_api', 'codex_cli'], models: {} }, ENV);
+  const h = harness({ anthropic_api: [failure('unparsed', false)], codex_cli: [answer('{}')] });
+  assert.equal(await runChain(engine, REQ, h.ctx, h.deps), null);
+  assert.deepEqual(h.asked.map((a) => a.id), ['anthropic_api']);
 });

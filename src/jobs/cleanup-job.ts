@@ -2,7 +2,6 @@ import { CronRunStatus } from '../generated/prisma/client';
 import { prisma } from '../db';
 import { logger } from '../logger';
 import { deleteDismissed, forgetOldDismissals } from './dismissed-store';
-import { checkForUpdate } from '../update-check';
 import { getRetention } from '../settings';
 import { cutoffFor } from '../backup/lifecycle';
 import { forgetOldNotices } from '../notifications/store';
@@ -38,9 +37,6 @@ export async function runCleanupJob() {
   // a source that still lists it does not bring it back to be scored (#474).
   const deleted = await deleteDismissed(cutoff);
   const dismissalsForgotten = await forgetOldDismissals(new Date());
-
-  // The optional weekly look for a newer release (TASKS N9); off unless turned on.
-  await checkForUpdate();
 
   const aiCalls = await prisma.aiCall.deleteMany({
     where: { at: { lt: new Date(Date.now() - AI_CALL_RETENTION_DAYS * DAY_MS) } },

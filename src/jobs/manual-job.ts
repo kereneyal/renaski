@@ -1,5 +1,4 @@
 import { AtsType, JobStatus } from '../generated/prisma/client';
-import type { Job } from '../generated/prisma/client';
 import { z } from 'zod';
 import { prisma, retryOnUniqueViolation } from '../db';
 import { decodeHtmlEntities } from '../http';
@@ -8,6 +7,7 @@ import { logger } from '../logger';
 import { hashShortId, normalizeUrlKey, urlKeyNeedle } from '../text-utils';
 import { classifyExistingJob, type ClassifiableJob } from './classify-existing';
 import { employerKey } from '../employer';
+import { canonicalCompanyName, companyNameMatches, manualCompanyToken } from './manual-company';
 import { findCrossListing, pastedRole, simhash64 } from '../fingerprint';
 import { loadRecentFingerprints } from './process-jobs';
 
@@ -41,7 +41,7 @@ export const ManualJobSchema = z.object({
 export type ManualJobInput = z.infer<typeof ManualJobSchema>;
 
 export type ManualJobResult =
-  | { kind: 'existing'; job: Job }
+  | { kind: 'existing'; job: ClassifiableJob }
   | { kind: 'created'; job: ClassifiableJob; classified: boolean };
 
 /**
@@ -56,7 +56,11 @@ export async function createManualJob(
   // Pastes copied from rendered pages occasionally carry literal entities
   // ("&nbsp;", "&amp;") — decode them so the stored text reads clean.
   const description = decodeHtmlEntities(f.description).trim();
-  const atsToken = slugify(f.companyName);
+  // The company's name is canonicalised once, here: the key, the lookup, the row
+  // and every prompt that reads it take this one string (#614).
+  const companyName = canonicalCompanyName(f.companyName);
+  if (companyName.length === 0) throw new Error('manual company: the company name is empty after trimming');
+  const atsToken = manualCompanyToken(companyName);
   const externalId = `manual-${hashShortId(`${f.title}\n${description}`)}`;
   // A pasted posting has no structured fields: the parser reads the string
   // the user typed (ADR 0031), and nothing here rewrites that string.
@@ -70,11 +74,24 @@ export async function createManualJob(
   // reading on the aborted `tx` was a 500 in the user's face.
   const found = await retryOnUniqueViolation(() =>
     prisma.$transaction(async (tx) => {
-      const company = await tx.company.upsert({
-        where: { atsType_atsToken: { atsType: AtsType.MANUAL, atsToken } },
-        update: {},
-        create: { name: f.companyName, atsType: AtsType.MANUAL, atsToken, active: false },
+      // A company already carrying this exact name is the same company, whatever token an
+      // older install gave it (the old ASCII slug). Only a name it does not match creates one.
+      // The spelling as typed is accepted too, for a row an earlier install stored that way.
+      const byName = await tx.company.findFirst({
+        where: { atsType: AtsType.MANUAL, name: { in: [...new Set([companyName, f.companyName])] } },
+        orderBy: { id: 'asc' },
       });
+      const company =
+        byName ??
+        (await tx.company.upsert({
+          where: { atsType_atsToken: { atsType: AtsType.MANUAL, atsToken } },
+          update: {},
+          create: { name: companyName, atsType: AtsType.MANUAL, atsToken, active: false },
+        }));
+      // Fail closed: a row whose name is not the one asked for is never the employer of this posting.
+      if (!companyNameMatches(company.name, companyName)) {
+        throw new ManualCompanyNameError(companyName, company.name);
+      }
       const where = { companyId_externalId: { companyId: company.id, externalId } };
       const existing = await tx.job.findUnique({ where, include: jobInclude });
       if (existing) return { kind: 'existing' as const, job: existing, company };
@@ -130,6 +147,17 @@ export async function findJobByUrl(url: string): Promise<{ id: number; title: st
   return found ? { id: found.id, title: found.title } : null;
 }
 
+/** A MANUAL company row came back under another name than the one the posting was typed with (#614). */
+class ManualCompanyNameError extends Error {
+  constructor(
+    readonly requested: string,
+    readonly stored: string,
+  ) {
+    super('manual company: the row found for a posting does not carry its name');
+    this.name = 'ManualCompanyNameError';
+  }
+}
+
 /** No stored row is skipped as "the same company's": a posting the user brings has no company row yet. */
 const NO_COMPANY = -1;
 
@@ -145,11 +173,3 @@ export async function findJobByText(text: string, title = ''): Promise<number | 
   return findCrossListing(fingerprint, NO_COMPANY, pastedRole(text, title), await loadRecentFingerprints())?.job.id ?? null;
 }
 
-/** "Acme Corp." → "acme-corp" — the MANUAL company's atsToken. */
-function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80) || 'company';
-}

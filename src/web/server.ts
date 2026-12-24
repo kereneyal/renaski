@@ -9,11 +9,34 @@ import { desktopMode } from '../local/desktop-mode';
 import { stopCliChildren } from '../ai-provider';
 import { desktopListenPlan } from './desktop-access';
 import { armDesktopAccess, desktopAccessBound } from './desktop-guard';
+import { autoUpdateCheck } from '../update-check';
+import { forgetUpdateNotice } from './update-notice';
 
 /** How long the dashboard waits for the launcher's access token in desktop mode before it gives up. */
 const DESKTOP_TOKEN_WAIT_MS = 15_000;
 
 let server: Server | null = null;
+
+/*
+ * The automatic update check (About & Updates): a minute after the dashboard
+ * listens, then once an hour it asks whether the chosen interval has passed —
+ * a day by default — and looks only then, and only while the person has it
+ * switched on. It never holds up the start, and no page view asks anything.
+ */
+const UPDATE_FIRST_LOOK_MS = 60_000;
+const UPDATE_LOOK_EVERY_MS = 60 * 60 * 1000;
+
+function scheduleUpdateChecks(): void {
+  const look = (): void => {
+    autoUpdateCheck()
+      .then((checked) => {
+        if (checked) forgetUpdateNotice();
+      })
+      .catch((err: unknown) => logger.warn({ err }, 'update-check: automatic look failed'));
+  };
+  setTimeout(look, UPDATE_FIRST_LOOK_MS).unref();
+  setInterval(look, UPDATE_LOOK_EVERY_MS).unref();
+}
 
 async function start(): Promise<void> {
   const desktop = desktopMode(process.env);
@@ -39,6 +62,7 @@ async function start(): Promise<void> {
     process.exit(1);
   });
   server = started;
+  scheduleUpdateChecks();
 }
 
 async function shutdown(signal: string): Promise<void> {

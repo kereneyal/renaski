@@ -991,6 +991,8 @@ jobsRoute.post('/jobs/:id/verify', async (c) => {
     subtitle: deep ? t('jobRoute.verify.deep') : job.url ? t('jobRoute.verify.freeFirst') : t('jobRoute.verify.noUrl'),
     backUrl: back,
     backLabel: t('job.backToTheJob'),
+    // The same POST again: a press while it runs joins this run (claimRun), and a stored verdict stays as it is.
+    retry: { action: `/jobs/${id}/verify`, hidden: deep ? { deep: '1' } : {} },
   });
   if (joined) return c.redirect(`/target/runs/${run.id}`, 303);
   startRun(run.id, async () => {

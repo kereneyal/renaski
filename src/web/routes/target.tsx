@@ -1,6 +1,9 @@
 /** @jsxImportSource hono/jsx */
 import { Hono, type Context } from 'hono';
-import { getAiRuntime } from '../../ai-runtime';
+import { getAiRuntime, openAiBase } from '../../ai-runtime';
+import { getSettings } from '../../settings';
+import { recoveryLinks } from '../../ai-provider-health';
+import { failureLines, fallbackNotice } from '../engine-health-words';
 import { attributeCalls, loadAnswerTimes } from '../../ai-ledger';
 import { laneTimes, TIMED_FEATURES } from '../lane';
 import { z } from 'zod';
@@ -18,7 +21,7 @@ import { idParam } from '../params';
 import { TargetStartPage } from '../pages/target-start';
 import { TargetRunPage, type RunLanes } from '../pages/target-run';
 import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
-import { claimRun, getRun, matchStep, startRun, updateRun, type RunStep } from '../target-runs';
+import { claimRun, getRun, matchStep, runEngines, startRun, updateRun, type RunStep } from '../target-runs';
 import { listResumeOptions, resolveResumeSource, ResumeSourceFields, type ResolvedResume } from '../resume-source';
 import { resumeUploadLimit } from '../upload';
 import { t } from '../../i18n/t';
@@ -82,14 +85,27 @@ targetRoute.get('/target/runs/:id', async (c) => {
   if (!run) {
     return flashRedirect('/target', 'err', t('target.flash.runGone'));
   }
+  const engines = run.stage === 'done' || run.stage === 'error' ? runEngines(run) : null;
   if (run.stage === 'done' && run.resultUrl) {
-    return flashRedirect(run.resultUrl, run.flashKind ?? (run.reused ? 'warn' : 'ok'), run.flash ?? t('target.flash.done'), {
+    // Another engine stood in: the work is done, and the person hears once which engine needs a look.
+    const notice = engines && engines.servedBy && engines.notice.length > 0 ? fallbackNotice(engines.notice, engines.servedBy) : null;
+    const text = run.flash ?? t('target.flash.done');
+    return flashRedirect(run.resultUrl, run.flashKind ?? (run.reused ? 'warn' : 'ok'), notice ? `${text} ${notice}` : text, {
       rerun: run.reused,
       tailor: run.tailorUrl,
       download: run.downloadUrl,
+      engines: notice !== null,
     });
   }
-  return c.html(<TargetRunPage run={run} lanes={await resumeLanes()} />);
+  const failedEngines =
+    run.stage === 'error' && engines && engines.setbacks.length > 0
+      ? await (async () => {
+          const base = openAiBase((await getSettings()).openAiBaseUrl);
+          const lines = failureLines(engines.setbacks);
+          return engines.setbacks.map((s, i) => ({ line: lines[i]!, links: recoveryLinks(s.engine, s.status, base) }));
+        })()
+      : [];
+  return c.html(<TargetRunPage run={run} lanes={await resumeLanes()} failedEngines={failedEngines} />);
 });
 
 /** Engine × model the resume calls run on, and this install's own times there — the run page states a band per step (#184, #483). */
@@ -211,7 +227,8 @@ targetRoute.post('/target', resumeUploadLimit('/target'), async (c) => {
       );
       created = result.kind === 'created';
       if (result.kind === 'created') classifyInBackground(result.job);
-      job = { id: result.job.id, title: result.job.title, companyName, location: result.job.location, description: result.job.description };
+      // The company as stored, the same name a stored posting's prompt reads (#614).
+      job = { id: result.job.id, title: result.job.title, companyName: result.job.company.name, location: result.job.location, description: result.job.description };
     }
     // The extraction read the posting before it had a row: its call is booked to the job it became.
     await attributeCalls(calls, job.id);

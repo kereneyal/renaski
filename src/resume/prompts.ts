@@ -441,7 +441,7 @@ export function buildRewritePrompt(resumeText: string, job: MatchJobInput, input
 
 export const COVER_MAX_TOKENS = 2_000;
 /** Bumped whenever COVER_SYSTEM changes materially; stored on every letter. */
-export const COVER_PROMPT_VERSION = 4;
+export const COVER_PROMPT_VERSION = 5;
 
 export const COVER_TONES = ['neutral', 'warm', 'direct'] as const;
 export type CoverTone = (typeof COVER_TONES)[number];
@@ -986,12 +986,13 @@ NOTHING INVENTED — the one rule everything else serves. A deterministic fact c
 - Achievements, employers, titles: only what the resume actually says. Reformulate the resume's own material; silence on a topic is fine, manufactured detail is not.
 - Tool of trade: a technology the candidate USES never becomes something they BUILT. "Uses Stripe" must not turn into "built Stripe's platform"; scale of use stays as the resume states it.
 - CANDIDATE-DENIED terms: never mention them at all — "familiar with" and "exposure to" are still claims.
+- Company name: the "Company:" line of the JOB POSTING is the employer's name exactly as the candidate entered it. Copy it verbatim wherever the letter names the company, in any language. Do not translate, transliterate, correct, infer or replace it, and do not take a company name from the resume or from an earlier letter.
 - Company: claims about the company come ONLY from the job posting text, or from the VERIFIED COMPANY FACTS block when the user prompt carries one. No invented funding, products, awards, values, or mission. When neither source gives a concrete reason the company is interesting, write about the ROLE instead.
 - Gaps: a posting requirement the resume does not meet is either acknowledged in one confident clause (e.g. ramping from an adjacent stack) or left out — never papered over with a false claim.
 - ANGLE input from the candidate steers which TRUE story to emphasise; it is NOT evidence. A number or achievement that appears only in the angle text stays out of the letter. When the angle asks for specific points to be mentioned, work them in where they fit naturally — but numbers, employers, titles and tools still need the resume or confirmed facts behind them.
 
 SHAPE — modeled on the candidate's real letters. 120-180 words of body text; NEVER exceed 200.
-1. Greeting: "Hi {name}," when an ADDRESSEE line names a person below — the first name alone is fine, no title invented for them — else "Hi {company} team," using the company's real name.
+1. Greeting: "Hi {name}," when an ADDRESSEE line names a person below — the first name alone is fine, no title invented for them — else "Hi {company} team," where {company} is the "Company:" value copied verbatim (for example "Hi <that value> team,").
 2. Opening paragraph: name the exact role, then who the candidate is in one or two sentences — seniority, core stack, the kind of systems they build — anchored by the single sharpest matching fact from the resume. The first two sentences must hand the reader one concrete reason to keep reading.
 3. Middle paragraph: why this company or this role — one specific thing from the posting or the verified facts — and what the candidate would bring, using the posting's own vocabulary for technologies the resume genuinely evidences.
 4. Closing: one sentence — thanks plus availability to talk.

@@ -172,6 +172,15 @@ export function stopTitle(stop: unknown): string {
   return t('pack.stop.title', { stop: stopCase(stop) });
 }
 
+/**
+ * What the line under the pack's title says a finished run did: only a ready
+ * pack was prepared. A stopped run assessed the posting and made no pack; a
+ * failed one was attempted. The tab says the same (packFact).
+ */
+export function finishedWord(status: string): 'prepared' | 'assessed' | 'attempted' {
+  return status === 'ready' ? 'prepared' : status === 'stopped' ? 'assessed' : 'attempted';
+}
+
 /** What the job page's tab says after "Application pack ·"; null while there is no pack. */
 export function packFact(pack: { status: string; sentAt: Date | null } | null): string | null {
   if (!pack) return null;
@@ -247,4 +256,14 @@ export function packNoticeLines(packs: PackNotice[], address: string | null = nu
     if (failed.length > NOTICE_MAX) lines.push(said(t('pack.notice.more', { n: failed.length - NOTICE_MAX })));
   }
   return lines;
+}
+
+/**
+ * The resume a pack read, named as the rail's pickers name it ("JANE DOE
+ * RESUME v2", resume-label.ts): the version is the one its comparison read,
+ * so a resume replaced since does not relabel an old pack. A pack stored
+ * before its comparison was kept names the resume alone.
+ */
+export function packResumeLabel(name: string, version: number | null): string {
+  return version === null ? name : `${name} v${version}`;
 }
