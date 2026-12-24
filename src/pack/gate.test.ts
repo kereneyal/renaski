@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ScoreBreakdown } from '../resume/score';
-import { compareStop, DEFAULT_MIN_CEILING, livenessStop, runVerdict, verifyStop } from './gate';
+import { ceilingFloor, compareStop, DEFAULT_MIN_CEILING, livenessStop, reassessCeilingStop, runVerdict, verifyStop } from './gate';
 
 const breakdown = (over: Partial<ScoreBreakdown> = {}): ScoreBreakdown => ({
   v: 6,
@@ -38,12 +38,12 @@ test('the ceiling decides, not the score: a low score editing can lift goes on',
   assert.equal(compare({ score: 75, ceiling: 75 }), null);
 });
 
-test('a ceiling under the floor stops, and names the core stack when that is the reason', () => {
+test('a ceiling under the recommended floor stops, and names the core stack when that is the reason', () => {
   assert.deepEqual(compare({ score: 30, ceiling: 49, primaryPresent: 1, primaryTotal: 4 }), {
     stop: 'low-ceiling',
-    why: 'Editing can take this resume to 49 at most, under the floor of 75 — it shows 1 of the 4 core technologies',
+    why: 'Editing can take this resume to 49 at most, because it shows 1 of the 4 core technologies the posting requires. A pack is recommended from 75',
   });
-  assert.equal(compare({ score: 60, ceiling: 70 })?.why, 'Editing can take this resume to 70 at most, under the floor of 75');
+  assert.equal(compare({ score: 60, ceiling: 70 })?.why, 'Editing can take this resume to 70 at most. A pack is recommended from 75');
 });
 
 test('a row stored before the ceiling existed is judged on its score', () => {
@@ -81,4 +81,43 @@ test('a run the shutdown cut into goes back in the queue, whatever it returned',
   assert.equal(runVerdict({ ...done, stopping: true }), 'requeue');
   assert.equal(runVerdict({ ...done, stopping: true, error: 'stopped: Renaski is shutting down' }), 'requeue');
   assert.equal(runVerdict({ ...done, stopping: true, stopped: true, made: false }), 'requeue');
+});
+
+test('the floor is a recommendation: prepared anyway, only the ceiling stops nothing', () => {
+  assert.equal(ceilingFloor(false), DEFAULT_MIN_CEILING);
+  assert.equal(ceilingFloor(true), 0);
+  const low = breakdown({ score: 48, ceiling: 70, primaryTotal: 2, primaryPresent: 1 });
+  assert.equal(compareStop({ breakdown: low, hard: [], minCeiling: ceilingFloor(false) })?.stop, 'low-ceiling');
+  assert.equal(compareStop({ breakdown: low, hard: [], minCeiling: ceilingFloor(true) }), null);
+  // A requirement the posting gates on and the resume fails still stops a pack prepared anyway.
+  const hard = [{ requirement: 'Work authorization in the EU', status: 'fail', note: null }] as Parameters<typeof compareStop>[0]['hard'];
+  assert.equal(compareStop({ breakdown: low, hard, minCeiling: ceilingFloor(true) })?.stop, 'failed-gate');
+});
+
+test('the low-ceiling sentence states the numbers and decides nothing', () => {
+  const why = compare({ score: 48, ceiling: 70, primaryTotal: 2, primaryPresent: 1 })?.why ?? '';
+  assert.match(why, /70/);
+  assert.match(why, /1 of the 2 core technologies/);
+  assert.match(why, /recommended from 75/);
+  assert.doesNotMatch(why, /worth/i);
+});
+
+test('a corrected comparison lifts a low-ceiling stop, rewrites its numbers, or leaves it', () => {
+  const stored = compare({ ceiling: 70, primaryPresent: 1, primaryTotal: 2 })!;
+  const input = (b: Partial<ScoreBreakdown>) => ({ breakdown: breakdown(b), hard: [], minCeiling: DEFAULT_MIN_CEILING });
+  const pack = { stop: stored.stop, why: stored.why };
+
+  const cleared = reassessCeilingStop(pack, input({ ceiling: 88, primaryPresent: 0, primaryTotal: 0 }));
+  assert.equal(cleared.kind, 'cleared');
+  assert.match(cleared.kind === 'cleared' ? cleared.why : '', /88.*75/);
+
+  const lower = reassessCeilingStop(pack, input({ ceiling: 72, primaryPresent: 0, primaryTotal: 0 }));
+  assert.equal(lower.kind, 'why');
+  assert.doesNotMatch(lower.kind === 'why' ? lower.why : '', /core technologies/);
+
+  assert.equal(reassessCeilingStop(pack, input({ ceiling: 70, primaryPresent: 1, primaryTotal: 2 })).kind, 'same', 'idempotent');
+  assert.equal(reassessCeilingStop({ stop: 'closed', why: 'gone' }, input({ ceiling: 99 })).kind, 'same', 'only a ceiling stop is read again');
+  assert.equal(reassessCeilingStop({ stop: null, why: 'x' }, input({ ceiling: 99 })).kind, 'same', 'a lifted stop stays lifted');
+  // "Prepare it anyway" lifts the floor for that run; a stop under a waived floor is read under the same floor.
+  assert.equal(reassessCeilingStop(pack, { ...input({ ceiling: 70 }), minCeiling: ceilingFloor(true) }).kind, 'cleared');
 });

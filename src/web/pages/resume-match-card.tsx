@@ -42,6 +42,7 @@ import type { WrittenTerm } from '../../resume/keyword-anchor';
 import { STALE_MONTHS, usageLine, type TermUsage } from '../../resume/usage';
 import { effectiveRequirement, isIgnored, confirmable, keywordNote } from '../../resume/keyword-overrides';
 import { REQUIREMENT_LEVELS } from '../../resume/score';
+import { summaryWithCodeStack } from '../../resume/core-stack';
 import { readBreakdown, type ScoreBreakdown } from '../../resume/score';
 import { noEditsLine, type Reach } from '../no-edits';
 import { scoreLines, type Advice, type ScoreLine } from '../score-lines';
@@ -540,7 +541,7 @@ const MatchReport: FC<{
         </Button>
       </div>
       <p class="text-sm leading-6 text-ink" lang="en">
-        {match.summary}
+        {summaryWithCodeStack(match.summary, bd)}
       </p>
       {readMatchEvidence(match.breakdown) === 'text' && (
         <Hint>{t('match.judgedOnText')}</Hint>

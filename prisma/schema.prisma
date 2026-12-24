@@ -620,6 +620,9 @@ model AppSettings {
   sourceDeclined                 String[]  @default([])
   latestVersion                  String?
   latestCheckedAt                DateTime?
+  // The update check's interval and its last answer (update-status.ts): which
+  // source it asked, when, and what came back. Null until the first check.
+  updateState                    Json?
   // ADR 0055: a monthly ceiling on BILLED AI money, in cents; null = none.
   // It warns at 80 % and 100 % on the alert channels and never stops a call.
   // `aiBudgetAlerted` is the last warning sent, "YYYY-MM:80" / "YYYY-MM:100".
@@ -705,6 +708,11 @@ model AppSettings {
   // (web/greeting.ts). It wins over the name read off the resume; NULL = read
   // it off the resume, or greet without a name.
   preferredName                  String?
+  // When each AI engine's credential or address last changed, or the person
+  // said they fixed it: { <provider id>: "<ISO time>" }. The engine's health is
+  // read off the ai_call ledger, and observations before this moment describe a
+  // setup that is gone. Times only — never a key, a reply or a reason.
+  aiHealthResetAt                Json?
   // ADR 1012: the weights of the six fit dimensions (src/fit/weighted.ts),
   // changed only through an approved scoring.weights.change. NULL = the
   // spec's 30 / 20 / 15 / 15 / 10 / 10.
@@ -1111,6 +1119,10 @@ model ApplicationPack {
   // manual (the person asked — also for a pack the tick queued, once they
   // start it over). Only auto counts toward the daily limit.
   trigger         String
+  // The person chose "Prepare it anyway": the recommended ceiling floor
+  // (src/pack/gate.ts:DEFAULT_MIN_CEILING) is not applied to this run. Every
+  // other stop still is. Set again by each press that queues the row.
+  ceilingWaived   Boolean   @default(false)
   // The step a running pack is on (src/pack/gate.ts:PREPARE_STEPS) — what
   // the page says while it waits.
   step            String?

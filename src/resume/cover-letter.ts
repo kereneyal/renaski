@@ -2,7 +2,7 @@ import { gateFacts } from '../claims/store';
 import type { CoverLetter } from '../generated/prisma/client';
 import { readMatchEvidence, type MatchEvidence } from './match-mode';
 import { logger } from '../logger';
-import { getAiRuntime } from '../ai-runtime';
+import { getAiRuntime, type AiRuntime } from '../ai-runtime';
 import { askForJson } from '../ai-json';
 import {
   buildCoverPrompt,
@@ -20,6 +20,7 @@ import {
   type MatchJobInput,
 } from './prompts';
 import { factCheck } from './fact-check';
+import { letterNamesCompany } from './company-name';
 import {
   createCoverLetter,
   getLatestCompanySnapshot,
@@ -51,6 +52,8 @@ export async function generateCoverLetter(
     tone: CoverTone;
     angles?: CoverAngles;
     addressee?: string;
+    /** The AI runtime to call; the real one when absent. Tests pass a fake (no network, no spend). */
+    ai?: Pick<AiRuntime, 'complete' | 'unparsed'>;
     /**
      * R1: the owner's confirmed facts may back a claim (`own`), or only the
      * resume and the posting may (`text`) — a one-off file may be somebody
@@ -80,7 +83,7 @@ export async function generateCoverLetter(
     companySnapshot,
   };
   const sources = coverGateSources(resume.text, job, companySnapshot);
-  const ai = await getAiRuntime();
+  const ai = opts.ai ?? (await getAiRuntime());
 
   let regenerated = false;
   let prompt = buildCoverPrompt(resume.text, job, context);
@@ -103,8 +106,13 @@ export async function generateCoverLetter(
       addressee: [opts.addressee, job.companyName].filter(Boolean).join(' '),
     });
     const words = countWords(letter);
+    // #614: the greeting must carry the company as the posting gives it; a letter for another company is never stored.
+    const nameReason = letterNamesCompany(letter, job.companyName, opts.addressee)
+      ? null
+      : `the greeting must name the company exactly as the Company line gives it: ${job.companyName}`;
     const violations = [
       ...(gate.verdict === 'block' ? gate.reasons : []),
+      ...(nameReason ? [nameReason] : []),
       ...(words > COVER_WORDS_MAX
         ? [`the letter runs ${words} words — the cap is ${COVER_WORDS_MAX}`]
         : []),
@@ -115,9 +123,10 @@ export async function generateCoverLetter(
       prompt = buildCoverPrompt(resume.text, job, { ...context, violations });
       continue;
     }
-    if (gate.verdict === 'block') {
-      logger.warn({ jobId: job.id, resumeId: resume.id, reasons: gate.reasons }, 'cover: blocked twice, refused');
-      return { kind: 'blocked', reasons: gate.reasons };
+    if (gate.verdict === 'block' || nameReason) {
+      const reasons = [...(gate.verdict === 'block' ? gate.reasons : []), ...(nameReason ? [nameReason] : [])];
+      logger.warn({ jobId: job.id, resumeId: resume.id, reasons }, 'cover: blocked twice, refused');
+      return { kind: 'blocked', reasons };
     }
     // Length overflow after the retry is imprecision, not fabrication — keep
     // the letter and say so (ADR 0020's verdict semantics stay the gate's).

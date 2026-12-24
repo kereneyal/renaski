@@ -1,7 +1,9 @@
 /** @jsxImportSource hono/jsx */
 import type { FC } from 'hono/jsx';
 import { Layout } from '../layout';
-import { Button, Card, Hint, Notice } from '../ui';
+import { ActionForm, Button, Card, Hint, Notice } from '../ui';
+import type { ProviderLink } from '../../ai-provider-health';
+import { linkLabel } from '../engine-health-words';
 import { RunSteps, type StepView } from './run-steps';
 import { LETTER_FAILED, UNEXPECTED_FAILURE, type RunStep, type TargetRun } from '../target-runs';
 import { stepBand, type LaneTimes } from '../lane';
@@ -62,7 +64,13 @@ function stepView(lanes: RunLanes): Record<string, StepView> {
  * step icons and fades a "what the analysis is doing right now" line under
  * the active step. Terminal states reload into the server-side redirect.
  */
-export const TargetRunPage: FC<{ run: TargetRun; lanes: RunLanes }> = ({ run, lanes }) => {
+/** One engine a failed run tried: its line and the provider pages that help. */
+export interface FailedEngine {
+  line: string;
+  links: ProviderLink[];
+}
+
+export const TargetRunPage: FC<{ run: TargetRun; lanes: RunLanes; failedEngines?: readonly FailedEngine[] }> = ({ run, lanes, failedEngines = [] }) => {
   const failed = run.stage === 'error';
   const currentIdx = run.steps.indexOf(run.stage as RunStep);
   const elapsed = Math.max(0, Math.round((Date.now() - run.startedAt) / 1000));
@@ -97,7 +105,37 @@ export const TargetRunPage: FC<{ run: TargetRun; lanes: RunLanes }> = ({ run, la
                   </>
                 )}
               </Notice>
+              {failedEngines.length > 0 && (
+                <div>
+                  <div class="text-label text-ink">{t('engineNotice.failedHeading')}</div>
+                  <ul class="mt-1 space-y-1 text-sm text-ink-muted">
+                    {failedEngines.map((e) => (
+                      <li>
+                        {e.line}
+                        {e.links.map((link) => (
+                          <>
+                            {' · '}
+                            <a href={link.href} target="_blank" rel="noopener noreferrer" class="font-medium underline">
+                              {linkLabel(link.kind)}
+                              <span class="sr-only"> ({t('engineHealth.opensElsewhere')})</span>
+                            </a>
+                          </>
+                        ))}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {run.retry && <Hint>{t('target.run.retryHint')}</Hint>}
               <div class="flex flex-wrap gap-2">
+                {run.retry && (
+                  <ActionForm action={run.retry.action} hidden={run.retry.hidden} once>
+                    <Button>{t('target.run.retry')}</Button>
+                  </ActionForm>
+                )}
+                <Button href="/settings?tab=ai" variant="secondary">
+                  {t('engineNotice.manage')}
+                </Button>
                 <Button href={run.backUrl} variant="secondary">
                   ← {run.backLabel}
                 </Button>

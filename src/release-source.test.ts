@@ -85,5 +85,5 @@ test('the update check decides through announcedVersion and the desktop switch, 
   const source = readFileSync(path.join(APP_ROOT, 'src', 'update-check.ts'), 'utf8');
   assert.match(source, /announcedVersion\([^;]*process\.platform, desktopMode\(process\.env\)/);
   assert.doesNotMatch(source, /releaseIsFor\(/);
-  assert.match(readFileSync(path.join(APP_ROOT, 'src', 'web', 'routes', 'settings.tsx'), 'utf8'), /installed: updatesByInstaller\(process\.platform, desktopMode\(process\.env\)\)/);
+  assert.match(readFileSync(path.join(APP_ROOT, 'src', 'web', 'about-updates.ts'), 'utf8'), /installed: updatesByInstaller\(process\.platform, desktopMode\(process\.env\)\)/);
 });

@@ -1,6 +1,4 @@
 /** @jsxImportSource hono/jsx */
-import { desktopMode } from '../../local/desktop-mode';
-import { updatesByInstaller } from '../../release-source';
 import { currencyOf, periodOf, salaryFloorUsd } from '../../currency';
 import { Hono, type Context } from 'hono';
 import { idParam } from '../params';
@@ -48,6 +46,7 @@ import {
   setReapplyDays,
   setDashboardUrl,
   setUpdateCheck,
+  setUpdateState,
   setTelegramEnabled,
   testTelegramTarget,
   validateTelegramBotToken,
@@ -66,6 +65,8 @@ import {
   SCREENING_RETENTION_DAYS,
   SETTINGS_ID,
   withGlobalWriteLock,
+  getAiHealthResetTimes,
+  resetAiHealth,
 } from '../../settings';
 import { setEmployerModeCache } from '../employer-mode';
 import { applicantNotice, LEGAL_NOTE } from '../../screening/notice';
@@ -106,13 +107,13 @@ import {
 } from '../../ai-engine';
 import { AI_TASKS, isAiTask, taskLabel } from '../../ai-tasks';
 import { aiPlanRows, pickedTasks, taskShown, tasksSaved } from '../ai-plan';
-import { billingFacts, forgetAiProbe, getAiEngineEnv, localAiBase, openAiBase, probeAiProviders } from '../../ai-runtime';
+import { billingFacts, forgetAiProbe, forgetEngineCooldown, getAiEngineEnv, localAiBase, openAiBase, probeAiProviders } from '../../ai-runtime';
 import { DEFAULT_LOCAL_CONTEXT_TOKENS, LOCAL_CONTEXT_CHOICES } from '../../ai-provider-parse';
 import { knownModels } from '../../server-models';
 import { loginItemState, setLoginItem } from '../login-item-io';
-import { APP_VERSION } from '../../app-version';
-import { checkForUpdate } from '../../update-check';
-import { isNewer } from '../../versions';
+import { manualUpdateCheck } from '../../update-check';
+import { CHECK_INTERVALS, readUpdateState } from '../../update-status';
+import { loadAbout } from '../about-updates';
 import { isReapplyChoice } from '../../employer';
 import { forgetUpdateNotice } from '../update-notice';
 import { billingOf, checkLocalAiUrl, checkOpenAiBaseUrl, isLocalUrl, type AiBilling } from '../../ai-usage';
@@ -120,7 +121,9 @@ import { checkDashboardUrl } from '../../notify/dashboard-link';
 import { billingNotes } from '../../ai-spend';
 import { engineTroubles } from '../../ai-health';
 import { troubleLine } from '../usage-hints';
-import { billedThisMonth, loadRecentAttempts, loadWindowRefusals } from '../../ai-ledger';
+import { billedThisMonth, loadLastAnswered, loadRecentAttempts, loadWindowRefusals } from '../../ai-ledger';
+import { engineHealth, needsAttention, readResetTimes, recoveryLinks } from '../../ai-provider-health';
+import { cardStatus, healthReason } from '../engine-health-words';
 import {
   AI_KEY_ENV_VARS,
   aiKeySource,
@@ -322,7 +325,7 @@ function cardRank(e: { enabled: boolean; position: number }): number {
 async function loadSettingsProps(here: string, tab: SettingsTab) {
   // The keys are read once and lent to the probe — both need them (ADR 0027).
   const aiKeys = await getAiKeys();
-  const [settings, targets, profiles, active, resumes, aiStatuses, stageCounts, billedMonth, recentAttempts, lastDigestRun] =
+  const [settings, targets, profiles, active, resumes, aiStatuses, stageCounts, billedMonth, recentAttempts, lastDigestRun, lastAnswered, resetRaw] =
     await Promise.all([
       getSettings(),
       listNotificationTargets(),
@@ -342,7 +345,11 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
         orderBy: { startedAt: 'desc' },
         select: { status: true, errorMessage: true },
       }),
+      loadLastAnswered(),
+      getAiHealthResetTimes(),
     ]);
+  const resetTimes = readResetTimes(resetRaw);
+  const now = new Date();
   const deliveryTrouble = lastDigestRun?.status === CronRunStatus.FAILED ? (lastDigestRun.errorMessage ?? null) : null;
   // "available" is what the probe found on disk; whether calls get through is what the ledger's last rows say (#413).
   const troubles = new Map(engineTroubles(recentAttempts).map((trouble) => [trouble.engine, troubleLine(trouble)]));
@@ -403,6 +410,26 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
       detail: aiStatuses[id].detail,
       trouble: troubles.get(id) ?? null,
       ...aiEngineCard(engine, id, aiEnv.provider),
+      health: (() => {
+        const card = aiEngineCard(engine, id, aiEnv.provider);
+        const health = engineHealth({
+          configured: aiStatuses[id].ok,
+          enabled: card.enabled,
+          attempts: recentAttempts.filter((a) => a.engine === id),
+          lastOkAt: lastAnswered.get(id) ?? null,
+          resetAt: resetTimes[id] ?? null,
+          now,
+        });
+        const shown = cardStatus(health);
+        return {
+          ...health,
+          label: shown.label,
+          tone: shown.tone,
+          reason: health.config === 'enabled' ? healthReason(health.status) : null,
+          links: recoveryLinks(id, health.status, openAiServer),
+          clearable: needsAttention(health.status),
+        };
+      })(),
       tasks: AI_TASKS.filter((task) => taskShown(task, settings.employerMode)).map((task) => ({
         id: task,
         label: taskLabel(task),
@@ -486,13 +513,7 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
     greetingNames: tab === 'general' ? await loadGreetingNames() : { typed: null, fromResume: null },
     pack: parsePackSettings(settings.pack),
     loginItem: loginItemState(),
-    updates: {
-      enabled: settings.updateCheck,
-      current: APP_VERSION,
-      latest: settings.latestVersion,
-      checkedAt: settings.latestCheckedAt,
-      installed: updatesByInstaller(process.platform, desktopMode(process.env)),
-    },
+    about: tab === 'general' ? await loadAbout() : null,
     sourceHealthAlerts: settings.sourceHealthAlerts,
     disabledSources: settings.disabledSources,
     sourceRollout: parseRolloutStage(settings.sourceRollout),
@@ -1154,6 +1175,7 @@ settingsRoute.post('/settings/ai/local', async (c) => {
   const form = await c.req.parseBody();
   if (form.clear === '1') {
     await setLocalAiUrl(null);
+    await resetAiHealth('local_api');
     forgetAiProbe();
     return flashRedirect('/settings?tab=ai', 'ok', t('settingsRoute.local.cleared', { url: config.OLLAMA_URL }));
   }
@@ -1168,6 +1190,7 @@ settingsRoute.post('/settings/ai/local', async (c) => {
   const checked = checkLocalAiUrl(typeof form.baseUrl === 'string' ? form.baseUrl : '');
   if (!checked.ok) return flashRedirect('/settings?tab=ai', 'err', t('settingsRoute.local.notSaved', { reason: checked.reason }));
   await setLocalAiUrl(checked.url);
+  await resetAiHealth('local_api');
   forgetAiProbe();
   return flashRedirect('/settings?tab=ai', 'ok', t('settingsRoute.local.saved', { url: checked.url }));
 });
@@ -1177,12 +1200,14 @@ settingsRoute.post('/settings/ai/openai-base', async (c) => {
   const form = await c.req.parseBody();
   if (form.clear === '1') {
     await setOpenAiBaseUrl(null);
+    await resetAiHealth('openai_api');
     forgetAiProbe();
     return flashRedirect('/settings?tab=ai', 'ok', t('settingsRoute.openai.cleared', { url: config.OPENAI_BASE_URL }));
   }
   const checked = checkOpenAiBaseUrl(typeof form.baseUrl === 'string' ? form.baseUrl : '');
   if (!checked.ok) return flashRedirect('/settings?tab=ai', 'err', t('settingsRoute.openai.notSaved', { reason: checked.reason }));
   await setOpenAiBaseUrl(checked.url);
+  await resetAiHealth('openai_api');
   forgetAiProbe();
   return flashRedirect('/settings?tab=ai', 'ok', t(isLocalUrl(checked.url) ? 'settingsRoute.openai.savedLocal' : 'settingsRoute.openai.saved', { url: checked.url }));
 });
@@ -1208,6 +1233,7 @@ settingsRoute.post('/settings/ai/key', async (c) => {
     return flashRedirect('/settings?tab=ai', 'err', t('settingsRoute.key.tooLong', { n: key.length }));
   }
   await setAiKey(provider, clearing ? '' : key);
+  await resetAiHealth(provider);
   forgetAiProbe();
   if (clearing) {
     const removed =
@@ -1316,6 +1342,16 @@ settingsRoute.post('/settings/sources/key', async (c) => {
   for (const { field, value } of typed) await setSourceKey(source, field, value);
   const saved = t('settingsRoute.sourceKey.saved', { label: labelOf(typed.map((key) => key.field)) });
   return flashRedirect(back, 'ok', sourceUnlocked(source, await getSourceKeys()) ? sentences(saved, t('settings.readyAddItOnCompanies')) : saved);
+});
+
+/** "I fixed it": the engine's last known status is set aside without a call; the next real call says how it is. */
+settingsRoute.post('/settings/ai/health/reset', async (c) => {
+  const form = await c.req.parseBody();
+  const provider = typeof form.provider === 'string' ? form.provider : '';
+  if (!isAiProviderId(provider)) return flashRedirect('/settings?tab=ai', 'err', t(UNKNOWN_ENGINE));
+  await resetAiHealth(provider);
+  forgetEngineCooldown(provider);
+  return flashRedirect('/settings?tab=ai', 'ok', t('settingsRoute.health.cleared', { engine: AI_PROVIDER_LABELS[provider] }));
 });
 
 settingsRoute.post('/settings/ai/test', async (c) => {
@@ -1446,22 +1482,34 @@ settingsRoute.post('/settings/stages/:key/rename', async (c) => {
   );
 });
 
-/** TASKS N9: turning the check on looks right away — one request — so the answer is on the page now, not on Sunday. */
+/** About & Updates: the automatic check on or off. Turning it on looks right away — one request — so the answer is on the page now. */
 settingsRoute.post('/settings/update-check-toggle', async (c) => {
   const enabling = !(await getSettings()).updateCheck;
   await setUpdateCheck(enabling);
   forgetUpdateNotice();
   if (!enabling) return flashRedirect('/settings?tab=general#updates', 'ok', t('settingsRoute.updates.off'));
-  const latest = await checkForUpdate();
-  return flashRedirect(
-    '/settings?tab=general#updates',
-    'ok',
-    latest === null
-      ? t('settingsRoute.updates.noAnswer')
-      : isNewer(APP_VERSION, latest)
-        ? t('settingsRoute.updates.newer', { latest, current: APP_VERSION })
-        : t('settingsRoute.updates.latest', { current: APP_VERSION }),
-  );
+  const { check } = await manualUpdateCheck();
+  return flashRedirect('/settings?tab=general#updates', check.outcome === 'ok' ? 'ok' : 'warn', t('about.flash.autoOn'));
+});
+
+/** About & Updates: "Check for updates". Reads only; a second press within a minute shows the answer just had. */
+settingsRoute.post('/settings/update-check-now', async (c) => {
+  const { check, reused } = await manualUpdateCheck();
+  forgetUpdateNotice();
+  if (reused) return flashRedirect('/settings?tab=general#updates', 'ok', t('about.flash.reused'));
+  return flashRedirect('/settings?tab=general#updates', check.outcome === 'ok' ? 'ok' : 'warn', t(`about.flash.${check.outcome}`));
+});
+
+/** About & Updates: how often the automatic check looks. */
+settingsRoute.post('/settings/update-interval', async (c) => {
+  const form = await c.req.parseBody();
+  const hours = Number(form.intervalHours);
+  const choice = CHECK_INTERVALS.find((h) => h === hours);
+  if (!choice) return flashRedirect('/settings?tab=general#updates', 'err', t('about.flash.interval.bad'));
+  const state = readUpdateState((await getSettings()).updateState);
+  await setUpdateState({ ...state, intervalHours: choice });
+  forgetUpdateNotice();
+  return flashRedirect('/settings?tab=general#updates', 'ok', t('about.flash.interval', { interval: t(`about.interval.${choice}`) }));
 });
 
 /**

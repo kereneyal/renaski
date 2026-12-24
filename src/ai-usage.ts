@@ -22,7 +22,7 @@ import { t } from './i18n/t';
  * the transport answers, and the caller that cannot read the reply turns it
  * into `unparsed` (#463, ADR 0055 addendum 2026-10-18).
  */
-const AI_OUTCOMES = ['ok', 'rate_limited', 'timeout', 'cut_off', 'refused', 'empty', 'unauthorized', 'unreachable', 'too_large', 'unparsed', 'error'] as const;
+const AI_OUTCOMES = ['ok', 'rate_limited', 'timeout', 'cut_off', 'refused', 'empty', 'unauthorized', 'no_credits', 'quota_exceeded', 'unreachable', 'too_large', 'unparsed', 'error'] as const;
 export type AiOutcome = (typeof AI_OUTCOMES)[number];
 
 /** Tokens as the vendor counted them; input is the UNCACHED part. */

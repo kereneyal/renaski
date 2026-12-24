@@ -14,6 +14,7 @@ import { structureFromText } from '../../resume/structure-from-text';
 import { readActions, readHardRequirements, readRemovals } from '../../resume/prompts';
 import { readMatchEvidence, readMatchMode } from '../../resume/match-mode';
 import { notEnglishNotice } from '../../text-language';
+import { summaryWithCodeStack } from '../../resume/core-stack';
 import { readBreakdown } from '../../resume/score';
 import { mainAdvice, readyToApply } from '../score-lines';
 import type { OrientationRow } from '../../resume/posting-orientation';
@@ -340,7 +341,7 @@ export const TargetPage: FC<TargetPageProps> = ({
               now; it is still on the /jobs match card. */}
           <div class="min-w-0 space-y-1.5">
             <p class="text-sm leading-6 text-ink" lang="en">
-              {match.summary}
+              {summaryWithCodeStack(match.summary, breakdown)}
             </p>
             <MainAdviceLine advice={advice} />
             {/* needs-score: hidden by target-page.mjs while the ring has no number — both lines read it. */}

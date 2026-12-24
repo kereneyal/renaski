@@ -45,6 +45,8 @@ const KIND_OF: Record<string, TroubleKind> = {
   unreachable: 'unreachable',
   too_large: 'window',
   rate_limited: 'limited',
+  no_credits: 'limited',
+  quota_exceeded: 'limited',
   unparsed: 'unparsed',
 };
 

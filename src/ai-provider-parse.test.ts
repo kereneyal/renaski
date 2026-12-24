@@ -367,16 +367,19 @@ test('a refused key, a spent allowance and a busy server are three different fai
   assert.equal(failureKind(null, 'Invalid API key · Please run /login'), 'auth');
   assert.equal(failureKind(null, 'Please set an Auth method in your settings.json'), 'auth');
   assert.equal(failureKind(null, 'OAuth token has expired'), 'auth');
-  assert.equal(failureKind(429, 'You exceeded your current quota'), 'quota');
+  // OpenAI's insufficient_quota is an empty prepaid balance: the person tops it up.
+  assert.equal(failureKind(429, 'You exceeded your current quota'), 'credits');
   assert.equal(failureKind(null, "You've hit your usage limit. Resets at 5pm."), 'quota');
   assert.equal(failureKind(429, 'Rate limit reached for requests'), 'transient');
   assert.equal(failureKind(529, 'Overloaded'), 'transient');
   assert.equal(failureKind(503, 'Service Unavailable'), 'transient');
-  assert.equal(failureKind(400, 'Your credit balance is too low to access the API.'), 'other');
+  // The verification bug: an empty Anthropic account was read as a bad request and the chain stopped.
+  assert.equal(failureKind(400, 'Your credit balance is too low to access the API.'), 'credits');
   assert.equal(failureKind(404, 'model not found'), 'other');
-  assert.deepEqual(['auth', 'quota', 'transient', 'other'].map((k) => failureOutcome(k as never)), [
+  assert.deepEqual(['auth', 'credits', 'quota', 'transient', 'other'].map((k) => failureOutcome(k as never)), [
     'unauthorized',
-    'rate_limited',
+    'no_credits',
+    'quota_exceeded',
     'rate_limited',
     'error',
   ]);
@@ -435,8 +438,8 @@ test('each CLI names a refused sign-in as one', () => {
   assert.equal(gemini.rateLimited, false);
   const codex = parseCodexCliOutput('{"type":"error","message":"unexpected status 401 Unauthorized"}');
   assert.equal(codex.outcome, 'unauthorized');
-  // The rest keep the outcome they had.
-  assert.equal(parseCodexCliOutput('{"type":"error","message":"You have hit your usage limit."}').outcome, undefined);
+  // A spent plan allowance has an outcome of its own now, so the card can say so.
+  assert.equal(parseCodexCliOutput('{"type":"error","message":"You have hit your usage limit."}').outcome, 'quota_exceeded');
 });
 
 test('describeAiFailure keeps the API sentence on one line, without its full stop', () => {
@@ -853,4 +856,16 @@ test('the probe in ai-runtime.ts uses that environment, never the whole of proce
   const probe = runtime.slice(runtime.indexOf('async function probeCliBin'), runtime.indexOf('async function probeCliBin') + 600);
   assert.match(probe, /env: cliProbeEnv\(command\.env\)/);
   assert.doesNotMatch(probe, /\.\.\.process\.env/);
+});
+
+test('a CLI that says the credit is gone records it as such, and may hand the call on', () => {
+  const claude = parseClaudeCodeOutput(
+    JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'Credit balance is too low', api_error_status: 400 }),
+  );
+  assert.equal(claude.outcome, 'no_credits');
+  assert.equal(cliProcessFailureMayFailover({ code: 1 }, claude), true);
+  const codex = parseCodexCliOutput('{"type":"error","message":"You exceeded your current quota, please check your plan and billing details."}');
+  assert.equal(codex.outcome, 'no_credits');
+  const limit = parseClaudeCodeOutput(JSON.stringify({ type: 'result', subtype: 'error', is_error: true, result: "You've hit your usage limit." }));
+  assert.equal(limit.outcome, 'quota_exceeded');
 });

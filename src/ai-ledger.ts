@@ -156,6 +156,13 @@ export async function loadRecentAttempts(now = new Date()): Promise<RecentAttemp
     ORDER BY "engine", "n"`;
 }
 
+/** Each engine's newest answered call, however old: the health card's "last answered". */
+export async function loadLastAnswered(): Promise<Map<string, Date>> {
+  const rows = await prisma.$queryRaw<{ engine: string; at: Date }[]>`
+    SELECT "engine", max("at") AS "at" FROM "ai_call" WHERE "outcome" = 'ok' GROUP BY "engine"`;
+  return new Map(rows.map((r) => [r.engine, r.at]));
+}
+
 export async function loadSpendGroups(from: Date, to: Date): Promise<SpendGroup[]> {
   // The model that answered, else the one asked for.
   const rows = await prisma.$queryRaw<
