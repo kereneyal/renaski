@@ -4,6 +4,8 @@ import type { MatchMode } from '../resume/match-mode';
 import type { MessageKey } from '../i18n/catalog';
 import { t } from '../i18n/t';
 import { onWindowRefusal } from '../window-refusal';
+import { createSetbackMemory, onEngineAttempt, summarizeAttempts, type ChainAttempt, type EngineSetback } from '../ai-attempts';
+import type { AiProviderId } from '../ai-engine';
 
 /*
  * In-memory registry for long compare runs (extract → scan → match). The
@@ -83,6 +85,10 @@ export interface TargetRun {
   error?: string;
   /** The local engine refused one of the run's prompts as too large for its window: a failed run links to the setting (#523). */
   windowRefused?: boolean;
+  /** Every engine attempt the run made: the engine and how it ended, nothing more. */
+  attempts?: ChainAttempt[];
+  /** A failed run offers to run again: the POST that started it, and its fields. */
+  retry?: { action: string; hidden: Record<string, string> };
   /**
    * What this run is working on — a second POST for the same thing joins it
    * (issue #76). More than one name, because one run can answer requests that
@@ -99,7 +105,7 @@ const runs = new Map<string, TargetRun>();
 /** Registers a run. Private: every start goes through `claimRun`, which is what makes a second POST join instead of duplicate. */
 function createRun(
   fields: Pick<TargetRun, 'steps' | 'jobTitle' | 'resumeName'> &
-    Partial<Pick<TargetRun, 'jobId' | 'backUrl' | 'backLabel' | 'heading' | 'subtitle' | 'keepMs'>>,
+    Partial<Pick<TargetRun, 'jobId' | 'backUrl' | 'backLabel' | 'heading' | 'subtitle' | 'keepMs' | 'retry'>>,
 ): TargetRun {
   prune();
   const run: TargetRun = {
@@ -199,7 +205,11 @@ export const UNEXPECTED_FAILURE = 'target.run.unexpectedFailure' as const satisf
 
 /** Runs the async chain; any uncaught failure flips the run to error. */
 export function startRun(id: string, fn: () => Promise<void>): void {
-  void onWindowRefusal(() => updateRun(id, { windowRefused: true }), fn).catch((err) => {
+  const heard = (attempt: ChainAttempt) => {
+    const run = runs.get(id);
+    if (run) run.attempts = [...(run.attempts ?? []), attempt];
+  };
+  void onEngineAttempt(heard, () => onWindowRefusal(() => updateRun(id, { windowRefused: true }), fn)).catch((err) => {
     logger.error({ err, runId: id }, 'web: compare run failed');
     updateRun(id, { stage: 'error', error: t(UNEXPECTED_FAILURE) });
   });
@@ -217,4 +227,19 @@ function prune(): void {
     const expired = live ? now - run.startedAt > (run.keepMs ?? RUN_TTL_MS) : now - run.stageAt > RUN_TTL_MS;
     if (expired) runs.delete(id);
   }
+}
+
+/** What this web process already told about each engine: one notice per unresolved problem. */
+const told = createSetbackMemory();
+
+/**
+ * The engines behind a finished run. A run that was answered after another
+ * engine failed carries a notice the first time that failure is seen; one
+ * that failed carries every engine's reason, always.
+ */
+export function runEngines(run: TargetRun): { setbacks: EngineSetback[]; servedBy: AiProviderId | null; notice: EngineSetback[] } {
+  const summary = summarizeAttempts(run.attempts ?? []);
+  if (summary.servedBy) told.answered(summary.servedBy);
+  const notice = run.stage === 'done' && summary.servedBy ? told.fresh(summary.setbacks) : [];
+  return { ...summary, notice };
 }

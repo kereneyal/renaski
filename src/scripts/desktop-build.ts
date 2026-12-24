@@ -694,7 +694,8 @@ function main(): number {
   toolDir = path.join(out, 'tool');
   fs.mkdirSync(toolDir);
   say(`building ${head.slice(0, 8)} with npm ${npm.trim()}`);
-  run('npm', ['run', 'build'], source);
+  // A packaged app carries no commit of the repository it was built from (scripts/build-info.cjs).
+  run('npm', ['run', 'build'], source, { RENASKI_BUILD_OMIT_COMMIT: '1' });
   const desktop = path.join(source, 'desktop');
   run('npm', ['ci', '--no-audit', '--no-fund'], desktop);
   // Electron's package fetches its binary (checked against the checksums it carries) the first time it is asked, not at install.

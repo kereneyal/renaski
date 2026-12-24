@@ -7,9 +7,7 @@ import { logger } from '../logger';
 import { readAnswers, upsertAnswer, type ReviewAnswer } from './answers';
 import { readFrameReason, type FrameReason } from './keyword-frame';
 import { loadKeywordMatcher } from './keyword-matcher';
-import { annotateAliasOnly } from './keyword-anchor';
-import { withEvidence } from './evidence';
-import { effectiveKeywords } from './keyword-overrides';
+import { rescoreKeywords } from './rescore';
 import type { JsonResume } from './json-resume';
 import { keptByWrite, NOTHING_KEPT, type ResumeFiles } from './kept-upload';
 import { readMatchEvidence, readMatchMode, storedBreakdown, type MatchEvidence, withSuggestionsMode, type MatchMode } from './match-mode';
@@ -18,9 +16,8 @@ import { readPromptVersion, readVerificationId } from './match-reuse';
 import type { MatchAction, MatchKeyword, MatchSuggestions, ResumeMatchResult, ResumeReviewResult, ResumeScan } from './prompts';
 import { readKeywords } from './prompts';
 import type { FactAnswer } from './facts';
-import { countableFlags } from './red-flags';
 import { storedReviewBreakdown, type ReviewBreakdown } from './review-score';
-import { readBreakdown, scoreMatch, type ScoreBreakdown } from './score';
+import { readBreakdown, type ScoreBreakdown } from './score';
 
 /** Resume without the uploaded bytes — what every page and prompt works with. */
 export type ResumeSummary = Omit<Resume, 'original' | 'uploadFile'>;
@@ -561,12 +558,14 @@ export interface RescoreOutcome<T> {
 export async function rescoreMatchKeywords<T>(
   id: number,
   edit: (match: ResumeMatch) => KeywordRescore<T>,
+  /** An outer transaction to run in (a backfill that writes all or nothing); without one the call opens its own. */
+  outer?: Prisma.TransactionClient,
 ): Promise<RescoreOutcome<T> | null> {
   // Loaded before the lock (it is cached after the first call): the penalty
   // below has to be recomputed the way match.ts computed it, and that needs
   // the matcher.
   const matcher = await loadKeywordMatcher();
-  return prisma.$transaction(async (tx) => {
+  const run = async (tx: Prisma.TransactionClient): Promise<RescoreOutcome<T> | null> => {
     const locked = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM resume_match WHERE id = ${id} FOR UPDATE`;
     if (locked.length === 0) return null;
     const match = await tx.resumeMatch.findUniqueOrThrow({ where: { id } });
@@ -576,22 +575,8 @@ export async function rescoreMatchKeywords<T>(
     if (keywords === null || !breakdown) {
       return { detail, before, after: before, scored: breakdown !== null };
     }
-    // Score v6 reads each row's evidence grade; a row written before the grade
-    // existed gets it here, off the text this comparison judged (ADR 0058). The
-    // alias-only mark is read off the same text, as match.ts reads it: a term a
-    // backfill or an edit just made present may be spelled only by an alias (#204).
-    const graded =
-      match.resumeText === ''
-        ? keywords
-        : withEvidence(annotateAliasOnly(keywords, match.resumeText, matcher), match.resumeText, matcher);
-    // Exactly the pair match.ts scores with: countable flags over the FULL
-    // list (a flag restating a keyword gap is already priced by that keyword's
-    // zero credit), points over the effective one. Passing the raw
-    // `redFlags.length` here charged ten points the analysis never charged, so
-    // every keyword edit dragged the score down and "reset" never came back to
-    // where it started.
-    const flags = countableFlags(match.redFlags, graded, matcher);
-    const next = scoreMatch(effectiveKeywords(graded), breakdown.alignment, flags.counted.length);
+    // The arithmetic is rescore.ts, pure, so a backfill can read the number before writing it.
+    const { keywords: graded, next } = rescoreKeywords({ resumeText: match.resumeText, redFlags: match.redFlags, breakdown }, keywords, matcher);
     await tx.resumeMatch.update({
       where: { id },
       data: {
@@ -609,7 +594,8 @@ export async function rescoreMatchKeywords<T>(
       },
     });
     return { detail, before, after: next.score, scored: true };
-  });
+  };
+  return outer ? run(outer) : prisma.$transaction(run);
 }
 
 /**

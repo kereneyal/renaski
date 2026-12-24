@@ -36,6 +36,8 @@ export interface FlashMessage {
   tailor?: string;
   /** A file the action just wrote — the flash offers to download it (TASKS R25). */
   download?: string;
+  /** Another AI engine stood in for one that failed: the message links to the AI engines settings. */
+  engines?: boolean;
   /** The form field a schema refused — the page marks it invalid and points it at this message (TASKS U15). */
   field?: RefusedField;
   /** What a refused form held — the page puts it back instead of an empty form (#534). */
@@ -78,7 +80,7 @@ export function flashRedirect(
   location: string,
   kind: FlashMessage['kind'],
   text: string,
-  opts: { rerun?: boolean; mode?: string; tailor?: string; download?: string; field?: RefusedField; draft?: FormDraft } = {},
+  opts: { rerun?: boolean; mode?: string; tailor?: string; download?: string; engines?: boolean; field?: RefusedField; draft?: FormDraft } = {},
 ): Response {
   const value = encodeFlash({
     kind,
@@ -86,6 +88,7 @@ export function flashRedirect(
     ...(opts.rerun ? { rerun: true, mode: opts.mode } : {}),
     ...(opts.tailor ? { tailor: opts.tailor } : {}),
     ...(opts.download ? { download: opts.download } : {}),
+    ...(opts.engines ? { engines: true } : {}),
     ...(opts.field
       ? { field: { form: opts.field.form, name: opts.field.name, ...(typedValue(opts.field.value) ? { value: opts.field.value } : {}) } }
       : {}),
@@ -135,6 +138,7 @@ export function parseFlashCookie(cookieHeader: string | undefined): FlashMessage
           ? { tailor: parsed.tailor }
           : {}),
         ...(typeof parsed.download === 'string' && /^\/resumes\/\d+\/download$/.test(parsed.download) ? { download: parsed.download } : {}),
+        ...(parsed.engines === true ? { engines: true } : {}),
         // A form's path and a field's name, nothing else: both land in a selector on the page.
         ...(isRefusedField(parsed.field)
           ? { field: { form: parsed.field.form, name: parsed.field.name, ...(typedValue(parsed.field.value) ? { value: parsed.field.value } : {}) } }

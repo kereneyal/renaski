@@ -103,22 +103,32 @@ const RATE_LIMIT_PATTERN = /rate.?limit|usage limit|overloaded|resource.?exhaust
  *  - `auth`: the vendor turned the key or the sign-in away. Never retried;
  *    the chain moves on at once and leaves the engine alone until the
  *    credential changes (ai-cooldown.ts).
+ *  - `credits`: the account has no money left to spend — Anthropic's "credit
+ *    balance is too low", OpenAI's `insufficient_quota`, OpenRouter's 402.
+ *    Nothing clears it but the person topping up, so it is not retried, and
+ *    the chain moves on to the next engine at once.
  *  - `quota`: a plan's or a key's allowance is used up. It does not clear in
  *    seconds, so it is not retried either.
  *  - `transient`: a rate limit, an overloaded or failing server. One more try
  *    after the wait the server asks for, when that wait is short.
  */
-export type FailureKind = 'auth' | 'quota' | 'transient' | 'other';
+export type FailureKind = 'auth' | 'credits' | 'quota' | 'transient' | 'other';
 
 const AUTH_STATUS = new Set([401, 403]);
 // The sentences a CLI prints for a refused sign-in carry no status code.
 const AUTH_PATTERN =
   /invalid.{0,16}(api.?key|token|credential)|incorrect api key|unauthori[sz]ed|authentication (failed|error|required)|not logged in|please run \/login|log ?in again|(oauth|access) token.{0,24}(expired|revoked|invalid)|set an auth method/i;
+const CREDITS_STATUS = 402;
+// Anthropic answers 400 with "Your credit balance is too low to access the Anthropic API";
+// OpenAI 429 with "You exceeded your current quota, please check your plan and billing details".
+const CREDITS_PATTERN =
+  /credit balance|insufficient.{0,12}(credits?|funds|balance|quota)|out of credits|(more|enough) credits|exceeded your current quota|billing (details|hard limit)|payment required/i;
 const QUOTA_PATTERN = /usage limit|quota|resource.?exhausted/i;
 const TRANSIENT_STATUS = new Set([RATE_LIMIT_STATUS, 500, 502, 503, 504, 529]);
 const TRANSIENT_PATTERN = /rate.?limit|overloaded|too many requests/i;
 
 export function failureKind(status: number | null | undefined, message: string): FailureKind {
+  if (status === CREDITS_STATUS || CREDITS_PATTERN.test(message)) return 'credits';
   if ((status != null && AUTH_STATUS.has(status)) || AUTH_PATTERN.test(message)) return 'auth';
   if (QUOTA_PATTERN.test(message)) return 'quota';
   if ((status != null && TRANSIENT_STATUS.has(status)) || TRANSIENT_PATTERN.test(message)) return 'transient';
@@ -136,7 +146,24 @@ export function providerFailureMayFailover(status: number | null | undefined, me
 
 /** The ledger's word for a failure of that kind. */
 export function failureOutcome(kind: FailureKind): AiOutcome {
-  return kind === 'auth' ? 'unauthorized' : kind === 'other' ? 'error' : 'rate_limited';
+  return FAILURE_OUTCOME[kind];
+}
+
+const FAILURE_OUTCOME: Record<FailureKind, AiOutcome> = {
+  auth: 'unauthorized',
+  credits: 'no_credits',
+  quota: 'quota_exceeded',
+  transient: 'rate_limited',
+  other: 'error',
+};
+
+/** The outcomes that say the provider, not this request, is the trouble: another approved engine may take the call. */
+export const PROVIDER_OUTCOMES: ReadonlySet<AiOutcome> = new Set(['unauthorized', 'no_credits', 'quota_exceeded', 'rate_limited']);
+
+/** A CLI's printed failure as the ledger keeps it: the kind decides, a rate limit next, else nothing said. */
+function cliOutcome(kind: FailureKind, rateLimited: boolean): AiOutcome | undefined {
+  if (kind === 'auth' || kind === 'credits' || kind === 'quota') return FAILURE_OUTCOME[kind];
+  return rateLimited ? 'rate_limited' : undefined;
 }
 
 /** The flash's sentence for a refused credential: what happened, and the one place to fix it. */
@@ -267,7 +294,7 @@ export function cliProcessFailureMayFailover(
   if (stopping) return false;
   const e = (err ?? {}) as { code?: unknown; killed?: unknown; stderr?: unknown };
   if (e.killed === true || e.code === 'ENOENT') return true;
-  if (printed?.outcome === 'unauthorized' || printed?.rateLimited) return true;
+  if ((printed?.outcome && PROVIDER_OUTCOMES.has(printed.outcome)) || printed?.rateLimited) return true;
   const detail = printed?.error ?? (typeof e.stderr === 'string' ? e.stderr : '');
   return detail ? providerFailureMayFailover(null, detail) : false;
 }
@@ -362,8 +389,7 @@ export function parseClaudeCodeOutput(raw: string): CliOutcome {
     const message = r.result ?? r.subtype;
     const kind = failureKind(r.api_error_status, message);
     const rateLimited = kind !== 'auth' && (r.api_error_status === RATE_LIMIT_STATUS || RATE_LIMIT_PATTERN.test(message));
-    const outcome: AiOutcome =
-      kind === 'auth' ? 'unauthorized' : rateLimited ? 'rate_limited' : /max.?output.?tokens/i.test(message) ? 'cut_off' : 'error';
+    const outcome: AiOutcome = cliOutcome(kind, rateLimited) ?? (/max.?output.?tokens/i.test(message) ? 'cut_off' : 'error');
     return { text: null, rateLimited, error: `claude-code: ${message}`, spend, outcome };
   }
   return {
@@ -594,7 +620,7 @@ export function parseGeminiCliOutput(raw: string): CliOutcome {
       text: null,
       rateLimited,
       error: `gemini-cli: ${r.error.message}`,
-      ...(kind === 'auth' && { outcome: 'unauthorized' as const }),
+      ...(cliOutcome(kind, false) && { outcome: cliOutcome(kind, false) }),
       ...(spend && { spend }),
     };
   }
@@ -715,7 +741,7 @@ export function parseAgyCliOutput(raw: string): CliOutcome {
       text: null,
       rateLimited,
       error: `agy-cli: ${message}`,
-      ...(kind === 'auth' && { outcome: 'unauthorized' as const }),
+      ...(cliOutcome(kind, false) && { outcome: cliOutcome(kind, false) }),
       spend,
     };
   }
@@ -837,12 +863,12 @@ export function parseCodexCliOutput(raw: string): CliOutcome {
   const spend = usage ? { spend: { usage, model: null, reportedUsd: null } } : {};
   if (text !== null) return { text, rateLimited: false, error: null, ...spend };
   if (error !== null) {
-    const auth = failureKind(null, error) === 'auth';
+    const kind = failureKind(null, error);
     return {
       text: null,
-      rateLimited: !auth && RATE_LIMIT_PATTERN.test(error),
+      rateLimited: kind !== 'auth' && RATE_LIMIT_PATTERN.test(error),
       error: `codex: ${error}`,
-      ...(auth && { outcome: 'unauthorized' as const }),
+      ...(cliOutcome(kind, false) && { outcome: cliOutcome(kind, false) }),
       ...spend,
     };
   }

@@ -23,6 +23,7 @@ import {
   type PostingBrief,
 } from '../resume/prompts';
 import { reconcileGroups } from '../resume/keyword-group';
+import { reconcilePrimary } from '../resume/core-stack';
 import { readBenchRun, renderBenchTable, type BenchFixture, type BenchRun } from '../resume/bench-report';
 import { parseMatchMode, type MatchMode } from '../resume/match-mode';
 import { scoreMatch } from '../resume/score';
@@ -191,7 +192,7 @@ async function runFixture(
 
 /** Scored as match.ts scores it: a group label stands only when the brief backs it, and without one none does. */
 function scoreOf(r: Extract<ReturnType<typeof parseMatchResponse>, { ok: true }>, brief?: PostingBrief | null) {
-  return scoreMatch(reconcileGroups(r.data.keywords, brief).keywords, r.data.alignment, r.data.red_flags.length);
+  return scoreMatch(reconcilePrimary(reconcileGroups(r.data.keywords, brief).keywords, brief).keywords, r.data.alignment, r.data.red_flags.length);
 }
 
 /** The posting read on its own first, as the product does (ADR 0044): the "either" groups come from here. */

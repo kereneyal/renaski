@@ -1,6 +1,8 @@
 /** @jsxImportSource hono/jsx */
 import { isEmployerMode } from './employer-mode';
-import { newerRelease } from './update-notice';
+import { newerRelease, versionFlag } from './update-notice';
+import { RUNNING_BUILD } from '../build-info';
+import { CHANNEL } from '../update-check';
 import { APP_VERSION } from '../app-version';
 import type { FC, PropsWithChildren } from 'hono/jsx';
 import { raw } from 'hono/html';
@@ -388,20 +390,38 @@ const AreaNav: FC<{ active?: NavKey }> = ({ active }) => {
   );
 };
 
-/** Which release this is, and — when the optional check has seen one — that a newer one is out (TASKS N9). */
+/**
+ * Which build this is (About & Updates): the version, a development build's
+ * short commit and channel, and — from the last check and the local build —
+ * whether an update is out or the build waits for something. The whole line
+ * opens Settings → About & Updates; a flag is a word, never a colour alone.
+ */
 const VersionLine: FC = () => {
+  const flag = versionFlag();
   const newer = newerRelease();
+  const dev = CHANNEL === 'development';
+  const short = dev && RUNNING_BUILD.commit ? RUNNING_BUILD.commit.slice(0, 7) : null;
   return (
-    <p class="px-3 text-meta leading-4 text-ink-faint md:hidden lg:block">
-      <span translate="no">{t('brand.name')} v{APP_VERSION}</span>
-      {newer && (
-        <>
-          {' · '}
-          <a href="/settings?tab=general#updates" class="font-medium text-link transition-colors duration-150 hover:text-link-hover">
-            {t('layout.newer', { version: newer })}
-          </a>
-        </>
-      )}
+    <p class="px-3 text-meta leading-4 md:hidden lg:block">
+      <a
+        href="/settings?tab=general#updates"
+        class="text-ink-faint transition-colors duration-150 hover:text-ink"
+      >
+        <span translate="no" dir="ltr">
+          {t('brand.name')} v{APP_VERSION}
+          {short && ` · ${short}`}
+        </span>
+        {dev && <> · {t('layout.devChannel')}</>}
+        {flag && (
+          <>
+            {' · '}
+            <span class="font-medium text-link">
+              <span aria-hidden="true">● </span>
+              {flag === 'update' ? (newer ? t('layout.newer', { version: newer }) : t('layout.updateAvailable')) : t('layout.updateAction')}
+            </span>
+          </>
+        )}
+      </a>
     </p>
   );
 };

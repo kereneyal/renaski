@@ -2,7 +2,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { forPack } from '../ai-subject';
 import { logger } from '../logger';
 import { alertChannel, dashboardAddress, sendPackNotice } from '../notifier';
-import { DEFAULT_MIN_CEILING, runVerdict } from '../pack/gate';
+import { ceilingFloor, runVerdict } from '../pack/gate';
 import { preparePosting, type Prepared } from '../pack/prepare';
 import { wantsCoverLetter } from '../pack/settings';
 import {
@@ -79,7 +79,7 @@ export async function runPackJob() {
   try {
     stats.requeued = await requeueOrphans();
     for (let next = stopping ? null : await claimNextPack(); next; next = stopping ? null : await claimNextPack()) {
-      const { id, jobId } = next;
+      const { id, jobId, ceilingWaived } = next;
       // The tick queued it hours ago, perhaps: asked again before anything is spent on it.
       const unwanted = next.trigger === 'auto' ? await noLongerWanted(jobId) : null;
       if (unwanted) {
@@ -90,7 +90,7 @@ export async function runPackJob() {
       }
       // Whatever goes wrong with one pack ends with that pack: left `running`
       // it would be re-queued and tried again on every beat.
-      const outcome = await runOne(id, jobId).catch(async (err: unknown) => {
+      const outcome = await runOne(id, jobId, ceilingWaived).catch(async (err: unknown) => {
         logger.error({ err, packId: id, jobId }, 'pack: failed outside its own steps');
         await finishPack(id, { status: 'failed', why: err instanceof Error ? err.message : String(err) }).catch(() => undefined);
         return 'failed' as const;
@@ -112,7 +112,7 @@ async function noLongerWanted(jobId: number): Promise<Unwanted | null> {
   return autoPackUnwanted({ enabled: pack.enabled, status: job.status, applied: job.applied, muted: job.employerKey !== null && muted.includes(job.employerKey) });
 }
 
-async function runOne(packId: number, jobId: number): Promise<'ready' | 'stopped' | 'failed' | 'requeued'> {
+async function runOne(packId: number, jobId: number, ceilingWaived: boolean): Promise<'ready' | 'stopped' | 'failed' | 'requeued'> {
   const fail = async (why: string): Promise<'failed'> => {
     await finishPack(packId, { status: 'failed', why });
     return 'failed';
@@ -130,7 +130,8 @@ async function runOne(packId: number, jobId: number): Promise<'ready' | 'stopped
   try {
     // Every call the preparing makes is this pack's on AI usage, wherever in it the call is made.
     prepared = await forPack(packId, () => preparePosting(posting, resume, {
-      minCeiling: DEFAULT_MIN_CEILING,
+      // The recommended floor, or none when the person chose to prepare anyway (gate.ts).
+      minCeiling: ceilingFloor(ceilingWaived),
       policy: pack.policy,
       verify: true,
       rejudge: true,

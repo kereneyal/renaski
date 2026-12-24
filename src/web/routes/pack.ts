@@ -2,8 +2,8 @@ import { Hono, type Context } from 'hono';
 import { prisma } from '../../db';
 import { hiringName } from '../../employer';
 import { t } from '../../i18n/t';
-import { cancelQueuedPack, getPack, getPackFile, packFiles, packIsKept, packOfSameRole, queuePack } from '../../pack/store';
-import { packBusy, preparingLine, readPackEdits } from '../../pack/view';
+import { cancelQueuedPack, getPack, getPackFile, packFiles, packIsKept, packJobState, packOfSameRole, queuePack } from '../../pack/store';
+import { packBusy, packResumeLabel, preparingLine, readPackEdits } from '../../pack/view';
 import { DOCX_MIME } from '../../resume/docx-write';
 import { contentDisposition, packFileName } from '../../resume/draft-document';
 import { loadLineDiff } from '../../resume/line-diff';
@@ -29,7 +29,9 @@ packRoute.post('/jobs/:id/pack', async (c) => {
   const id = idParam(c.req.param('id'));
   if (!Number.isFinite(id)) return c.text(t('http.badId'), 400);
   if (!(await prisma.job.findUnique({ where: { id }, select: { id: true } }))) return c.text(t('http.notFound'), 404);
-  const outcome = await queuePack(id, 'manual');
+  // "Prepare it anyway": the person lifts the recommended ceiling floor for this run, and nothing else (gate.ts:ceilingFloor).
+  const body = await c.req.parseBody();
+  const outcome = await queuePack(id, 'manual', { ceilingWaived: body.anyway === '1' });
   const tab = jobHref(id, 'pack');
   if (outcome === 'sent' || outcome === 'kept') {
     return flashRedirect(tab, 'warn', t(outcome === 'sent' ? 'pack.flash.sent' : 'pack.flash.kept'));
@@ -83,7 +85,7 @@ packRoute.get('/jobs/:id/pack/resume.pdf', (c) => sendPackFile(c, 'pdf'));
 
 /** Everything the job page's pack tab shows, read from what the pack stored. */
 export async function loadPackView(jobId: number, url: string): Promise<ApplicationPackProps> {
-  const [pack, files, settings, kept] = await Promise.all([getPack(jobId), packFiles(jobId), getPackSettings(), packIsKept(jobId)]);
+  const [pack, files, settings, kept, jobState] = await Promise.all([getPack(jobId), packFiles(jobId), getPackSettings(), packIsKept(jobId), packJobState(jobId)]);
   const [verification, match] = await Promise.all([
     pack?.verificationId
       ? prisma.jobVerification.findUnique({
@@ -91,7 +93,7 @@ export async function loadPackView(jobId: number, url: string): Promise<Applicat
           select: { verdict: true, recommendation: true, summary: true, companySnapshot: true },
         })
       : null,
-    pack?.matchId ? prisma.resumeMatch.findUnique({ where: { id: pack.matchId }, select: { keywords: true } }) : null,
+    pack?.matchId ? prisma.resumeMatch.findUnique({ where: { id: pack.matchId }, select: { keywords: true, resumeVersion: true } }) : null,
   ]);
   const keywords = match ? readKeywords(match.keywords) : [];
   const changes =
@@ -103,6 +105,9 @@ export async function loadPackView(jobId: number, url: string): Promise<Applicat
     url,
     pack,
     kept,
+    applied: jobState?.applied ?? false,
+    // The version the pack's comparison read, as the rail's resume pickers name it (resume-label.ts).
+    resumeLabel: pack?.resumeName ? packResumeLabel(pack.resumeName, match?.resumeVersion ?? null) : null,
     files,
     edits: readPackEdits(pack?.edits),
     changes,

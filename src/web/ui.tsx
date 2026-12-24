@@ -221,6 +221,11 @@ export const Flash: FC<PropsWithChildren<{ flash?: FlashMessage | null }>> = ({ 
           {t('ui.downloadDocx')}
         </a>
       )}
+      {flash.engines && (
+        <a href="/settings?tab=ai" class="shrink-0 font-medium underline">
+          {t('engineNotice.manage')}
+        </a>
+      )}
       {children}
     </div>
     {/* TASKS U15: the field the message is about says so itself — invalid, described by the message, focused.

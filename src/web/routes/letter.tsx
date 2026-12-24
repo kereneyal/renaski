@@ -228,7 +228,7 @@ letterRoute.post('/letter', resumeUploadLimit('/letter'), async (c) => {
           job = {
             id: result.job.id,
             title: result.job.title,
-            companyName: companyName || 'Unknown company',
+            companyName: result.job.company.name,
             location: result.job.location,
             description: result.job.description,
             url: result.job.url,

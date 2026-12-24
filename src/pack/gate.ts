@@ -17,8 +17,22 @@ import type { ScoreBreakdown } from '../resume/score';
 export const PREPARE_STEPS = ['liveness', 'brief', 'match', 'verify', 'tailor', 'rejudge', 'document', 'letter'] as const;
 export type PrepareStep = (typeof PREPARE_STEPS)[number];
 
-/** The lowest score editing must be able to reach for a pack to be worth preparing. */
+/**
+ * The score editing should be able to reach before a pack is prepared on its
+ * own. A recommendation, not a verdict on the posting: the person can prepare
+ * the pack anyway (`ceilingFloor`), and then only this floor is lifted.
+ */
 export const DEFAULT_MIN_CEILING = 75;
+
+/**
+ * The floor one run applies: the recommended one, or none when the person
+ * chose "Prepare it anyway". Only the ceiling moves: a closed posting, a
+ * failed hard requirement and a fake company still stop the pack, and the
+ * edits are held to what the resume backs whatever the score (policy.ts).
+ */
+export function ceilingFloor(waived: boolean): number {
+  return waived ? 0 : DEFAULT_MIN_CEILING;
+}
 
 export const PACK_STOPS = ['closed', 'failed-gate', 'low-ceiling', 'fake', 'skip'] as const;
 export type PackStop = (typeof PACK_STOPS)[number];
@@ -79,4 +93,32 @@ export function verifyStop(v: { verdict: string; recommendation: string; summary
   if (v.verdict === 'fake') return { stop: 'fake', why: v.summary };
   if (v.recommendation === 'skip') return { stop: 'skip', why: v.summary };
   return null;
+}
+
+export type Reassessment =
+  /** The stored stop still says what the corrected comparison says. */
+  | { kind: 'same' }
+  /** Still under the floor, at another number: the sentence is written again. */
+  | { kind: 'why'; why: string }
+  /** The ceiling clears the floor now: the stop is lifted, nothing is prepared. */
+  | { kind: 'cleared'; why: string };
+
+/**
+ * A pack stopped on a low ceiling, read again against a corrected comparison
+ * (scripts/reprimary-matches.ts). The gate is the same `compareStop` the run
+ * asked; only its numbers changed. A cleared stop does not make a pack: the
+ * row stays `stopped` with no stop and says so, and the person prepares it.
+ */
+export function reassessCeilingStop(
+  pack: { stop: string | null; why: string | null },
+  input: { breakdown: ScoreBreakdown; hard: MatchHardRequirement[]; minCeiling: number },
+): Reassessment {
+  if (pack.stop !== 'low-ceiling') return { kind: 'same' };
+  const now = compareStop(input);
+  if (now === null) {
+    const ceiling = input.breakdown.ceiling ?? input.breakdown.score;
+    return { kind: 'cleared', why: t('pack.why.reassessed', { ceiling, floor: input.minCeiling }) };
+  }
+  if (now.stop !== 'low-ceiling' || now.why === pack.why) return { kind: 'same' };
+  return { kind: 'why', why: now.why };
 }

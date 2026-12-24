@@ -15,6 +15,7 @@ import { parseSourceKeys, type KeyedSource, type SourceKeyField, type SourceKeys
 import { parsePackSettings, type PackSettings } from './pack/settings';
 import { readFitWeights, type FitWeights } from './fit/weighted';
 import { parseSchedule, type Schedule } from './user-schedule';
+import type { UpdateState } from './update-status';
 import { config } from './config';
 import { readAdaptiveSettings, type AdaptiveSettings } from './adaptive-ai/activation';
 import { isLocale, languageKeptAtSetup, type Locale } from './i18n/locale';
@@ -51,6 +52,8 @@ export interface AppSettingsView {
   /** The last release the check saw, and when; null until it has looked. */
   latestVersion: string | null;
   latestCheckedAt: Date | null;
+  /** The update check's interval and its last answer (update-status.ts:readUpdateState). */
+  updateState: unknown;
   /** TASKS S1: the OpenAI-compatible engine's server; null = OPENAI_BASE_URL from .env. */
   openAiBaseUrl: string | null;
   /** ADR 0057: the local engine's Ollama root (null = OLLAMA_URL) and its context window (null = the default). */
@@ -158,6 +161,7 @@ export async function getSettings(): Promise<AppSettingsView> {
     sourceDeclined: row.sourceDeclined,
     latestVersion: row.latestVersion,
     latestCheckedAt: row.latestCheckedAt,
+    updateState: row.updateState,
     openAiBaseUrl: row.openAiBaseUrl,
     localAiUrl: row.localAiUrl,
     localContextTokens: row.localContextTokens,
@@ -478,6 +482,31 @@ export async function setLocalAiUrl(url: string | null): Promise<void> {
   logger.info({ cleared: url === null }, 'settings: local ai url updated');
 }
 
+/** When each engine's health was last reset (ai-provider-health.ts:readResetTimes reads it). */
+export async function getAiHealthResetTimes(): Promise<unknown> {
+  const row = await prisma.appSettings.findUnique({ where: { id: SETTINGS_ID }, select: { aiHealthResetAt: true } });
+  return row?.aiHealthResetAt ?? null;
+}
+
+/**
+ * Marks an engine's earlier health observations as describing a setup that is
+ * gone: its key or address changed, or the person says they fixed it. Only a
+ * time is stored.
+ */
+export async function resetAiHealth(id: string, at = new Date()): Promise<void> {
+  const current = await getAiHealthResetTimes();
+  const times: Record<string, string> = {};
+  if (current && typeof current === 'object' && !Array.isArray(current)) {
+    for (const [k, v] of Object.entries(current as Record<string, unknown>)) if (typeof v === 'string') times[k] = v;
+  }
+  times[id] = at.toISOString();
+  await prisma.appSettings.upsert({
+    where: { id: SETTINGS_ID },
+    update: { aiHealthResetAt: times },
+    create: { id: SETTINGS_ID, aiHealthResetAt: times },
+  });
+}
+
 /** ADR 0057: the local engine's context window in tokens, or null for the default. The route checks the choice. */
 export async function setLocalContextTokens(tokens: number | null): Promise<void> {
   await prisma.appSettings.upsert({
@@ -571,6 +600,12 @@ export async function markEmployersFilled(at: Date): Promise<void> {
 }
 
 /** What the update check saw: the latest release (null = none it could read) and when it looked. */
+/** The update check's state (update-status.ts:UpdateState), written by update-check.ts and the interval form. */
+export async function setUpdateState(state: UpdateState): Promise<void> {
+  const value = state as unknown as Prisma.InputJsonValue;
+  await prisma.appSettings.upsert({ where: { id: SETTINGS_ID }, update: { updateState: value }, create: { id: SETTINGS_ID, updateState: value } });
+}
+
 export async function setLatestRelease(version: string | null, at: Date): Promise<void> {
   await prisma.appSettings.update({ where: { id: SETTINGS_ID }, data: { latestVersion: version, latestCheckedAt: at } });
 }

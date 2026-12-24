@@ -66,11 +66,13 @@ export async function packIsKept(jobId: number): Promise<boolean> {
  * it takes no slot of the day's limit, no message announces it, and neither
  * the switch nor what became of the job takes it out of the queue.
  */
-export async function queuePack(jobId: number, trigger: PackTrigger): Promise<QueueOutcome> {
+export async function queuePack(jobId: number, trigger: PackTrigger, opts: { ceilingWaived?: boolean } = {}): Promise<QueueOutcome> {
+  // Each press says it again: a pack queued by Prepare after one prepared anyway keeps the floor.
+  const ceilingWaived = opts.ceilingWaived === true;
   const existing = await prisma.applicationPack.findUnique({ where: { jobId }, select: { status: true, sentAt: true } });
   if (!existing) {
     try {
-      await prisma.applicationPack.create({ data: { jobId, trigger } });
+      await prisma.applicationPack.create({ data: { jobId, trigger, ceilingWaived } });
       return 'queued';
     } catch (err) {
       // Two presses at once: the other one queued it.
@@ -84,7 +86,7 @@ export async function queuePack(jobId: number, trigger: PackTrigger): Promise<Qu
   if (await packIsKept(jobId)) return 'kept';
   const reset = await prisma.applicationPack.updateMany({
     where: { jobId, sentAt: null, status: { in: ['ready', 'stopped', 'failed'] } },
-    data: { ...BLANK, trigger, status: 'queued', queuedAt: new Date() },
+    data: { ...BLANK, trigger, ceilingWaived, status: 'queued', queuedAt: new Date() },
   });
   // No row reset: another press started it over meanwhile, so it is in the queue.
   return reset.count > 0 ? 'queued' : 'waiting';
@@ -189,9 +191,9 @@ export async function requeueOrphans(): Promise<number> {
  * quarter of an hour under "the worker starts it within a minute" (#384).
  * The update only lands while the row is still queued.
  */
-export async function claimNextPack(): Promise<{ id: number; jobId: number; trigger: string } | null> {
+export async function claimNextPack(): Promise<{ id: number; jobId: number; trigger: string; ceilingWaived: boolean } | null> {
   const oldest = (trigger?: PackTrigger) =>
-    prisma.applicationPack.findFirst({ where: { status: 'queued', trigger }, orderBy: { queuedAt: 'asc' }, select: { id: true, jobId: true, trigger: true } });
+    prisma.applicationPack.findFirst({ where: { status: 'queued', trigger }, orderBy: { queuedAt: 'asc' }, select: { id: true, jobId: true, trigger: true, ceilingWaived: true } });
   for (;;) {
     const next = (await oldest('manual')) ?? (await oldest());
     if (!next) return null;

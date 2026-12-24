@@ -8,6 +8,7 @@ import type { AiCallRequest, AiCallResult } from './ai-runtime';
 import type { LedgerInput } from './ai-spend';
 import type { AiBilling } from './ai-usage';
 import { hashShortId } from './text-utils';
+import { engineAttempted } from './ai-attempts';
 
 /*
  * One logical AI call run down the engine chain (ADR 0013/0014) — the engines
@@ -180,6 +181,7 @@ export async function runChain(
     });
     if (row !== null) ledgerIds.push(row);
     req.onAttempt?.({ engine: id, outcome: attempt.outcome });
+    engineAttempted({ engine: id, outcome: attempt.outcome });
     // The engine that failed logged why, and the ledger keeps every fallback
     // (ADR 0055): the chain's own lines are information, and nothing at all
     // while the primary rests in its cooldown — one line per call is enough (#571).
@@ -188,7 +190,9 @@ export async function runChain(
       if (i > 0) logger.info({ served: id, primary: chain[0], label: req.label }, 'ai: served by fallback engine');
       return { text: attempt.text, providerId: id, model, viaFallback, ledgerIds };
     }
-    if (attempt.outcome === 'unauthorized') deps.cooldowns.refused(id, credential(id));
+    // A refused key and an empty account clear only when the person acts: a new
+    // key lifts the wait at once, a top-up within REFUSED_COOLDOWN_MS (or Test).
+    if (attempt.outcome === 'unauthorized' || attempt.outcome === 'no_credits') deps.cooldowns.refused(id, credential(id));
     else deps.cooldowns.failure(id);
     if (req.singleAttempt || attempt.failover !== 'provider') {
       stoppedOnReply = true;

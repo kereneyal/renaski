@@ -4,6 +4,8 @@ import { FIT_DIMENSIONS, weightsVersion, type FitWeights } from '../../fit/weigh
 import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 import type { Profile } from '../../generated/prisma/client';
 import { Layout } from '../layout';
+import type { EngineHealth, ProviderLink } from '../../ai-provider-health';
+import { linkLabel } from '../engine-health-words';
 import { MAX_NAME_LENGTH } from '../greeting';
 import { Icon, type IconName } from '../icons';
 import {
@@ -38,8 +40,9 @@ import {
   ToggleRow,
   Tr,
   When, latinLang } from '../ui';
-import { formatDate } from '../format';
-import { isNewer } from '../../versions';
+import { formatDate, formatRelative } from '../format';
+import type { AboutView } from '../about-updates';
+import { AboutUpdates } from './about-updates';
 import { currencyCodes, formatUsdPerYear } from '../../currency';
 import { REAPPLY_CHOICES } from '../../employer';
 import { COVER_LETTER_MODES, PACK_LIMITS, POLICY_SECTIONS, type CoverLetterMode, type PackSettings } from '../../pack/settings';
@@ -125,6 +128,14 @@ export interface AiEngineRow {
   detail: string;
   /** What its last calls say is wrong with it, worded — the probe behind `ok` cannot know (#413). Null while calls get through. */
   trouble: string | null;
+  /** Its last known health off the ledger, worded, with the provider pages that help (ai-provider-health.ts). */
+  health: EngineHealth & {
+    label: string;
+    tone: 'ok' | 'warn' | 'danger' | 'neutral';
+    reason: string | null;
+    links: ProviderLink[];
+    clearable: boolean;
+  };
   enabled: boolean;
   /** Index in the priority chain; -1 when disabled. */
   position: number;
@@ -238,7 +249,8 @@ export interface SettingsProps {
   /** ADR 0063: application packs — off, and these defaults, until the person saves the form. */
   pack: PackSettings;
   /** TASKS N9: the optional weekly look at GitHub's releases, and what it last saw. */
-  updates: { enabled: boolean; current: string; latest: string | null; checkedAt: Date | null; /** The Windows desktop app: it is updated by an installer, not from source (release-source.ts:updatesByInstaller). */ installed: boolean };
+  /** Settings → General → About & Updates; read only for the General tab. */
+  about: AboutView | null;
   /** TASKS S5: the system's login entry for `npm start`; unavailable in Docker and dev. */
   loginItem: LoginItemState;
   sourceHealthAlerts: boolean;
@@ -348,17 +360,6 @@ const Section: FC<PropsWithChildren<{ title: string; desc?: string | Child; more
   </Card>
 );
 
-
-/** What the last update check saw, in one sentence. */
-const UpdateLine: FC<{ current: string; latest: string | null; checkedAt: Date; installed: boolean }> = ({ current, latest, checkedAt, installed }) => (
-  <Hint>
-    {latest === null
-      ? t('settings.updates.nothing', { at: formatDate(checkedAt) })
-      : isNewer(current, latest)
-        ? t(installed ? 'settings.updates.newerDesktop' : 'settings.updates.newer', { latest, at: formatDate(checkedAt) })
-        : t('settings.updates.latest', { at: formatDate(checkedAt) })}
-  </Hint>
-);
 
 /**
  * The schedule (TASKS §16.3), as three forms on the tabs where a person looks
@@ -705,7 +706,7 @@ export const SettingsPage: FC<SettingsProps> = ({
   dashboard,
   greetingNames,
   pack,
-  updates,
+  about,
   loginItem,
   sourceHealthAlerts,
   disabledSources,
@@ -1764,18 +1765,8 @@ export const SettingsPage: FC<SettingsProps> = ({
       )}
 
       {activeTab === 'general' && (
-      <Section id="updates" title={t('settings.updates')} desc={t('settings.updatesDesc', { version: updates.current })}>
-        <ToggleRow
-          label={t('settings.newVersions')}
-          enabled={updates.enabled}
-          action="/settings/update-check-toggle"
-          onLabel={t('settings.checkingWeekly')}
-          offLabel={t('settings.off')}
-          more={t(updates.installed ? 'settings.oneRequestAWeekDesktop' : 'settings.oneRequestAWeekTo')}
-        >
-          {t('settings.sayInTheSidebarWhen')}
-        </ToggleRow>
-        {updates.enabled && updates.checkedAt && <UpdateLine {...updates} checkedAt={updates.checkedAt} />}
+      <Section id="updates" title={t('about.title')} desc={t('about.desc')}>
+        {about && <AboutUpdates view={about} />}
       </Section>
       )}
 
@@ -2152,6 +2143,51 @@ const EngineServerRow: FC<{ server: EngineServer }> = ({ server }) => (
 );
 
 /**
+ * What the engine's last calls said, as last known (never "now"), when, and
+ * what helps: the provider's own pages and "I fixed it", which sets the status
+ * aside without a call. Test, beside it, is the check that makes one.
+ */
+const EngineHealthLine: FC<{ engine: AiEngineRow }> = ({ engine: e }) => {
+  const h = e.health;
+  if (h.observedAt === null) return null;
+  return (
+    <div class="mt-2 space-y-1.5">
+      <Hint>
+        <span title={formatDate(h.observedAt)}>{t('engineHealth.seen', { status: h.label, when: formatRelative(h.observedAt) })}</span>
+        {' · '}
+        {h.lastOkAt ? (
+          <span title={formatDate(h.lastOkAt)}>{t('engineHealth.lastOk', { when: formatRelative(h.lastOkAt) })}</span>
+        ) : (
+          t('engineHealth.neverOk')
+        )}
+        {h.stale && <> {t('engineHealth.staleNote')}</>}
+      </Hint>
+      {h.reason && (
+        <Notice tone={h.tone === 'danger' ? 'danger' : 'warn'} role="status">
+          {h.reason}
+          {e.trouble && <> {e.trouble}</>}
+          <span class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            {h.links.map((link) => (
+              <a href={link.href} target="_blank" rel="noopener noreferrer" class="font-medium underline">
+                {linkLabel(link.kind)}
+                <span class="sr-only"> ({t('engineHealth.opensElsewhere')})</span>
+              </a>
+            ))}
+            {h.clearable && (
+              <ActionForm action="/settings/ai/health/reset" hidden={{ provider: e.id }}>
+                <Button size="sm" variant="secondary" title={t('engineHealth.clearTitle')}>
+                  {t('engineHealth.clear')}
+                </Button>
+              </ActionForm>
+            )}
+          </span>
+        </Notice>
+      )}
+    </div>
+  );
+};
+
+/**
  * One engine: a row of the AI engines section, not a card of its own. The
  * section draws the hairline between engines, so nothing inside one draws
  * another — a rule above the model pickers would read as the next engine.
@@ -2164,7 +2200,8 @@ const AiEngine: FC<{ engine: AiEngineRow }> = ({ engine: e }) => (
         {e.label}
       </span>
       <Badge tone={e.ok ? 'ok' : 'neutral'}>{e.ok ? t('settings.available') : t('settings.notDetected')}</Badge>
-      {e.trouble && e.enabled && <Badge tone="danger">{t('settings.callsFailing')}</Badge>}
+      {e.enabled && <Badge tone={e.health.tone}>{e.health.label}</Badge>}
+      {e.trouble && e.enabled && !e.health.reason && <Badge tone="danger">{t('settings.callsFailing')}</Badge>}
       <Badge tone={BILLING_TONE[e.billing]}>{billingWords(e.billing)}</Badge>
       <div class="ms-auto flex flex-wrap justify-end gap-2">
         {e.enabled && e.position > 0 && (
@@ -2175,7 +2212,7 @@ const AiEngine: FC<{ engine: AiEngineRow }> = ({ engine: e }) => (
           </ActionForm>
         )}
         <ActionForm action="/settings/ai/test" hidden={{ provider: e.id }}>
-          <Button size="sm" variant="violet" title={t('settings.runATinyLiveCall')}>
+          <Button size="sm" variant="violet" title={`${t('settings.runATinyLiveCall')}. ${t('engineHealth.testCost')}`}>
             {t('settings.test')}
           </Button>
         </ActionForm>
@@ -2190,7 +2227,8 @@ const AiEngine: FC<{ engine: AiEngineRow }> = ({ engine: e }) => (
     </div>
     {/* The live state stays in sight; what the engine is sits one press away. */}
     <Hint class="mt-1.5">{e.detail}</Hint>
-    {e.trouble && e.enabled && (
+    {e.enabled && <EngineHealthLine engine={e} />}
+    {e.trouble && e.enabled && !e.health.reason && (
       <Notice tone="warn" role="status" class="mt-2">
         {e.trouble}
       </Notice>
