@@ -12,6 +12,8 @@ import { allStages, labelFor, parseStageConfig } from '../stage-config';
 import { plannerBack } from '../../followups/model';
 import { attention, dayOf, parseTaskEdit, parseTaskForm, timelineDays, TIMELINE_LIMIT, type CardItem, type TaskItem } from '../today';
 import { TodayPage } from '../pages/today';
+import { dayPart, greeting, greetingName, hourIn } from '../greeting';
+import { loadGreetingNames } from '../greeting-source';
 import { needsWelcome } from '../welcome-steps';
 import { TimelinePage } from '../pages/timeline';
 import { loadBoard } from './applications';
@@ -122,9 +124,10 @@ async function renderToday(c: Context) {
   const now = board.now;
   const zone = displayZone();
   const today = dayIn(now, zone);
-  const [rounds, weekly] = await Promise.all([
+  const [rounds, weekly, names] = await Promise.all([
     upcomingRounds(now, new Date(now.getTime() + ROUND_DAYS * DAY_MS), ROUNDS_SHOWN),
     loadWeeklySummary(now, today, zone, unmuted),
+    loadGreetingNames(),
   ]);
   const upcoming: UpcomingRound[] = rounds.flatMap((r) =>
     r.scheduledAt
@@ -146,6 +149,7 @@ async function renderToday(c: Context) {
       weekly={weekly}
       speakApp={{ pending: recordings, refreshedAt, failed: speakAppRefreshFailed() }}
       fetchingEnabled={settings.fetchingEnabled}
+      greeting={greeting(dayPart(hourIn(now, zone)), greetingName(names.typed, names.fromResume))}
       flash={parseFlashCookie(c.req.header('cookie'))}
     />,
     200,

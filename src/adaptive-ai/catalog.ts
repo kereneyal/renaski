@@ -39,8 +39,8 @@ export interface LocalModel {
 }
 
 export const LOCAL_CATALOG: readonly LocalModel[] = [
-  { model: 'qwen3:4b', paramsB: 4, downloadGb: 2.6, memoryGb: 4.5, contextK: 40, quality: { en: 3, he: 2, json: 4, reasoning: 3 } },
-  { model: 'gemma3:4b', paramsB: 4, downloadGb: 3.3, memoryGb: 5, contextK: 128, quality: { en: 3, he: 3, json: 3, reasoning: 2 } },
+  { model: 'qwen3:4b', paramsB: 4, downloadGb: 2.5, memoryGb: 4.5, contextK: 40, quality: { en: 3, he: 2, json: 4, reasoning: 3 } },
+  { model: 'gemma3:4b', paramsB: 4, downloadGb: 3.4, memoryGb: 5, contextK: 128, quality: { en: 3, he: 3, json: 3, reasoning: 2 } },
   { model: 'llama3.1:8b', paramsB: 8, downloadGb: 4.9, memoryGb: 7, contextK: 128, quality: { en: 4, he: 2, json: 3, reasoning: 3 } },
   { model: 'qwen3:8b', paramsB: 8, downloadGb: 5.2, memoryGb: 7, contextK: 40, quality: { en: 4, he: 3, json: 4, reasoning: 4 } },
   { model: 'aya-expanse:8b', paramsB: 8, downloadGb: 5.1, memoryGb: 7, contextK: 8, quality: { en: 3, he: 4, json: 3, reasoning: 3 } },

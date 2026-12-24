@@ -17,6 +17,9 @@
  * TEST-1); the unit tests cover the pure modules, this covers the wiring.
  */
 import { SMOKE_INBOX } from './route-smoke-env';
+import { assertDisposableDatabase } from './smoke-guard';
+import { explicitDatabaseUrl, usesBuiltInDatabase } from '../config';
+import { isolatedRunFacts } from './isolated-run';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { app } from '../web/app';
@@ -625,6 +628,8 @@ function form(fields: Record<string, string>): RequestInit {
 }
 
 async function main(): Promise<void> {
+  // Before any fixture is written: a live or built-in database stops the run here (smoke-guard.ts).
+  assertDisposableDatabase({ explicitUrl: explicitDatabaseUrl, usesBuiltIn: usesBuiltInDatabase, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE, isolated: isolatedRunFacts(process.env, { explicitDatabaseUrl: explicitDatabaseUrl !== undefined }) });
   const f = await fixtures();
   const gets = [...new Set(app.routes.filter((r) => r.method === 'GET' && !r.path.includes('*')).map((r) => r.path))].sort();
 

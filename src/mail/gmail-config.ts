@@ -11,13 +11,23 @@ export const GmailScanConfigSchema = z.object({
   query: z.string().trim().max(1_000),
   /** A deliberately small upper bound protects a broad query from a large read. */
   maxMessages: z.number().int().min(1).max(GMAIL_MAX_MESSAGES),
-  /** After the first bounded scan, the local worker is allowed one check a day. */
-  dailyEnabled: z.boolean(),
+  /**
+   * Explicit opt-in to one automatic read a day. A stored config without this
+   * key (legacy, or an install that never saved it) means off: an upgrade never
+   * starts reading Gmail on its own.
+   */
+  dailyEnabled: z.boolean().default(false),
+  /**
+   * When the last successful manual scan finished. Written only by the scan
+   * route (`markGmailManualScanOk`), never by the settings form. The automatic
+   * read waits for it, so the person has seen the query work once.
+   */
+  manualScanOkAt: z.string().datetime().nullable().default(null),
 }).strict();
 
 export type GmailScanConfig = z.infer<typeof GmailScanConfigSchema>;
 
-export const defaultGmailScanConfig = (): GmailScanConfig => ({ clientId: '', query: '', maxMessages: 25, dailyEnabled: true });
+export const defaultGmailScanConfig = (): GmailScanConfig => ({ clientId: '', query: '', maxMessages: 25, dailyEnabled: false, manualScanOkAt: null });
 
 /** A blank query or disconnected account must never result in a Gmail read. */
 export function mayReadGmail(config: GmailScanConfig, connected: boolean): boolean {

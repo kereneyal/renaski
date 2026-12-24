@@ -39,6 +39,13 @@ import {
   type ListingLifecycle,
 } from './lifecycle';
 import { normalizeTitleText } from './titles';
+import {
+  buildDailyReview,
+  FINISHED_RUN_STATES,
+  reviewWindow,
+  type DailyReview,
+  type ReviewWindow,
+} from './daily-review';
 import type { NormalizedDiscoveryCandidate } from './normalize';
 
 export interface DiscoverProfileInput {
@@ -719,6 +726,58 @@ export interface DiscoverResultWithListing extends DiscoverResult {
   };
 }
 
+/** What a result row carries to the page: its listing, sources, saved job and possible duplicate. */
+const RESULT_WITH_LISTING = {
+  listing: {
+    include: {
+      sources: {
+        include: {
+          company: { select: { id: true, name: true, atsType: true } },
+        },
+        orderBy: { firstSeenAt: 'asc' },
+      },
+      savedJob: {
+        select: { id: true, status: true, pipelineStage: true, fitScore: true },
+      },
+      candidateDupOf: {
+        select: { id: true, title: true, employerName: true, primaryLocation: true },
+      },
+    },
+  },
+} satisfies Prisma.DiscoverResultInclude;
+
+/** Runs read to find the latest two finished scans; failures between them are skipped. */
+const REVIEW_RUNS_READ = 20;
+
+export interface DailyReviewView {
+  window: ReviewWindow;
+  review: DailyReview<DiscoverResultWithListing>;
+}
+
+/**
+ * The daily review of one search profile (`daily-review.ts`): the results the
+ * latest finished scan found, read in one query. Null before any scan finished.
+ * Reads only.
+ */
+export async function loadDailyReview(profileId: number): Promise<DailyReviewView | null> {
+  const runs = await prisma.discoverRun.findMany({
+    where: { profileId, finishedAt: { not: null }, status: { in: [...FINISHED_RUN_STATES] } },
+    orderBy: { finishedAt: 'desc' },
+    take: REVIEW_RUNS_READ,
+    select: { id: true, status: true, finishedAt: true, jobsFetched: true },
+  });
+  const window = reviewWindow(runs);
+  if (!window) return null;
+  const results = await prisma.discoverResult.findMany({
+    where: {
+      profileId,
+      firstMatchedAt: { ...(window.from ? { gt: window.from } : {}), lte: window.to },
+    },
+    include: RESULT_WITH_LISTING,
+  });
+  return { window, review: buildDailyReview(window, results as DiscoverResultWithListing[]) };
+}
+
 export interface DiscoverResultsFilter {
   profileId: number;
   state?: 'ACTIVE' | DiscoverResultState;
@@ -821,24 +880,7 @@ export async function listDiscoverResults(
       orderBy,
       skip: (page - 1) * pageSize,
       take: pageSize,
-      include: {
-        listing: {
-          include: {
-            sources: {
-              include: {
-                company: { select: { id: true, name: true, atsType: true } },
-              },
-              orderBy: { firstSeenAt: 'asc' },
-            },
-            savedJob: {
-              select: { id: true, status: true, pipelineStage: true, fitScore: true },
-            },
-            candidateDupOf: {
-              select: { id: true, title: true, employerName: true, primaryLocation: true },
-            },
-          },
-        },
-      },
+      include: RESULT_WITH_LISTING,
     }),
   ]);
 

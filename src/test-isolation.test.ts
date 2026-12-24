@@ -124,7 +124,7 @@ test('npm test loads the bootstrap, which refuses a production database before a
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
   assert.match(pkg.scripts.test!, /^tsx --import \.\/src\/test-isolation-bootstrap\.mjs --test /);
   assert.match(fs.readFileSync(path.join(ROOT, 'src', 'scripts', 'test-changed.ts'), 'utf8'), /'--import', '\.\/src\/test-isolation-bootstrap\.mjs', '--test'/);
-  assert.match(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8'), /RENASKI_TEST_DATABASE: localhost:5432\/ci/);
+  assert.match(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8'), /RENASKI_TEST_DATABASE: localhost:5432\/smoke/);
 
   const boot = ['./src/test-isolation-bootstrap.mjs'];
   const probe = "process.stdout.write('started:' + process.env.APPLYPACK_SECRET_STORE)";

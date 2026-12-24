@@ -351,10 +351,17 @@ model Job {
   //   status        = inbox state (NEW / ALERTED / SAVED / DISMISSED / APPLIED)
   //   pipelineStage = funnel state once you have actually applied
   // E.g. status=APPLIED + pipelineStage='ghosted' is a valid combo.
-  appliedAt        DateTime?
-  recruiterContact String?
-  pipelineStage    String?
-  applicationNotes String?   @db.Text
+  appliedAt              DateTime?
+  recruiterContact       String?
+  pipelineStage          String?
+  applicationNotes       String?          @db.Text
+  // The "No response?" suggestion on the jobs board (web/no-response.ts): asked
+  // again only after this moment ("Not now"), or never ("Don't ask again").
+  noResponseSnoozedUntil DateTime?
+  noResponseMuted        Boolean          @default(false)
+  // Every change of `status`, written by a database trigger (migration
+  // 20261223100000_job_status_history): the card's "since" date.
+  statusEvents           JobStatusEvent[]
 
   // Stage C: which resume this application went out with. The text snapshot is
   // not redundant with the FK — "Upload a new version" rewrites the bytes of
@@ -406,6 +413,7 @@ model Job {
   hiringBriefs         HiringBrief[]
   discoverListings     DiscoverListing[]
   assistedApplyPackets AssistedApplyPacket[]
+  gmailImport          GmailImportedJob?
 
   @@unique([companyId, externalId])
   // Postgres does not index the referencing side of a foreign key: without
@@ -689,6 +697,14 @@ model AppSettings {
   // #487: the address the person opens the dashboard at, so a message can link
   // to a job (src/notify/dashboard-link.ts). NULL = messages carry no such link.
   dashboardUrl                   String?
+  // Since when every status change is on record (job_status_event): a job
+  // stored before it, whose status has not changed since, has no known
+  // "since" date and the board says so rather than guess.
+  statusHistorySince             DateTime  @default(now())
+  // The first name Today greets the person by, typed on Settings → General
+  // (web/greeting.ts). It wins over the name read off the resume; NULL = read
+  // it off the resume, or greet without a name.
+  preferredName                  String?
   // ADR 1012: the weights of the six fit dimensions (src/fit/weighted.ts),
   // changed only through an approved scoring.weights.change. NULL = the
   // spec's 30 / 20 / 15 / 15 / 10 / 10.
@@ -696,6 +712,11 @@ model AppSettings {
   // ADR 1038: Gmail search query and bounded scan preferences. OAuth tokens
   // never go here; they live in the system secret store.
   gmailScan                      Json?
+  // ADR 1027 / 1041 addendum (2026-12-21), Phase 2: Gmail automatic import
+  // consent, the person's sender/domain allowlist and the policy identity.
+  // NULL = never consented, so automatic import stays off. Written only by
+  // src/mail/gmail-import-store.ts. Holds no mail content.
+  gmailImport                    Json?
   // ADR 1050: the last successful SpeakApp inbox metadata refresh, so a
   // page-open refresh runs at most once per cooldown (src/speakapp/inbox.ts).
   // NULL = never refreshed. No recording content lives here.
@@ -1163,6 +1184,23 @@ model Task {
   @@index([contactId])
   @@index([interviewRoundId])
   @@map("task")
+}
+
+// One row per change of Job.status, written by the trigger on "job" (never by
+// code): the status before and after, when, and whether a person did it
+// ('manual', set for the transaction by jobs/status-history.ts) or the system
+// ('auto'). The jobs board dates a card by it (web/board-dates.ts).
+model JobStatusEvent {
+  id         Int       @id @default(autoincrement())
+  jobId      Int
+  job        Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  fromStatus JobStatus
+  toStatus   JobStatus
+  changedAt  DateTime  @default(now())
+  source     String    @default("auto")
+
+  @@index([jobId, changedAt])
+  @@map("job_status_event")
 }
 
 model JobStageEvent {
@@ -2561,4 +2599,94 @@ model AssistedApplyPacket {
   @@unique([jobId, idempotencyKey])
   @@index([jobId, status, createdAt])
   @@map("assisted_apply_packet")
+}
+
+// ADR 1038 / 1041: the Gmail review list, kept between restarts. Metadata only:
+// no subject, sender, address, body, link or Gmail message id. `msgKey` is a
+// one-way hash of the id, salted with this install's id, so a repeated scan
+// of the same message does not add it twice.
+model GmailReviewItem {
+  id         Int       @id @default(autoincrement())
+  msgKey     String    @unique
+  kind       String
+  confidence String
+  receivedAt DateTime?
+  scannedAt  DateTime  @default(now())
+  seenAt     DateTime?
+
+  @@index([scannedAt])
+  @@map("gmail_review_item")
+}
+
+// ADR 1027 / 1041 addendum (2026-12-21), Phase 2: one automatic-import run.
+// Operational metadata only: a status, counts, a protected timestamp cursor and
+// a failure category. Never a subject, sender, body, snippet, Gmail id, URL,
+// company or title. The cursor advances only on SUCCEEDED (see the store).
+model GmailImportRun {
+  id              Int                @id @default(autoincrement())
+  status          String
+  policyVersion   String
+  startedAt       DateTime           @default(now())
+  completedAt     DateTime?
+  windowStart     DateTime?
+  windowEnd       DateTime?
+  cursorBefore    String?
+  cursorAfter     String?
+  counts          Json?
+  failureCategory String?
+  createdJobIds   Int[]              @default([])
+  importedJobs    GmailImportedJob[]
+
+  @@index([startedAt])
+  @@index([status])
+  @@map("gmail_import_run")
+}
+
+// Phase 3: where an automatically imported job came from. One row per job,
+// removed with the job. `ingestion` is always gmail; `messageProvider` is the
+// sender domain's known board (indeed, linkedin, ...) or other. The employer is
+// the job's own company, never the provider.
+model GmailImportedJob {
+  id              Int            @id @default(autoincrement())
+  jobId           Int            @unique
+  job             Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  runId           Int
+  run             GmailImportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  ingestion       String
+  messageProvider String
+  relevance       String
+  createdAt       DateTime       @default(now())
+
+  @@index([runId])
+  @@map("gmail_import_job")
+}
+
+// Records that the person looked at an import preview under one exact set of settings. Holds a
+// fingerprint and a time only: no mail content, no address. A change to the query, the allowlist,
+// the limits, the relevance policy or the parser changes the fingerprint, so an older acknowledgement
+// no longer matches and a new preview is needed.
+model GmailImportAck {
+  id             Int      @id @default(autoincrement())
+  fingerprint    String
+  acknowledgedAt DateTime
+
+  @@index([fingerprint])
+  @@map("gmail_import_ack")
+}
+
+// A preview of one import, kept for one hour so the person can approve exactly what they saw. The summary holds
+// counts, the window, and each candidate's title, employer, location, source and canonical link: never a message body,
+// subject, sender address or token. Used once (approved), or expired.
+model GmailImportPreview {
+  id            Int       @id @default(autoincrement())
+  fingerprint   String
+  parserVersion String
+  policyVersion String
+  createdAt     DateTime
+  expiresAt     DateTime
+  usedAt        DateTime?
+  summary       String
+
+  @@index([createdAt])
+  @@map("gmail_import_preview")
 }

@@ -366,8 +366,20 @@ export async function getGmailScanConfig(): Promise<GmailScanConfig> {
   return parsed.success ? parsed.data : defaultGmailScanConfig();
 }
 
+/** Saves the person's settings. The first-manual-scan marker is kept as it was: the form never sets it. */
 export async function setGmailScanConfig(value: GmailScanConfig): Promise<void> {
-  const config = GmailScanConfigSchema.parse(value);
+  const current = await getGmailScanConfig();
+  const config = GmailScanConfigSchema.parse({ ...value, manualScanOkAt: current.manualScanOkAt });
+  await writeGmailScanConfig(config);
+}
+
+/** Records that a manual scan just finished OK. This is what allows the automatic read to start. */
+export async function markGmailManualScanOk(now: Date): Promise<void> {
+  const current = await getGmailScanConfig();
+  await writeGmailScanConfig(GmailScanConfigSchema.parse({ ...current, manualScanOkAt: now.toISOString() }));
+}
+
+async function writeGmailScanConfig(config: GmailScanConfig): Promise<void> {
   await prisma.appSettings.upsert({
     where: { id: SETTINGS_ID },
     update: { gmailScan: config },
@@ -483,6 +495,16 @@ export async function setDashboardUrl(url: string | null): Promise<void> {
     create: { id: SETTINGS_ID, dashboardUrl: url },
   });
   logger.info({ cleared: url === null }, 'settings: dashboard address updated');
+}
+
+/** The first name Today greets the person by, or null to read it off the resume. The route cleans it (web/greeting.ts). */
+export async function setPreferredName(name: string | null): Promise<void> {
+  await prisma.appSettings.upsert({
+    where: { id: SETTINGS_ID },
+    update: { preferredName: name },
+    create: { id: SETTINGS_ID, preferredName: name },
+  });
+  logger.info({ cleared: name === null }, 'settings: greeting name updated');
 }
 
 /** ADR 0056: the re-apply window in days, or null to switch it off. The route checks the choice. */

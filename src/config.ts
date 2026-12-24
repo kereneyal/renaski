@@ -144,6 +144,12 @@ function loadConfig(): Config {
   return parsed.data;
 }
 
+/**
+ * The DATABASE_URL the environment named, before any fallback wrote one in.
+ * The smoke guard needs it: the built-in fallback sets DATABASE_URL too.
+ */
+export const explicitDatabaseUrl: string | undefined = process.env.DATABASE_URL?.trim() || undefined;
+
 export const config: Config = loadConfig();
 
 /** Whether the environment (`.env`, compose) names `key` itself, rather than leaving it to the schema's default (#563). */

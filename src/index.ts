@@ -21,6 +21,8 @@ import { stopCliChildren } from './ai-provider';
 import { HEARTBEAT_EVERY_MS } from './heartbeat';
 import { inRunLocale } from './run-locale';
 import { collectNotices } from './notifications/store';
+import { runGmailDailyBeat } from './jobs/gmail-daily-job';
+import { runGmailImportBeat } from './jobs/gmail-import-beat';
 
 const SHUTDOWN_POLL_MS = 250;
 const SHUTDOWN_MAX_WAIT_MS = 60_000;
@@ -89,6 +91,13 @@ async function main(): Promise<void> {
   // ready, offered to the inbox every ten minutes. Nothing is sent; an event
   // already noticed is skipped, so the beat writes no run row.
   registerCron('*/10 * * * *', 'notices', () => collectNotices(), { quiet: true });
+
+  // The automatic Gmail read (ADR 1038): an hourly beat that starts the one
+  // daily read once its local hour has come. It writes a run row only when the
+  // read starts, and it never runs twice on the same local day.
+  registerCron('0 * * * *', 'gmail-daily', () => runGmailDailyBeat(), { quiet: true });
+  // The scheduled import: behind the flag GMAIL_AUTO_IMPORT_ENABLED (off in this build), so it does nothing while the flag is off.
+  registerCron('0 * * * *', 'gmail-import', () => runGmailImportBeat(), { quiet: true });
 
   process.on('SIGTERM', () => {
     void shutdown('SIGTERM');

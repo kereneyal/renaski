@@ -208,6 +208,13 @@ const QUIET_LINK = 'font-medium text-link hover:text-link-hover';
 /** A command or a variable's name inside a sentence: the message keeps it, the page sets it as code. */
 const asCode = (words: Child[]): Child => <Code>{words}</Code>;
 
+/** The guided local set-up on the AI tab (ADR 1072): where the step's "no model here" sentences send a person. */
+const toLocalSetup = (words: Child[]): Child => (
+  <a href="/settings?tab=ai#local-ai" class="underline underline-offset-2">
+    {words}
+  </a>
+);
+
 /** The part of a sentence the eye should land on: a count, a name. */
 const bold = (words: Child[]): Child => <span class="font-medium">{words}</span>;
 
@@ -392,11 +399,11 @@ const LocalModelCard: FC<{ local: LocalModelView; offerInstall: boolean }> = ({ 
         ))
       ) : empty ? (
         <p data-ui="hint" class="mt-1 text-note leading-5 text-ink-faint">
-          {tRich('welcome.local.empty', { name: empty.name, host: empty.host }, { code: asCode })}
+          {tRich('welcome.local.empty', { name: empty.name }, { link: toLocalSetup })}
         </p>
       ) : (
         <p data-ui="hint" class="mt-1 text-note leading-5 text-ink-faint">
-          {tRich('welcome.local.install', {}, { code: asCode })}
+          {tRich('welcome.local.install', {}, { link: toLocalSetup })}
         </p>
       )}
     </div>

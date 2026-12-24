@@ -4,6 +4,7 @@ import { idParam } from '../params';
 import { z } from 'zod';
 import { JobStatus } from '../../generated/prisma/client';
 import { prisma } from '../../db';
+import { personsChangeMark } from '../../jobs/status-history';
 import { getSettings } from '../../settings';
 import { getPack, markPackSent } from '../../pack/store';
 import { getResume } from '../../resume/store';
@@ -209,6 +210,7 @@ applicationsRoute.post('/jobs/:id/stage', async (c) => {
   const event = stageChangeEvent(id, current.pipelineStage, toStage, appliedAt, now);
   if (event) {
     await prisma.$transaction([
+      personsChangeMark(),
       prisma.job.update({
         where: { id },
         data: { pipelineStage: toStage, ...(effect === 'mark-applied' ? { status: JobStatus.APPLIED, appliedAt } : {}) },
@@ -309,10 +311,10 @@ applicationsRoute.post('/jobs/:id/application', async (c) => {
     },
   });
   if (event) {
-    await prisma.$transaction([update, prisma.jobStageEvent.create({ data: event })]);
+    await prisma.$transaction([personsChangeMark(), update, prisma.jobStageEvent.create({ data: event })]);
     await recordEvent({ actor: 'user', action: 'job.stage.changed', entityType: 'job', entityId: id, beforeRef: event.fromStage ?? undefined, afterRef: event.toStage ?? undefined });
   } else {
-    await update;
+    await prisma.$transaction([personsChangeMark(), update]);
   }
   if (sentPack) await markPackSent(id, new Date());
 

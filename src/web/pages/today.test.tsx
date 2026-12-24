@@ -16,7 +16,7 @@ const week: WeeklySummary = {
 };
 const base = {
   attention: quiet, today: '2026-10-28', trackingOn: false, recommendation: clear, approvals: 0, rounds: [],
-  waiting: { packs: [], ready: [], matches: [] }, packsTotal: 0, weekly: week, fetchingEnabled: true, flash: null,
+  waiting: { packs: [], ready: [], matches: [] }, packsTotal: 0, weekly: week, fetchingEnabled: true, greeting: "Good morning", flash: null,
 };
 
 const silent = { pending: 0, refreshedAt: null, failed: false };

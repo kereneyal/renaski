@@ -5,17 +5,55 @@ import { Button, Card, Field, Flash, Input, Notice, PageHeader, SectionTitle } f
 import type { FlashMessage } from '../flash';
 import type { GmailScanConfig } from '../../mail/gmail-config';
 import type { GmailConnectionStatus } from '../../mail/gmail-connection';
-import type { GmailReviewItem } from '../../mail/gmail-read';
+import type { GmailAutomaticState } from '../../mail/gmail-daily';
+import type { ReviewListRow, ReviewListSummary } from '../../mail/gmail-review-store';
+import { formatDateTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
+import { GmailImportApprovalPanel, type ImportPanelProps } from './gmail-import-approval';
 
 export interface SuggestedApplication { id: number; title: string; company: string | null; }
 
-export const GmailSettingsPage: FC<{ config: GmailScanConfig; connection: GmailConnectionStatus; hasClientSecret: boolean; items: readonly GmailReviewItem[]; suggestions: ReadonlyMap<string, readonly SuggestedApplication[]>; flash?: FlashMessage | null }> = ({ config, connection, hasClientSecret, items, suggestions, flash }) => (
+/** What the automatic read is, and what it last did. Counts and a status only: no mail content. */
+export interface GmailAutomaticView {
+  state: GmailAutomaticState;
+  hour: number;
+  timezone: string;
+  last: { startedAt: Date; status: string; messages: number | null; added: number | null } | null;
+  review: ReviewListSummary;
+}
+
+const automaticLine = (automatic: GmailAutomaticView): string => {
+  if (automatic.state === 'off') return t('gmail.auto.off');
+  if (automatic.state === 'no-query') return t('gmail.auto.noQuery');
+  if (automatic.state === 'waiting') return t('gmail.auto.waiting');
+  if (automatic.state === 'needs-manual') return t('gmail.auto.needsManual');
+  return t('gmail.auto.on', { hour: String(automatic.hour).padStart(2, '0') });
+};
+
+const lastRunLine = ({ last, timezone }: GmailAutomaticView): string => {
+  if (!last) return t('gmail.auto.never');
+  const when = formatDateTime(last.startedAt, { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' });
+  const result = last.status === 'RUNNING'
+    ? t('gmail.auto.resultRunning')
+    : last.status === 'OK'
+      ? t('gmail.auto.resultOk', { messages: last.messages ?? 0, added: last.added ?? 0 })
+      : t('gmail.auto.resultFailed');
+  return t('gmail.auto.last', { when, result });
+};
+
+export const GmailSettingsPage: FC<{ config: GmailScanConfig; connection: GmailConnectionStatus; hasClientSecret: boolean; rows: readonly ReviewListRow[]; automatic: GmailAutomaticView; flash?: FlashMessage | null; importPanel?: ImportPanelProps }> = ({ config, connection, hasClientSecret, rows, automatic, flash, importPanel }) => (
   <Layout title={t('gmail.title')} active="settings">
     <PageHeader title={t('gmail.title')} back={{ href: '/settings?tab=notifications', label: t('nav.settings') }}>
       {t('gmail.intro')}
     </PageHeader>
     <Flash flash={flash} />
+    <Card class="mb-4">
+      <SectionTitle>{t('gmail.auto.title')}</SectionTitle>
+      <p class="text-sm text-ink">{automaticLine(automatic)}</p>
+      <p class="mt-2 text-sm text-ink-muted">{lastRunLine(automatic)}</p>
+      <p class="mt-2 text-sm text-ink-muted">{t('gmail.review.kept', { total: automatic.review.total, unseen: automatic.review.unseen })}</p>
+    </Card>
+    {importPanel ? <GmailImportApprovalPanel props={importPanel} /> : null}
     <Card class="mb-4">
       <SectionTitle>{t('gmail.connection')}</SectionTitle>
       <p class="text-sm text-ink-muted">{connection.connected ? t('gmail.connected') : t('gmail.disconnected')}</p>
@@ -45,7 +83,12 @@ export const GmailSettingsPage: FC<{ config: GmailScanConfig; connection: GmailC
         <Button>{t('gmail.save')}</Button>
       </form>
     </Card>
-    {items.length > 0 ? <Card class="mt-4"><SectionTitle>{t('gmail.reviewResults')}</SectionTitle><p class="text-sm text-ink-muted">{t('gmail.reviewIntro')}</p><ul class="mt-3 space-y-3">{items.map((item) => <li class="border-t border-line pt-3"><p class="font-medium text-ink">{item.mail.subject || t('gmail.noSubject')}</p><p class="text-sm text-ink-muted">{item.mail.from?.domain ?? t('gmail.unknownSender')} · {item.review.kind}</p>{(suggestions.get(item.gmailId) ?? []).map((match) => <p class="mt-1 text-sm text-ink-muted">{t('gmail.matchSuggestion')} <a class="underline" href={`/jobs/${match.id}`}>{match.title}{match.company ? ` · ${match.company}` : ''}</a></p>)}</li>)}</ul></Card> : null}
-    {items.some((item) => item.review.kind === 'job_alert') ? <form method="post" action="/settings/gmail/review-jobs" class="mt-4"><Button variant="secondary">{t('gmail.reviewJobs')}</Button></form> : null}
+    <Card class="mt-4">
+      <SectionTitle>{t('gmail.reviewResults')}</SectionTitle>
+      <p class="text-sm text-ink-muted">{t('gmail.review.listIntro')}</p>
+      {rows.length === 0
+        ? <p class="mt-3 text-sm text-ink-muted">{t('gmail.review.none')}</p>
+        : <ul class="mt-3 space-y-3">{rows.map((row) => <li class="border-t border-line pt-3"><p class="text-sm text-ink">{row.kind} · {row.receivedAt ? formatDateTime(row.receivedAt, { timeZone: automatic.timezone, dateStyle: 'medium' }) : t('gmail.review.noDate')}{row.seen ? '' : ` · ${t('gmail.review.new')}`}</p><a class="mt-1 inline-block text-sm underline" href={`/settings/gmail/review/${row.id}`}>{t('gmail.review.open')}</a></li>)}</ul>}
+    </Card>
   </Layout>
 );

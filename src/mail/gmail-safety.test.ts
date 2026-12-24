@@ -18,7 +18,7 @@ import type { GmailScanConfig } from './gmail-config';
 
 const HERE = __dirname;
 
-const config: GmailScanConfig = { clientId: 'public-desktop-client', query: 'from:jobs@example.com', maxMessages: 10, dailyEnabled: false };
+const config: GmailScanConfig = { clientId: 'public-desktop-client', query: 'from:jobs@example.com', maxMessages: 10, dailyEnabled: false, manualScanOkAt: null };
 
 // ---------------------------------------------------------------------------
 // 1. OAuth asks for the read-only scope, and nothing else.

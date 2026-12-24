@@ -1,11 +1,12 @@
 /** @jsxImportSource hono/jsx */
 import type { FC } from 'hono/jsx';
-import type { JobStatus } from '../../generated/prisma/client';
 import { Layout } from '../layout';
 import { ActionForm, Badge, Button, Checkbox, ConfirmAction, Empty, FitBadge, Flash, Hint, Input, PageHeader, StatusBadge } from '../ui';
 import type { FlashMessage } from '../flash';
-import { statusLabel } from '../format';
-import { boardHref, boardMoves, type BoardFilters } from '../jobs-board';
+import { formatPostedShort } from '../format';
+import { boardHref, boardMoves, columnStatus, isAppliedColumn, type BoardColumnKey, type BoardFilters } from '../jobs-board';
+import { columnLabel } from '../board-labels';
+import { daysSince } from '../no-response';
 import { t } from '../../i18n/t';
 
 export interface BoardCard {
@@ -19,34 +20,51 @@ export interface BoardCard {
   copies: number;
   /** The applications board's column, worded; null when the job holds no stage. */
   stage: string | null;
+  /** When the card entered its column (web/board-dates.ts); null when nothing on record says. */
+  since: Date | null;
+  /** An application quiet for a month: offer the move to No response (web/no-response.ts). */
+  noResponse: boolean;
 }
 
 export interface BoardColumn {
-  status: JobStatus;
+  column: BoardColumnKey;
   total: number;
   cards: BoardCard[];
 }
 
 /** One card's moves: Saved in one press, Dismiss behind a second (a dismissed posting is deleted a month on). */
-const Moves: FC<{ card: BoardCard; from: JobStatus; back: string }> = ({ card, from, back }) => (
+const Moves: FC<{ card: BoardCard; from: BoardColumnKey; back: string; work: readonly string[] }> = ({ card, from, back, work }) => (
   <div class="flex flex-wrap items-center gap-1 border-t border-line px-3 py-2">
-    {boardMoves(from).map((to) =>
-      to === 'DISMISSED' ? (
-        <ConfirmAction
-          action={`/board/jobs/${card.id}/move`}
-          hidden={{ from, to, back }}
-          label={t('board.move.dismiss')}
-          confirm={t('board.move.dismissConfirm')}
-          variant="ghost"
-          ariaLabel={t('board.move.named', { to: statusLabel(to), title: card.title })}
-        />
-      ) : (
-        <ActionForm action={`/board/jobs/${card.id}/move`} hidden={{ from, to, back }}>
-          <Button size="sm" variant="secondary" aria-label={t('board.move.named', { to: statusLabel(to), title: card.title })}>
-            {to === 'SAVED' && from === 'DISMISSED' ? t('board.move.restore') : t('board.move.save')}
-          </Button>
-        </ActionForm>
-      ),
+    {isAppliedColumn(from) ? (
+      <form method="post" action={`/board/jobs/${card.id}/move`} class="flex items-center gap-1">
+        <input type="hidden" name="from" value={from} />
+        <input type="hidden" name="back" value={back} />
+        <select name="to" class="h-[30px] rounded-md border border-line bg-surface-raised px-2 text-meta text-ink" aria-label={t('board.move.toNamed', { title: card.title })}>
+          {boardMoves(from, work).map((to) => (
+            <option value={to}>{columnLabel(to)}</option>
+          ))}
+        </select>
+        <Button size="sm" variant="secondary">{t('board.move.go')}</Button>
+      </form>
+    ) : (
+      boardMoves(from, work).map((to) =>
+        to === 'DISMISSED' ? (
+          <ConfirmAction
+            action={`/board/jobs/${card.id}/move`}
+            hidden={{ from, to, back }}
+            label={t('board.move.dismiss')}
+            confirm={t('board.move.dismissConfirm')}
+            variant="ghost"
+            ariaLabel={t('board.move.named', { to: columnLabel(to), title: card.title })}
+          />
+        ) : (
+          <ActionForm action={`/board/jobs/${card.id}/move`} hidden={{ from, to, back }}>
+            <Button size="sm" variant="secondary" aria-label={t('board.move.named', { to: columnLabel(to), title: card.title })}>
+              {to === 'SAVED' && from === 'DISMISSED' ? t('board.move.restore') : t('board.move.save')}
+            </Button>
+          </ActionForm>
+        ),
+      )
     )}
     <a href={`/jobs/${card.id}/file`} class="ms-auto text-meta text-accent hover:underline">
       {t('board.caseFile')}
@@ -54,7 +72,35 @@ const Moves: FC<{ card: BoardCard; from: JobStatus; back: string }> = ({ card, f
   </div>
 );
 
-const Card: FC<{ card: BoardCard; from: JobStatus; back: string }> = ({ card, from, back }) => {
+/** When the card entered its column, as a date only, and how many days ago; never guessed. */
+const Since: FC<{ since: Date | null; now: Date }> = ({ since, now }) =>
+  since ? (
+    <p class="mt-1.5 text-meta text-ink-faint">
+      <time datetime={since.toISOString()}>{t('board.since', { date: formatPostedShort(since), days: daysSince(since, now) })}</time>
+    </p>
+  ) : (
+    <p class="mt-1.5 text-meta text-ink-faint">{t('board.sinceUnknown')}</p>
+  );
+
+/** The suggestion, with its three answers; nothing moves until one is pressed. */
+const NoResponseAsk: FC<{ card: BoardCard; back: string }> = ({ card, back }) => (
+  <div class="border-t border-line bg-surface-overlay/60 px-3 py-2" role="group" aria-label={t('board.noResponse.ask')}>
+    <p class="text-note text-ink">{t('board.noResponse.ask')}</p>
+    <div class="mt-1.5 flex flex-wrap items-center gap-1">
+      <ActionForm action={`/board/jobs/${card.id}/no-response`} hidden={{ do: 'confirm', back }}>
+        <Button size="sm" variant="secondary">{t('board.noResponse.confirm')}</Button>
+      </ActionForm>
+      <ActionForm action={`/board/jobs/${card.id}/no-response`} hidden={{ do: 'later', back }}>
+        <Button size="sm" variant="ghost">{t('board.noResponse.later')}</Button>
+      </ActionForm>
+      <ActionForm action={`/board/jobs/${card.id}/no-response`} hidden={{ do: 'never', back }}>
+        <Button size="sm" variant="ghost">{t('board.noResponse.never')}</Button>
+      </ActionForm>
+    </div>
+  </div>
+);
+
+const Card: FC<{ card: BoardCard; from: BoardColumnKey; back: string; work: readonly string[]; now: Date }> = ({ card, from, back, work, now }) => {
   const actionable = from === 'NEW' || from === 'ALERTED' || from === 'SAVED';
   return (
     <li class="rounded-md border border-line bg-surface-raised shadow-sm" data-job-id={card.id} data-status={from}>
@@ -85,16 +131,18 @@ const Card: FC<{ card: BoardCard; from: JobStatus; back: string }> = ({ card, fr
               </span>
               <FitBadge score={card.fitScore} />
             </div>
+            <Since since={card.since} now={now} />
           </a>
         </div>
       </div>
-      <Moves card={card} from={from} back={back} />
+      {card.noResponse && <NoResponseAsk card={card} back={back} />}
+      <Moves card={card} from={from} back={back} work={work} />
     </li>
   );
 };
 
 /** ADR 1031: every job by its status, the moves each card may make, and its case file one press away. */
-export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; flash: FlashMessage | null }> = ({ columns, filters, flash }) => {
+export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; work: readonly string[]; now: Date; flash: FlashMessage | null }> = ({ columns, filters, work, now, flash }) => {
   const back = boardHref(filters);
   const empty = columns.every((col) => col.total === 0);
   return (
@@ -114,6 +162,9 @@ export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; flas
         </label>
         <Checkbox name="tracked" value="1" checked={filters.tracked}>
           {t('board.filter.tracked')}
+        </Checkbox>
+        <Checkbox name="ended" value="1" checked={filters.ended}>
+          {t('board.filter.ended')}
         </Checkbox>
         <Checkbox name="dismissed" value="1" checked={filters.dismissed}>
           {t('board.filter.dismissed')}
@@ -183,15 +234,15 @@ export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; flas
       ) : (
         <div class="flex gap-4 overflow-x-auto pb-2">
           {columns.map((col) => (
-            <section class="flex w-72 shrink-0 flex-col gap-2" aria-label={statusLabel(col.status)}>
+            <section class="flex w-72 shrink-0 flex-col gap-2" aria-label={columnLabel(col.column)}>
               <h2 class="flex items-center justify-between gap-2 text-entity text-ink">
-                <StatusBadge status={col.status} />
+                {isAppliedColumn(col.column) && col.column !== 'APPLIED' ? <Badge tone="info">{columnLabel(col.column)}</Badge> : <StatusBadge status={columnStatus(col.column)} />}
                 <div class="flex items-center gap-2">
-                  {col.cards.length > 0 && (col.status === 'NEW' || col.status === 'ALERTED' || col.status === 'SAVED') && (
+                  {col.cards.length > 0 && (col.column === 'NEW' || col.column === 'ALERTED' || col.column === 'SAVED') && (
                     <button
                       type="button"
                       class="text-meta text-accent hover:underline cursor-pointer"
-                      data-column-status={col.status}
+                      data-column-status={col.column}
                     >
                       {t('board.bulk.selectAll')}
                     </button>
@@ -206,12 +257,12 @@ export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; flas
               ) : (
                 <ul class="flex flex-col gap-2">
                   {col.cards.map((card) => (
-                    <Card card={card} from={col.status} back={back} />
+                    <Card card={card} from={col.column} back={back} work={work} now={now} />
                   ))}
                 </ul>
               )}
               {col.total > col.cards.length && (
-                <a href={`/jobs?status=${col.status}`} class="text-note text-accent hover:underline">
+                <a href={`/jobs?status=${columnStatus(col.column)}`} class="text-note text-accent hover:underline">
                   {t('board.more', { count: col.total - col.cards.length })}
                 </a>
               )}

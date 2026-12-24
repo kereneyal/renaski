@@ -23,6 +23,7 @@ const RUN_NAME = {
   'stale-applications': 'runs.name.staleApplications',
   cleanup: 'runs.name.cleanup',
   discovery: 'runs.name.discovery',
+  'gmail-daily': 'runs.name.gmailDaily',
   pack: 'runs.name.pack',
   'reclassify-all': 'runs.name.reclassifyAll',
   'score-unscored': 'runs.name.scoreUnscored',
@@ -126,6 +127,9 @@ const FACTS = [
   { key: 'noticesDeleted', words: 'runs.fact.noticesDeleted' },
   { key: 'candidates', words: 'runs.fact.candidates', always: true },
   { key: 'candidatesRecorded', words: 'runs.fact.candidatesRecorded' },
+  // The automatic Gmail read (ADR 1038): metadata rows added to the review list; nothing is imported.
+  { key: 'gmailMessages', job: 'gmail-daily', words: 'runs.fact.gmailMessages', always: true },
+  { key: 'gmailAdded', job: 'gmail-daily', words: 'runs.fact.gmailAdded', always: true },
   // What a discovery run leaves for review: the number /discovery shows beside "Pending review" (#542).
   { key: 'pending', job: 'discovery', words: 'runs.fact.discoveryPending', always: true },
   { key: 'probed', job: 'discovery', words: 'runs.fact.discoveryProbed' },

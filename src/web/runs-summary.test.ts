@@ -7,6 +7,7 @@ import type { CountsOf, recordCronRun, RunName } from '../jobs/cron-run';
 import type { runCleanupJob } from '../jobs/cleanup-job';
 import type { runDigestJob } from '../jobs/digest-job';
 import type { runDiscoveryJob } from '../jobs/discovery-job';
+import type { runGmailDaily } from '../jobs/gmail-daily-job';
 import type { runFetchJob } from '../jobs/fetch-job';
 import type { runHnHiringJob } from '../jobs/hn-hiring-job';
 import type { runImportJob } from '../jobs/import-job';
@@ -33,6 +34,7 @@ type Written = {
   'stale-applications': StatsOf<typeof runStaleApplicationsJob>;
   cleanup: StatsOf<typeof runCleanupJob>;
   discovery: StatsOf<typeof runDiscoveryJob>;
+  'gmail-daily': StatsOf<typeof runGmailDaily>;
   pack: StatsOf<typeof runPackJob>;
   'reclassify-all': StatsOf<typeof runReclassifyAll>;
   'score-unscored': StatsOf<typeof runScoreUnscored>;

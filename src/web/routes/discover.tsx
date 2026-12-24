@@ -15,6 +15,7 @@ import {
   latestDiscoverRun,
   listDiscoverProfiles,
   listDiscoverResults,
+  loadDailyReview,
   markDiscoverResultSeen,
   recoverStaleDiscoverRunsForProfile,
   restoreDiscoverResult,
@@ -62,6 +63,9 @@ import {
   DiscoverProfileFormPage,
 } from '../pages/discover';
 import { isProfileWorkplace } from '../../location';
+import { loadGreetingNames } from '../greeting-source';
+import { dayPart, greeting, greetingName, hourIn } from '../greeting';
+import { displayZone } from '../display-zone';
 
 export const discoverRoute = new Hono();
 
@@ -175,6 +179,25 @@ discoverRoute.get('/discover', async (c) => {
     }
   }
 
+  // The daily review sits above the default view only: no tab, filter or page asked for.
+  const showReview =
+    activeProfile !== null && state === 'ACTIVE' && page === 1 && !query && !workplace && !provider;
+  let dailyReview = showReview ? await loadDailyReview(activeProfile.id).catch(() => null) : null;
+  const unscored = dailyReview?.review.cards.filter((card) => card.fitScore == null) ?? [];
+  if (activeProfile && dailyReview && unscored.length > 0) {
+    // The same deterministic score the list computes on view; no AI.
+    const fitSummary = await scoreDiscoverResultsForProfile(activeProfile.id, {
+      listingIds: unscored.map((card) => card.listingId),
+      limit: 25,
+    }).catch(() => ({ scored: 0, reused: 0, failed: 1 }));
+    if (fitSummary.scored > 0) dailyReview = await loadDailyReview(activeProfile.id).catch(() => null);
+  }
+  const reviewGreeting = dailyReview
+    ? await loadGreetingNames()
+        .then((names) => greeting(dayPart(hourIn(new Date(), displayZone())), greetingName(names.typed, names.fromResume)))
+        .catch(() => greeting(dayPart(hourIn(new Date(), displayZone())), null))
+    : null;
+
   const rawPreviewId = Number(c.req.query('deepEvalPreviewId'));
   const deepEvalPreviewId = Number.isInteger(rawPreviewId) && rawPreviewId > 0 ? rawPreviewId : null;
   const sessionContext = (c.req.header('host') ?? 'default').trim().toLowerCase() || 'default';
@@ -212,6 +235,8 @@ discoverRoute.get('/discover', async (c) => {
       nextScheduledRunAt={nextScheduledRunAt}
       latestDigest={latestDigest}
       suggestions={suggestions}
+      dailyReview={dailyReview}
+      reviewGreeting={reviewGreeting}
     />,
     200,
     { 'Set-Cookie': clearFlashCookie() },
@@ -610,9 +635,15 @@ discoverRoute.post('/discover/listings/:id/save', async (c) => {
     profileIdRaw !== null && Number.isFinite(profileIdRaw) ? profileIdRaw : null;
   const returnTo = sanitizeReturnTo(body['returnTo'], '/discover');
 
-  const saved = await saveDiscoveredListingToPipeline(listingId, { profileId });
+  // The daily review's "Interested" stays on the page and spends no AI: the
+  // job is saved unscored, and its page offers the classifier on request.
+  const fromReview = body['stay'] === '1';
+  const saved = await saveDiscoveredListingToPipeline(listingId, { profileId, classify: !fromReview });
   if (!saved.ok) {
     return flashRedirect(returnTo, 'err', t('discover.flash.notFound'));
+  }
+  if (fromReview) {
+    return flashRedirect(returnTo, 'ok', t('discover.review.flash.interested'));
   }
 
   return flashRedirect(

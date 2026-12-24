@@ -130,6 +130,8 @@ const FunnelCard: FC<{ rows: FunnelRow[]; floor: number; forgotten: number }> = 
 };
 
 const BREAKDOWN_HIDE = ['', '', 'sm', '', 'md', 'md', 'lg', 'lg'] as const;
+/** The name follows the reading direction; every count and share sits at the end, over its figures. */
+const BREAKDOWN_ALIGN = ['', 'text-end', 'text-end', 'text-end', 'text-end', 'text-end', 'text-end', 'text-end'];
 
 const BreakdownCard: FC<{ title: string; first: string; data: Breakdown; info: string }> = ({ title, first, data, info }) => (
   <Card>
@@ -140,6 +142,7 @@ const BreakdownCard: FC<{ title: string; first: string; data: Breakdown; info: s
       <Table
         caption={title}
         hideBelow={BREAKDOWN_HIDE}
+        thClasses={BREAKDOWN_ALIGN}
         columns={[
           first,
           t('insights.col.found'),
@@ -156,13 +159,13 @@ const BreakdownCard: FC<{ title: string; first: string; data: Breakdown; info: s
             <Td class="font-medium text-ink">
               <span translate="no">{row.label}</span>
             </Td>
-            <Td class="tabular-nums">{formatNumber(row.found)}</Td>
-            <Td class="tabular-nums">{formatNumber(row.matched)}</Td>
-            <Td class="tabular-nums">{formatNumber(row.applied)}</Td>
-            <Td class="tabular-nums">{formatNumber(row.conversation)}</Td>
-            <Td class="tabular-nums text-ink-muted">{row.avgFit === null ? '—' : formatNumber(row.avgFit)}</Td>
-            <Td class="tabular-nums text-ink-muted">{percent(row.matchRate)}</Td>
-            <Td class="tabular-nums text-ink-muted">{percent(row.responseRate)}</Td>
+            <Td num>{formatNumber(row.found)}</Td>
+            <Td num>{formatNumber(row.matched)}</Td>
+            <Td num>{formatNumber(row.applied)}</Td>
+            <Td num>{formatNumber(row.conversation)}</Td>
+            <Td num class="text-ink-muted">{row.avgFit === null ? '—' : formatNumber(row.avgFit)}</Td>
+            <Td num class="text-ink-muted">{percent(row.matchRate)}</Td>
+            <Td num class="text-ink-muted">{percent(row.responseRate)}</Td>
           </Tr>
         ))}
       </Table>

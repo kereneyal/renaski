@@ -7,17 +7,24 @@ name: Windows
 # (docs/windows.md). Terms are invented words: a pass clears nothing.
 on:
   workflow_dispatch:
+  # Windows runners bill at twice the Linux rate on the private repository, so a
+  # pull request starts this only when it changes Windows-specific code. Shared
+  # code (src/local, src/desktop-shell, desktop/src) is checked by hand
+  # (Actions → Windows → Run workflow) before a Windows build is cut.
   pull_request:
     paths:
       - .github/workflows/windows.yml
-      - desktop/**
+      - desktop/electron-builder.win.config.cjs
+      - desktop/nsis/**
+      - desktop/src/windows.ts
+      - desktop/scripts/smoke-win.mjs
+      - desktop/win-build-guard.cjs
       - third-party/windows/**
-      - src/desktop-shell/**
-      - src/local/**
-      - src/secrets/**
-      - src/packaging/**
+      - src/secrets/seal*
+      - src/secrets/master-key*
+      - src/packaging/win-*
+      - src/packaging/pe.ts
       - src/sbom/win-*
-      - src/cli-command*
       - src/scripts/desktop-build-win.ts
       - src/scripts/sealed-drill.ts
 

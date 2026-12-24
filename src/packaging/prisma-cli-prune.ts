@@ -195,7 +195,6 @@ export const EXPECTED_CLI_ONLY: readonly string[] = [
   'long',
   'lru.min',
   'mysql2',
-  'named-placeholders',
   'ohash',
   'pathe',
   'perfect-debounce',
