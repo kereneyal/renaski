@@ -31,6 +31,10 @@ const RecordSchema = z.object({
       /** The owner's own statement that they are a licensed Visual Studio user, with the edition and the date. Null: the files may not ship. */
       ownerLicence: z.object({ edition: z.string().min(3), declared: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).nullable(),
       notice: z.string().nullable(),
+      /** The package licence of the runtime version, once verified: `PENDING_…` until then. Absent in records made before it. */
+      packageLicence: z.string().optional(),
+      /** What is still unverified about the runtime package; any entry keeps the runtime blocked. */
+      pendingVerification: z.array(z.string()).default([]),
     }),
   }),
   /** What a public release waits for; each is closed by removing it in a reviewed change. */
@@ -47,6 +51,8 @@ export function runtimeProblems(record: WindowsRecord): string[] {
   const problems: string[] = [];
   if (!r.ownerLicence) problems.push(`Microsoft limits who may redistribute ${record.msvcRuntime.files.map((f) => f.name).join(' and ')}: ${r.condition} No such licence is on record`);
   if (!r.notice) problems.push('the notice for the Microsoft runtime is not recorded');
+  if (r.packageLicence?.startsWith('PENDING_')) problems.push(`the licence of the Microsoft runtime package is not verified yet (${r.packageLicence}): its EULA name and text for ${record.msvcRuntime.source.version} are unconfirmed`);
+  if (r.pendingVerification.length > 0) problems.push(`still awaiting verification for the Microsoft runtime: ${r.pendingVerification.join('; ')}`);
   return problems;
 }
 
