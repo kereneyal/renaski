@@ -315,7 +315,7 @@ const outsideTempRoot = (): string => {
 after(() => {
   for (const r of roots) fs.rmSync(r, { recursive: true, force: true });
 });
-const cli = (...args: string[]) => spawnSync(path.join(ROOT, 'node_modules', '.bin', 'tsx'), [path.join(ROOT, 'src', 'scripts', 'ffmpeg-replace.ts'), ...args], { encoding: 'utf8' });
+const cli = (...args: string[]) => spawnSync(process.execPath, ['--import', require.resolve('tsx'), path.join(ROOT, 'src', 'scripts', 'ffmpeg-replace.ts'), ...args], { encoding: 'utf8' });
 
 test('ffmpeg replace command: an identity, a keychain, a Developer ID or a live flag is refused with exit 3 before anything is read', () => {
   for (const flag of ['--identity=Developer ID Application: X', '--keychain', '--team-id', '--developer-id', '--sign', '--upload', '--publish', '--live']) {

@@ -10,7 +10,7 @@ import { t } from '../../i18n/t';
 function stepView({ classify, scope, backUrl }: Pick<FetchRun, 'classify' | 'scope' | 'backUrl'>): Record<string, StepView> {
   return {
     fetch:
-      typeof scope === 'object'
+      typeof scope === 'object' && 'companyId' in scope
         ? { label: t('fetch.step.check', { name: scope.name }), detail: scope.folder ? t('fetch.step.check.detailFolder') : t('fetch.step.check.detail') }
         : scope === 'aggregators'
         ? { label: t('fetch.step.aggregators'), detail: t('fetch.step.aggregators.detail') }

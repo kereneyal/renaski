@@ -9,7 +9,18 @@
     "url": "https://github.com/electron/electron/releases/download/v45.6.1/ffmpeg-v45.6.1-win32-x64.zip",
     "zipSha256": "efc62d5b97290331b2edde98c6d818b4d53b645a4274f7e24c640908bf16dfc8",
     "dllSha256": "7e700613cfdf5df4a610aa46b45f955efb5212c0813278dfd6d2b2cb79241630",
-    "codecs": "Electron's own ffmpeg asset for this release, built without the proprietary codecs; the one inside Electron's main zip (3097600 bytes) has them. The DLL states no version of its own."
+    "codecs": "Electron's own ffmpeg asset for this release, built without the proprietary codecs; the one inside Electron's main zip (3097600 bytes) has them. The DLL states no version of its own.",
+    "provenance": {
+      "chromium": "156.0.8078.129",
+      "commit": "9db86ce5b5b454dfc96c435f9f0723012980c37f",
+      "config": {
+        "path": "chromium/config/Chromium/win/x64/config.h",
+        "sha256": "9ff8505f592dfd7159dcf56ed4a4d8d43be63c5de91df62e1edeaac2cc85c78f",
+        "license": "FFMPEG_LICENSE \"LGPL version 2.1 or later\"",
+        "decoders": "vorbis, libopus, flac, mp3 and PCM; no H.264, HEVC or AAC decoder"
+      },
+      "how": "Reviewed 2026-12-25. The DLL is the one in Electron's own release asset for v45.6.1 (zip and DLL held to the digests above). Electron 45.6.1 is Chromium 156.0.8078.129, whose DEPS pins third_party/ffmpeg at this commit, the source third-party/licenses/index.json and lgpl-sources.json already name for macOS; Electron's patches/ffmpeg and build/args/ffmpeg.gn apply to every platform. The Windows build reads its configuration from the file above at that commit, fetched from chromium.googlesource.com. The DLL itself carries no version string (an MSVC-toolchain build, linker 14.0), so the binding is the release asset, not a string in the file."
+    }
   },
   "postgres": {
     "package": "@embedded-postgres/windows-x64",
@@ -54,41 +65,72 @@
     "redistribution": {
       "documents": [
         "https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files",
-        "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution"
+        "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution",
+        "https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution",
+        "https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/"
       ],
       "condition": "Microsoft's documentation limits distribution of the Visual C++ runtime, individual files included, to licensed Visual Studio users, unmodified, under the Visual Studio licence terms.",
-      "ownerLicence": null,
-      "notice": null
+      "ownerLicence": {
+        "edition": "Visual Studio Community 2026, Stable 18.13.2 (individual licensed user)",
+        "declared": "2026-12-21"
+      },
+      "notice": "Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64 (vc_redist.x64.exe, version 14.52.37025.0), unmodified from Microsoft, and runs it only when that runtime or a newer one is not installed. Microsoft's licence terms: https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ . Microsoft does not endorse Renaski.",
+      "packageLicence": "Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025",
+      "pendingVerification": []
     }
+  },
+  "gnuLibraries": {
+    "script": "desktop/scripts/build-gnu-dlls.sh",
+    "toolchain": {
+      "image": "debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
+      "snapshot": "http://snapshot.debian.org/archive/debian/20261224T000000Z/",
+      "packages": {
+        "gcc-mingw-w64-ucrt64": "14.2.0-19+27+b1",
+        "gcc-mingw-w64-base": "14.2.0-19+27+b1",
+        "binutils-mingw-w64-ucrt64": "2.44-3+12+b1",
+        "mingw-w64-ucrt64-dev": "12.0.0-5",
+        "mingw-w64-common": "12.0.0-5"
+      }
+    },
+    "sources": [
+      {
+        "name": "libiconv-1.19.1.tar.gz",
+        "url": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz",
+        "sha256": "9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab",
+        "signer": "E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08"
+      },
+      {
+        "name": "gettext-1.0.tar.gz",
+        "url": "https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz",
+        "sha256": "85d99b79c981a404874c02e0342176cf75c7698e2b51fe41031cf6526d974f1a",
+        "signer": "E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08"
+      }
+    ],
+    "files": [
+      {
+        "name": "libiconv-2.dll",
+        "version": "1.19.1",
+        "sha256": "1a34efdf457e3b669d9691547531a8cddbf0cebae1c744e75432556f2422622d"
+      },
+      {
+        "name": "libintl-9.dll",
+        "version": "1.0",
+        "sha256": "f88e80491b19f045e66deff8de626924c50e348c5e2b3fc9e5848ee2b5138e0a"
+      }
+    ]
   },
   "openForRelease": [
     {
       "id": "msvc-runtime",
-      "what": "The owner's Visual Studio licence, the edition's redistribution list for exactly these three files, and the notice text."
-    },
-    {
-      "id": "libiconv-provenance",
-      "what": "libiconv-2.dll states version 1.15 in its version resource; who built it, from which source and patches, is not proven, so no source is pinned."
-    },
-    {
-      "id": "libintl-provenance",
-      "what": "libintl-9.dll states version 0.19.8 in its version resource; who built it, from which source and patches, is not proven, so no source is pinned."
-    },
-    {
-      "id": "ffmpeg-windows-source",
-      "what": "The pinned FFmpeg source archive was reviewed for the macOS libraries; that it and its build arguments are those of the Windows ffmpeg.dll is not reviewed."
+      "what": "Legal confirmation (not an engineering fact): that the owner's Visual Studio Community 2026 individual licence's Distributable Code terms cover passing on vc_redist.x64.exe as downloaded from Microsoft's permalink; that the installer's I Agree page and Microsoft's own installer meet the requirement that end users agree to protective terms; and that the owner accepts the indemnity those terms ask of a distributor."
     },
     {
       "id": "lgpl-replacement",
       "what": "Replacing ffmpeg.dll, libiconv-2.dll and libintl-9.dll in an installed app, and starting it, has not been shown on Windows."
     },
     {
-      "id": "icon-rights",
-      "what": "The owner's rights notice is bound to Renaski.icns alone; Renaski.ico holds the same pictures byte for byte, but is not named in it."
-    },
-    {
       "id": "licence-texts",
-      "what": "ICU 67.1, libxslt and the Microsoft files have no recorded licence text for the Windows versions."
+      "what": "The Microsoft files (the Visual C++ runtime installer's licence terms and d3dcompiler_47.dll's) have no recorded licence text in the package. ICU 67.1 is recorded; libxslt no longer ships."
     },
     {
       "id": "d3dcompiler-terms",
@@ -101,6 +143,10 @@
     {
       "id": "clean-windows-acceptance",
       "what": "No installer has been accepted on a clean Windows 11 x64 machine."
+    },
+    {
+      "id": "unicode-no-short-names",
+      "what": "A Windows user whose profile folder name is not plain English on a disk that keeps no 8.3 short names now reaches Postgres through per-user junctions (ADR 1076), shown on CI and, for the mechanism, as a standard account on a throwaway runner. Open until the clean Windows 11 run shows it on the installed app as a standard account with 8.3 off."
     }
   ]
 }

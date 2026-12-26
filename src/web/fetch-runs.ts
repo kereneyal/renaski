@@ -22,6 +22,7 @@ export type FetchRunStage = 'fetch' | 'store' | 'done' | 'error';
 export type FetchScope =
   | 'every'
   | 'aggregators'
+  | { companyIds: number[] }
   | {
       companyId: number;
       name: string;
@@ -33,14 +34,14 @@ export type FetchScope =
 
 export const FETCH_RUN_STEPS: FetchRunStage[] = ['fetch', 'store'];
 
-/** The wizard's test search: the aggregators, back to setup — the run its own words are for. */
+/** The wizard's test search: the aggregators or bounded user-selected sources, back to setup. */
 export function isSetupSearch(run: Pick<FetchRun, 'scope' | 'backUrl'>): boolean {
-  return run.scope === 'aggregators' && run.backUrl === '/welcome';
+  return run.backUrl === '/welcome' && (run.scope === 'aggregators' || (typeof run.scope === 'object' && 'companyIds' in run.scope));
 }
 
 /** The line under the progress page's heading: what the run asks, and what becomes of what it finds — one source on a Check now (#606). */
 export function fetchRunSubtitle(run: Pick<FetchRun, 'classify' | 'scope' | 'backUrl'>): MessageKey {
-  if (typeof run.scope === 'object') return run.classify ? 'fetch.oneSourceThenThe' : 'fetch.oneSourceNewJobs';
+  if (typeof run.scope === 'object' && 'companyId' in run.scope) return run.classify ? 'fetch.oneSourceThenThe' : 'fetch.oneSourceNewJobs';
   if (run.classify) return 'fetch.everyEnabledSourceThenThe';
   return isSetupSearch(run) ? 'fetch.setupSearchSubtitle' : 'fetch.everyEnabledSourceNewJobs';
 }
@@ -72,6 +73,10 @@ export interface FetchRun {
   jobsFetched: number;
   /** The last source that answered, for the activity line. */
   lastSource: { name: string; count: number; failed: boolean; durationMs: number } | null;
+  /** Names of sources that failed or could not be reached in this run. */
+  failedSources: string[];
+  /** True when the user requested cancellation. */
+  cancelled: boolean;
   stats?: CronStats;
   error?: string;
 }
@@ -105,6 +110,8 @@ export function createFetchRun(fields: Pick<FetchRun, 'classify' | 'backUrl' | '
     sourcesTotal: null,
     jobsFetched: 0,
     lastSource: null,
+    failedSources: [],
+    cancelled: false,
     ...fields,
   };
   runs.set(run.id, run);
@@ -124,7 +131,22 @@ export function recordSource(id: string, p: SourceProgress): void {
   run.sourcesDone = p.done;
   run.sourcesTotal = p.total;
   run.jobsFetched += p.count;
-  run.lastSource = { name: p.company, count: p.count, failed: isFailureStatus(p.status), durationMs: p.durationMs };
+  const failed = isFailureStatus(p.status);
+  if (failed && !run.failedSources.includes(p.company)) {
+    run.failedSources.push(p.company);
+  }
+  run.lastSource = { name: p.company, count: p.count, failed, durationMs: p.durationMs };
+}
+
+export function cancelFetchRun(id: string): boolean {
+  const run = runs.get(id);
+  if (!run || !isLive(run)) return false;
+  run.cancelled = true;
+  return true;
+}
+
+export function isFetchRunCancelled(id: string): boolean {
+  return runs.get(id)?.cancelled === true;
 }
 
 export function getFetchRun(id: string): FetchRun | null {

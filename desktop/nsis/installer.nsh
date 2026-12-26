@@ -25,7 +25,7 @@
 ; The folder goes over in the environment, so no character of it is read as PowerShell. The uninstaller itself does not count.
 !macro renaskiProbe
   System::Call 'kernel32::SetEnvironmentVariable(t "RENASKI_INSTALL_DIR", t "$INSTDIR")'
-  nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -Command "try { $$d = $$env:RENASKI_INSTALL_DIR.TrimEnd('\') + '\'; $$p = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$d, 'OrdinalIgnoreCase') -and $$_.Name -notlike 'Uninstall *' }); if ($$p.Count -gt 0) { [Console]::Out.Write((@($$p | ForEach-Object { $$_.Name } | Select-Object -Unique -First 5)) -join ', '); exit 0 } else { exit 1 } } catch { exit 2 }"`
+  nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -Command "try { $$d = $$env:RENASKI_INSTALL_DIR.TrimEnd('\') + '\'; $$p = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $$f = $$null; try { $$f = $$_.Path } catch { }; if ($$f -and $$f.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) -and $$_.ProcessName -notlike 'Uninstall*' -and $$_.ProcessName -notlike '*Setup*' -and $$_.ProcessName -ne 'old-uninstaller') { $$_ } }); if ($$p.Count -gt 0) { [Console]::Out.Write(((@($$p | ForEach-Object { $$_.ProcessName + '.exe' } | Select-Object -Unique -First 5)) -join ', ') + ' (' + $$p[0].Path + ')'); exit 0 } else { exit 1 } } catch { exit 2 }"`
   Pop $R0
   Pop $R3
   ${If} $R0 != 0
@@ -34,6 +34,9 @@
 !macroend
 
 !macro customCheckAppRunning
+  !ifndef BUILD_UNINSTALLER
+    !insertmacro renaskiPrerequisite
+  !endif
   ${Do}
     !insertmacro renaskiProbe
     ${If} $R0 == 1
@@ -104,3 +107,105 @@
 !macro customUnInit
   !insertmacro renaskiRefuseDeleteAppData
 !macroend
+
+; This account's junctions in %ProgramData%\Renaski-<SID> (ADR 1076): each removed as a
+; link, never what it leads to, then the folder only if that left it empty. Nothing is
+; removed from a folder another account owns, and the data folder is never touched.
+; An update runs this too; the next start makes the links again.
+!macro customUnInstall
+  nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -Command "try { $$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $$d = Join-Path $$env:ProgramData ('Renaski-' + $$sid); $$f = Get-Item -LiteralPath $$d -Force -ErrorAction SilentlyContinue; if ($$f -and -not $$f.LinkType -and $$f.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $$sid) { foreach ($$n in 'pkg', 'data') { $$l = Join-Path $$d $$n; $$i = Get-Item -LiteralPath $$l -Force -ErrorAction SilentlyContinue; if ($$i -and $$i.LinkType -eq 'Junction') { [IO.Directory]::Delete($$l, $$false) } }; if (@(Get-ChildItem -LiteralPath $$d -Force).Count -eq 0) { [IO.Directory]::Delete($$d, $$false) } }; exit 0 } catch { exit 1 }"`
+  Pop $R0
+!macroend
+
+; --- Microsoft Visual C++ Runtime (x64) prerequisite ------------------------------------------------
+; The rule is src/packaging/win-prereq.ts; the minimum below must match third-party/windows/record.json
+; (a test holds them together). Microsoft's own installer runs only when the runtime is missing or older;
+; it shows its own UAC prompt and terms. Renaski's files are copied only after it succeeds.
+!ifndef BUILD_UNINSTALLER
+  !define RENASKI_PREREQ_KEY "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64"
+  !define RENASKI_PREREQ_MIN_MAJOR 14
+  !define RENASKI_PREREQ_MIN_MINOR 52
+  !define RENASKI_PREREQ_MIN_BLD 37025
+  !define RENASKI_PREREQ_MIN_RBLD 0
+  !define RENASKI_PREREQ_MIN_TEXT "14.52.37025.0"
+  !define RENASKI_PREREQ_FILE "${BUILD_RESOURCES_DIR}\prerequisites\vc_redist.x64.exe"
+  ; The verified Microsoft file must be present when the installer is compiled; without it no installer is made.
+  !if /FileExists "${RENASKI_PREREQ_FILE}"
+  !else
+    !error "The verified Microsoft prerequisite is not at ${RENASKI_PREREQ_FILE}; no installer is made without it."
+  !endif
+
+  ; $R9 = "skip" when an x64 runtime of the minimum or newer is registered, otherwise "install".
+  ; The installer is 32-bit, so the 64-bit registry view is read explicitly.
+  Function RenaskiPrereqDecide
+    StrCpy $R9 "install"
+    SetRegView 64
+    ClearErrors
+    ReadRegDWORD $R0 HKLM "${RENASKI_PREREQ_KEY}" "Major"
+    ReadRegDWORD $R1 HKLM "${RENASKI_PREREQ_KEY}" "Minor"
+    ReadRegDWORD $R2 HKLM "${RENASKI_PREREQ_KEY}" "Bld"
+    ReadRegDWORD $R3 HKLM "${RENASKI_PREREQ_KEY}" "Rbld"
+    SetRegView 32
+    ${If} ${Errors}
+      ; Microsoft documents the key under the 32-bit view (Wow6432Node), where this installer reads by default.
+      ClearErrors
+      ReadRegDWORD $R0 HKLM "${RENASKI_PREREQ_KEY}" "Major"
+      ReadRegDWORD $R1 HKLM "${RENASKI_PREREQ_KEY}" "Minor"
+      ReadRegDWORD $R2 HKLM "${RENASKI_PREREQ_KEY}" "Bld"
+      ReadRegDWORD $R3 HKLM "${RENASKI_PREREQ_KEY}" "Rbld"
+      ${If} ${Errors}
+        Return
+      ${EndIf}
+    ${EndIf}
+    ${If} $R0 > ${RENASKI_PREREQ_MIN_MAJOR}
+      StrCpy $R9 "skip"
+    ${ElseIf} $R0 == ${RENASKI_PREREQ_MIN_MAJOR}
+      ${If} $R1 > ${RENASKI_PREREQ_MIN_MINOR}
+        StrCpy $R9 "skip"
+      ${ElseIf} $R1 == ${RENASKI_PREREQ_MIN_MINOR}
+        ${If} $R2 > ${RENASKI_PREREQ_MIN_BLD}
+          StrCpy $R9 "skip"
+        ${ElseIf} $R2 == ${RENASKI_PREREQ_MIN_BLD}
+          ${If} $R3 >= ${RENASKI_PREREQ_MIN_RBLD}
+            StrCpy $R9 "skip"
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
+
+  !macro renaskiPrerequisite
+    Call RenaskiPrereqDecide
+    ${If} $R9 == "skip"
+      DetailPrint "Microsoft Visual C++ Runtime ${RENASKI_PREREQ_MIN_TEXT} or newer is already installed; it is not installed again."
+    ${Else}
+      ${If} ${Silent}
+        ; Silent setup never runs Microsoft's installer and never installs a partial Renaski.
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
+      MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Renaski needs a Microsoft component: Microsoft Visual C++ Runtime (x64). Microsoft's own installer opens next in a window of its own, in front of this one; Windows asks your permission (UAC), and Microsoft's terms are shown if that installer shows them. Renaski continues only if that installer finishes. If you cancel, nothing is installed and your data is not changed." IDOK +3
+      SetErrorLevel 3
+      Quit
+      InitPluginsDir
+      File /oname=$PLUGINSDIR\vc_redist.x64.exe "${RENASKI_PREREQ_FILE}"
+      ; WIN-001: Renaski's window stepped aside so Microsoft's window (its licence, then UAC) is never hidden
+      ; behind it; it comes back in front however Microsoft's installer ends: finished, cancelled or failed.
+      HideWindow
+      ExecWait '"$PLUGINSDIR\vc_redist.x64.exe"' $R8
+      BringToFront
+      ${If} $R8 != 0
+      ${AndIf} $R8 != 3010
+        MessageBox MB_OK|MB_ICONSTOP "Microsoft's installer did not finish (code $R8). Nothing was installed and your data was not changed. You can run Setup again."
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
+      Call RenaskiPrereqDecide
+      ${If} $R9 != "skip"
+        MessageBox MB_OK|MB_ICONSTOP "Renaski could not confirm that the Microsoft runtime is installed. Nothing was installed and your data was not changed. You can run Setup again."
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
+    ${EndIf}
+  !macroend
+!endif

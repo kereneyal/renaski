@@ -245,6 +245,8 @@ interface PreviewBase {
   /** Files of the kind this folder does not hold, or that the name filter leaves out. */
   other: number;
   scoring: boolean;
+  /** ADR 1079: search is on and automatic scoring is off, so that, not a pause, is why nothing is scored. */
+  autoScoringOff?: boolean;
   searches: { running: number; usable: number };
   cost: string;
   flash?: FlashMessage | null;
@@ -350,7 +352,7 @@ const RowsPreviewPage: FC<RowsPreviewProps> = (props) => {
               <ul class="space-y-1 text-sm text-ink">
                 <li>{t('folders.rows.usable', { usable: counts.usable, stored: counts.stored })}</li>
                 <li>{t('import.preview.passing', { fresh, passing: counts.passing, turnedAway: counts.turnedAway })}</li>
-                {counts.passing > 0 && <li>{scoring ? `${t('folders.rows.cost', { n: counts.passing })} ${cost}` : `${t('folders.rows.paused')} ${t('fetchSummary.scoreLater')}`}</li>}
+                {counts.passing > 0 && <li>{scoring ? `${t('folders.rows.cost', { n: counts.passing })} ${cost}` : `${t(props.autoScoringOff ? 'scoring.autoOff.stored' : 'folders.rows.paused')} ${t('fetchSummary.scoreLater')}`}</li>}
                 {misfits > 0 && <li>{t('folders.rows.misfits', { n: misfits })}</li>}
                 {mapping.employer === null && counts.passing > 0 && <li>{t('import.noCompanyColumn')}</li>}
               </ul>
@@ -410,7 +412,7 @@ export interface PostingsPreviewProps extends PreviewBase {
   plan: { read: number; later: number; waiting: number; tooLarge: number; unchanged: number };
 }
 
-const PostingsPreviewPage: FC<PostingsPreviewProps> = ({ path, name, include, existing, alerts, kinds, other, newest, plan, scoring, searches, cost, flash }) => {
+const PostingsPreviewPage: FC<PostingsPreviewProps> = ({ path, name, include, existing, alerts, kinds, other, newest, plan, scoring, autoScoringOff = false, searches, cost, flash }) => {
   const files = Object.values(kinds).reduce((sum, n) => sum + (n ?? 0), 0);
   const byKind = (Object.keys(POSTING_KIND_NAME) as PostingKind[]).filter((k) => (kinds[k] ?? 0) > 0).map((k) => `${kinds[k]} ${POSTING_KIND_NAME[k]}`);
   const asking = newest.filter((f) => f.why === null && f.asksModel).length;
@@ -486,7 +488,7 @@ const PostingsPreviewPage: FC<PostingsPreviewProps> = ({ path, name, include, ex
             <SectionTitle>{t('folders.nextCheck')}</SectionTitle>
             <ul class="space-y-1 text-sm text-ink">
               <li>{t('folders.postings.oneJob')}</li>
-              <li>{scoring ? `${t('folders.postings.cost', { newest: newest.length, asking })} ${cost}` : `${t('folders.postings.paused')} ${t('fetchSummary.scoreLater')}`}</li>
+              <li>{scoring ? `${t('folders.postings.cost', { newest: newest.length, asking })} ${cost}` : `${t(autoScoringOff ? 'scoring.autoOff.stored' : 'folders.postings.paused')} ${t('fetchSummary.scoreLater')}`}</li>
               <li>{t('folders.postings.readOnce', { textMb: maxBytesOf('html') / (1024 * 1024), docMb: maxBytesOf('pdf') / (1024 * 1024) })}</li>
               <li>{t('folders.postings.privacy')}</li>
             </ul>

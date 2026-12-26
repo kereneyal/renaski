@@ -8,6 +8,7 @@
  * for instead of only what differs from the search already running.
  */
 import type { Profile } from '../generated/prisma/client';
+import { workableTitleMatching } from '../job-titles/gate';
 import { blankProfileInput, createProfile, listProfiles } from '../profiles';
 import { buildProfileDraft, type ProfileDraft, type ScanForDraft } from '../resume/profile-draft';
 import type { ResumeSummary } from '../resume/store';
@@ -50,9 +51,11 @@ export function newProfileDraft(resume: ResumeSummary, taken: readonly string[])
  * user activates it on /settings → Searches when they want to hunt with it.
  */
 export async function createProfileFromResume(resume: ResumeSummary): Promise<Profile> {
-  return createProfile({
+  const input = {
     ...blankProfileInput(),
     ...newProfileDraft(resume, (await listProfiles()).map((p) => p.name)).changes,
     resumeId: resume.id,
-  });
+  };
+  // A resume that names no role leaves the search with skills alone: strict would admit nothing.
+  return createProfile({ ...input, titleMatching: workableTitleMatching(input.titleMatching, input) });
 }

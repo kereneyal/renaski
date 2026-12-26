@@ -19,6 +19,7 @@ import { recordEvent } from '../audit/store';
 import { createLimiter } from '../concurrency';
 import { HttpError } from '../http';
 import { tryAdvisoryLock, type FetchLock } from '../jobs/fetch-lock';
+import { emitDiscoveryTelemetry, emitErrorTelemetry } from '../telemetry/hooks';
 import {
   classifyFetchCount,
   classifyFetchError,
@@ -90,6 +91,7 @@ export interface RunManualDiscoveryOptions {
   /** Optional custom per-profile lock acquirer for deterministic unit tests. */
   acquireProfileLock?: (profileId: number) => Promise<FetchLock | null>;
   onProgress?: (progress: DiscoverRunProgress) => void;
+  trigger?: 'manual' | 'scheduled';
 }
 
 /** Recorded when a run finds no active source for the profile: nothing is read, and nothing is seeded. */
@@ -446,6 +448,7 @@ export async function runManualDiscovery(
 
     const errors: string[] = [];
     let finalized = false;
+    const runStartedMs = Date.now();
 
     try {
       const progress: DiscoverRunProgress = {
@@ -525,7 +528,17 @@ export async function runManualDiscovery(
       });
 
       completedRun = (await getDiscoverRun(runRow.id))!;
+      void emitDiscoveryTelemetry({
+        trigger: options.trigger ?? 'manual',
+        status: finalStatus,
+        sourcesTotal: progress.sourcesTotal,
+        sourcesSucceeded: progress.sourcesSucceeded,
+        sourcesFailed: progress.sourcesFailed,
+        jobsMatched: progress.jobsMatched,
+        durationMs: Date.now() - runStartedMs,
+      });
     } catch (err) {
+      void emitErrorTelemetry('fetch', 'fetch_network');
       if (!finalized) {
         await finalizeInterruptedDiscoverRun(runRow.id, { error: err }).catch(() => undefined);
       }

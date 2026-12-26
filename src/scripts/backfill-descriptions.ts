@@ -3,6 +3,7 @@ import { logger } from '../logger';
 import { prisma } from '../db';
 import { decodeHtmlEntities, stripHtml } from '../http';
 import { bringsRows } from '../web/source-groups';
+import { editedFields, readManualEdits } from '../jobs/manual-edits';
 
 /*
  * One-shot repair for stored job descriptions.
@@ -25,7 +26,7 @@ const TAG_RE = /<(p|div|ul|ol|li|br|h[1-6]|strong|em|b|table|span|a)[ >/]/i;
 
 async function main(): Promise<void> {
   const jobs = await prisma.job.findMany({
-    select: { id: true, description: true, company: { select: { atsType: true } } },
+    select: { id: true, description: true, manualEdits: true, company: { select: { atsType: true } } },
     orderBy: { id: 'asc' },
   });
 
@@ -37,6 +38,8 @@ async function main(): Promise<void> {
   for (const job of jobs) {
     const before = job.description;
     if (before.length === 0) continue;
+    // ADR 1076: a description the person corrected is theirs, never cleaned over.
+    if (editedFields(readManualEdits(job.manualEdits)).includes('description')) continue;
     // stripHtml is NOT idempotent on its own plaintext output (it reads
     // newlines as HTML whitespace), so only rows that still carry markup go
     // through it; everything else — MANUAL and the row sources included, text the user

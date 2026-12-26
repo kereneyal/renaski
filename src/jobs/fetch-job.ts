@@ -25,11 +25,13 @@ import { makeFetchPauseProbe } from './fetch-pause';
 import { emptyProcessStats, processNormalizedJobs } from './process-jobs';
 import { tryFetchLock, type FetchLock } from './fetch-lock';
 import { addToFunnel } from './funnel-store';
+import { emitFetchTelemetry } from '../telemetry/hooks';
 import { geoTelemetry, type SourceYieldTally } from '../source-catalog/reconcile';
 import { loadMarkets } from '../source-catalog/store';
 import { runAutoCompSyncTick } from '../compensation/store';
 import type { SourceStat } from './cron-run';
 import { scoringEngineReady } from '../ai-runtime';
+import { mayScoreAutomatically, noScoringReason } from './scoring-decision';
 
 export interface FetchJobOptions {
   /**
@@ -44,6 +46,8 @@ export interface FetchJobOptions {
   /** The wizard's test search: a subset of the sources, a place typed before any search exists. */
   only?: FetchWalkOptions['only'];
   places?: FetchWalkOptions['places'];
+  /** Optional cancellation check (e.g. user clicked Stop search during Quick Start). */
+  isCancelled?: () => Promise<boolean>;
   /**
    * The fetch lock, already taken by the caller, who then records the run
    * knowing it will happen (jobs/fetch-tick.ts): a run that only met another
@@ -114,9 +118,16 @@ async function fetchUnderLock(opts: FetchJobOptions) {
     logger.info({ schedule: describeSchedule(schedule) }, 'fetch-job: skipped (outside the schedule)');
     return { stats: { skipped: 1, reason: 'outside-schedule', ...licence, ...delivery } };
   }
-  // No engine to score with (ADR 1064, B8): the tick stores what it reads unscored, as while paused, and says why.
-  const noAiEngine = settings.fetchingEnabled && !(await scoringEngineReady());
-  const classify = settings.fetchingEnabled && !noAiEngine;
+  // ADR 1079: scoring is its own switch. Paused, automatic scoring off, or no engine to score with (ADR 1064,
+  // B8): the tick stores what it reads unscored and says why. The engine is asked only when it would be used.
+  const noScoring = noScoringReason({
+    fetchingEnabled: settings.fetchingEnabled,
+    autoScoring: settings.autoScoring,
+    engineReady: mayScoreAutomatically(settings) && (await scoringEngineReady()),
+  });
+  const noAiEngine = noScoring === 'no-engine';
+  const autoScoringOff = noScoring === 'auto-scoring-off';
+  const classify = noScoring === null;
 
   const profiles = await listActiveProfiles();
   if (profiles.length === 0) {
@@ -139,6 +150,11 @@ async function fetchUnderLock(opts: FetchJobOptions) {
   // every long phase below polls this probe and aborts within seconds. A
   // manual run that started paused has nothing to abort on.
   const paused = classify ? makeFetchPauseProbe() : undefined;
+  const cancelled = opts.isCancelled
+    ? paused
+      ? async () => (await paused()) || (await opts.isCancelled!())
+      : opts.isCancelled
+    : paused;
 
   let sources = 0;
   let sourcesFailed = 0;
@@ -160,7 +176,7 @@ async function fetchUnderLock(opts: FetchJobOptions) {
   beginPageChangeTick();
   // What a look at a folder learns about its files is staged the same way (ADR 0062).
   beginFolderTick();
-  const { results: fetched, idle } = await runAllFetchers(paused, (progress) => {
+  const { results: fetched, idle } = await runAllFetchers(cancelled, (progress) => {
     sources = progress.done;
     if (isFailureStatus(progress.status)) sourcesFailed++;
     if (progress.status === 'not_modified') sourcesUnchanged++;
@@ -191,7 +207,7 @@ async function fetchUnderLock(opts: FetchJobOptions) {
   if (settings.discoveryEnabled) {
     const sourceTag = `fetch-${new Date().toISOString().slice(0, 7)}`;
     for (const { job, companyName } of fetched) {
-      if (paused && (await paused())) break;
+      if (cancelled && (await cancelled())) break;
       const text = `${job.url}\n${job.description}`;
       const recorded = await recordCandidatesFromText(text, sourceTag, {
         name: null,
@@ -205,17 +221,18 @@ async function fetchUnderLock(opts: FetchJobOptions) {
     }
   }
 
-  if (paused && (await paused())) {
+  if (cancelled && (await cancelled())) {
     const durationMs = Date.now() - started;
+    const reason = opts.isCancelled && (await opts.isCancelled()) ? 'cancelled' : 'fetching-paused';
     logger.warn(
-      { fetched: fetched.length, durationMs },
-      'fetch-job: aborted before classify (fetching paused mid-run)',
+      { fetched: fetched.length, durationMs, reason },
+      'fetch-job: aborted before classify',
     );
     return {
       stats: {
         profile: searchNames(profiles),
         aborted: 1,
-        reason: 'paused-mid-run',
+        reason: reason === 'cancelled' ? 'cancelled' : 'paused-mid-run',
         fetched: fetched.length,
         sources,
         sourcesFailed,
@@ -270,6 +287,7 @@ async function fetchUnderLock(opts: FetchJobOptions) {
     classifierMode,
     ...(!classify && { classify: false }),
     ...(noAiEngine && { noAiEngine: 1 }),
+    ...(autoScoringOff && { autoScoringOff: 1 }),
     fetched: fetched.length,
     sources,
     sourcesFailed,
@@ -282,6 +300,18 @@ async function fetchUnderLock(opts: FetchJobOptions) {
     durationMs,
     bySource,
   };
+  void emitFetchTelemetry({
+    manual: opts.manual === true,
+    sources,
+    sourcesFailed,
+    read: fetched.length,
+    stored: inner.persisted ?? 0,
+    matched: inner.matched ?? 0,
+    scored: classify,
+    durationMs,
+    aborted: Boolean(inner.abortedMidRun),
+    bySource,
+  });
   logger.info({ ...stats, bySource: bySource.length }, 'fetch-job: done');
   return { stats };
 }

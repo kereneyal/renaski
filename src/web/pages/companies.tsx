@@ -25,6 +25,8 @@ import { StarterPackPicker, type PackSegmentChoice } from './starter-pack';
 import type { SourceSuggestion } from '../../starter-packs/suggest';
 import { AddCompaniesCard } from './watchlist';
 import type { PackOffer } from '../pack-offers';
+import type { BoardSuggestion } from '../../starter-packs/board-suggest';
+import { BoardOffers } from './board-offers';
 import type { WatchlistRun } from '../watchlist-runs';
 import { formatNumber } from '../../i18n/format';
 import type { MessageKey } from '../../i18n/catalog';
@@ -78,8 +80,8 @@ export function atsChoices(keyedUnlocked: readonly string[]): { value: AtsType; 
  * from each search's stack. Added off, like a pack; the row's own toggle
  * switches it on. Nothing to show when no running search names such a place.
  */
-const SuggestedSources: FC<{ suggestions: SourceSuggestion[]; packs: PackOffer[] }> = ({ suggestions, packs }) => {
-  if (suggestions.length === 0 && packs.length === 0) return null;
+const SuggestedSources: FC<{ suggestions: SourceSuggestion[]; packs: PackOffer[]; boards: BoardSuggestion[] }> = ({ suggestions, packs, boards }) => {
+  if (suggestions.length === 0 && packs.length === 0 && boards.length === 0) return null;
   const waiting = suggestions.filter((s) => s.state !== 'on').length;
   return (
     <Card>
@@ -152,6 +154,11 @@ const SuggestedSources: FC<{ suggestions: SourceSuggestion[]; packs: PackOffer[]
           </form>
         </div>
       )}
+      {boards.length > 0 && (
+        <div class={suggestions.length > 0 || packs.length > 0 ? 'mt-4 border-t border-line pt-4' : ''}>
+          <BoardOffers boards={boards} />
+        </div>
+      )}
     </Card>
   );
 };
@@ -166,6 +173,8 @@ export interface CompanyAddProps {
   keyedUnlocked: string[];
   /** TASKS S26: the starter packs that fit the running searches, as the wizard offers them. */
   fitPacks: PackOffer[];
+  /** Single catalog boards hiring where the searches look (Smart Source Discovery, phase 2). */
+  fitBoards: BoardSuggestion[];
   flash?: FlashMessage | null;
   folderHost: FolderHost;
 }
@@ -208,13 +217,13 @@ const Way: FC<{ id: string; n: number; title: string; hint: string; open: boolea
  * saved — comes first and stands open; tokens and vendor names stay under
  * the advanced way.
  */
-export const CompanyAddPage: FC<CompanyAddProps> = ({ watchlistRun, packs, suggestions, keyedUnlocked, fitPacks, flash, folderHost }) => {
+export const CompanyAddPage: FC<CompanyAddProps> = ({ watchlistRun, packs, suggestions, keyedUnlocked, fitPacks, fitBoards, flash, folderHost }) => {
   // What a refused "Add one source" held, put back (#534).
   const draft = flash?.draft?.form === '/companies/new' ? flash.draft.values : null;
   // A folder path Check turned away comes back in its form, open, with the reason beside it (#546).
   const refusedFolder =
     flash?.field?.form === FOLDER_CHECK && flash.field.name === 'path' ? { path: flash.field.value ?? '', reason: flash.text } : undefined;
-  const waiting = suggestions.filter((x) => x.state !== 'on').length + fitPacks.length;
+  const waiting = suggestions.filter((x) => x.state !== 'on').length + fitPacks.length + (fitBoards.length > 0 ? 1 : 0);
   const elsewhere = draft !== null || refusedFolder !== undefined;
   return (
     <Layout title={t('monitor.addTitle')} active="companies">
@@ -262,8 +271,8 @@ export const CompanyAddPage: FC<CompanyAddProps> = ({ watchlistRun, packs, sugge
           <AddFolderCard host={folderHost} refused={refusedFolder} />
         </Way>
         <Way id="suggested" n={5} title={t('companies.sourcesForYourSearches')} hint={t('monitor.way.suggestedHint')} count={waiting} open={false}>
-          {suggestions.length > 0 || fitPacks.length > 0 ? (
-            <SuggestedSources suggestions={suggestions} packs={fitPacks} />
+          {suggestions.length > 0 || fitPacks.length > 0 || fitBoards.length > 0 ? (
+            <SuggestedSources suggestions={suggestions} packs={fitPacks} boards={fitBoards} />
           ) : (
             <Empty bare title={t('monitor.way.suggestedNoneTitle')}>
               {t('monitor.way.suggestedNone')}

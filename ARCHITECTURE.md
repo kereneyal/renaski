@@ -1,6 +1,6 @@
 # Architecture
 
-Renaski is a local-first TypeScript application with a web dashboard, a background worker, and PostgreSQL. The source installation starts a built-in database, then the worker and dashboard. The macOS desktop work wraps the same launcher.
+Renaski is a local-first TypeScript application with a web dashboard, a background worker, and PostgreSQL. The source installation starts a built-in database, then the worker and dashboard. The macOS desktop application wraps the same launcher. Windows desktop packaging is in internal validation; it is not a public installer release.
 
 The current application shell adds responsive desktop and mobile navigation, locale-aware direction, reduced-motion behavior, and multilingual catalogs. These UI capabilities are part of the source architecture; brand-asset rights remain controlled per file.
 
@@ -13,7 +13,7 @@ flowchart TD
     B --> E
 ```
 
-External services include supported job sources, configured AI providers or local models, and optional notifications or integrations.
+External services include supported job sources, configured AI providers or local models, and optional notifications or integrations. Discovery can store unscored jobs without an AI provider. Starter-pack previews use catalog entries without making network requests.
 
 ## Product domains
 
@@ -37,4 +37,6 @@ External services include supported job sources, configured AI providers or loca
 - The release-candidate signing path is explicit and stops before notarization, upload and publication. Draft replacement experiments remain outside the public baseline.
 - A release payload must identify itself as the `release` channel. Signed-app drills use an isolated synthetic home instead of the owner's application profile.
 
-Schema changes use migrations. Encrypted backups omit channel secrets. Readable exports remain sensitive. Source startup has been CI-tested on Ubuntu x64, macOS Apple silicon, and Windows x64 at inspected baselines. The exact RC3 x64 image was installed and relaunched on physical Intel Mac hardware. Linux arm64 is not currently a validated public target. Desktop packaging is macOS-specific.
+Test database tooling verifies a disposable database on the server and isolates test network access; it is not part of the desktop runtime. Consent-gated product-health measurement uses a local outbox and synthetic transport only. No external telemetry transport is enabled in this snapshot.
+
+Schema changes use migrations. Encrypted backups omit channel secrets. Readable exports remain sensitive. Source startup has been CI-tested on Ubuntu x64, macOS Apple silicon, and Windows x64 at inspected baselines. The exact RC3 x64 image was installed and relaunched on physical Intel Mac hardware. Linux arm64 is not currently a validated public target. Public desktop binaries currently target macOS only.

@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertDisposableDatabase } from '../scripts/smoke-guard';
+import { assertDisposableTestDatabase, disposableRunUrl } from '../isolation/db-test';
 import { protectCursor, GMAIL_IMPORT_POLICY_VERSION } from './gmail-import-policy';
 
 /*
@@ -9,7 +9,7 @@ import { protectCursor, GMAIL_IMPORT_POLICY_VERSION } from './gmail-import-polic
  * It never touches Gmail, the Keychain or AI. The clock is fixed. Without both variables the suite is skipped.
  */
 
-const TEST_URL = process.env.GMAIL_IMPORT_TEST_DATABASE_URL;
+const TEST_URL = disposableRunUrl(process.env.GMAIL_IMPORT_TEST_DATABASE_URL);
 const ENABLED = Boolean(TEST_URL) && process.env.SMOKE_DISPOSABLE_DATABASE === '1';
 const HOUR = 3_600_000;
 const NOW = new Date('2026-12-21T12:00:00.000Z');
@@ -24,7 +24,7 @@ describe('Gmail automatic import store on a disposable Postgres', { skip: ENABLE
   let store: Store;
 
   before(async () => {
-    assertDisposableDatabase({ explicitUrl: TEST_URL, usesBuiltIn: false, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE });
+    await assertDisposableTestDatabase(TEST_URL);
     process.env.DATABASE_URL = TEST_URL;
     // Loaded after DATABASE_URL is set, so the config reads this database and no other.
     db = require('../db') as Db;

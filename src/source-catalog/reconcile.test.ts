@@ -210,3 +210,14 @@ describe('geoTelemetry', () => {
     assert.equal(tally.get(1).pulled, 2);
   });
 });
+
+describe('a board retired from the catalog (2026-12-24)', () => {
+  it('keeps its pack for a row already added, so the removal switches nothing', () => {
+    const il = deriveUserMarkets([{ name: 'IL', countries: ['IL'], regions: [], workplace: [] }]);
+    const added = row('GREENHOUSE', 'hibob', { sourceOrigin: 'starter_pack', locationManaged: true });
+    assert.equal(fetchBlocked(added, il, 'enforce'), false);
+    assert.deepEqual(planReconcile([added], il, 'enforce').disable, []);
+    const [legacy] = planBackfill([row('GREENHOUSE', 'hibob', { sourceOrigin: 'legacy', locationManaged: false })], 'backfill');
+    assert.equal(legacy?.sourceOrigin, 'starter_pack');
+  });
+});

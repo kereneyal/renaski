@@ -13,6 +13,7 @@ import { toStringArray } from '../../text-utils';
 import { idParam } from '../params';
 import { shownMatch } from '../job-tabs';
 import { TailoringPage } from '../pages/tailoring';
+import { prepareFeedbackPrompt } from '../../telemetry/feedback';
 import { TailoringDraftPage, type DraftResult } from '../pages/tailoring-draft';
 
 // ADR 1032: a job's tailoring workspace — the latest comparison's keyword gaps,
@@ -34,6 +35,7 @@ tailoringRoute.get('/jobs/:id/tailoring', async (c) => {
   const match = shownMatch(choices, idParam(c.req.query('match')), null);
   const claimText = new Map(claims.map((cl) => [cl.id, cl.canonicalText]));
   const view = match ? tailoring(readKeywords(match.keywords), job.title, claims) : null;
+  const feedbackAllowed = view !== null ? await prepareFeedbackPrompt('tailoring') : false;
   return c.html(
     <TailoringPage
       job={{ id: job.id, title: job.title, company: companyForPage(job.employer, job.company) }}
@@ -43,6 +45,7 @@ tailoringRoute.get('/jobs/:id/tailoring', async (c) => {
       career={view ? careerLines(view.gaps.map((g) => g.term), careerItems) : []}
       claimText={claimText}
       verifiedCount={claims.length}
+      feedbackAllowed={feedbackAllowed}
     />,
   );
 });

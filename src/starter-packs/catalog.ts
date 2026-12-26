@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import catalogJson from './catalog.json';
+import retiredJson from './retired.json';
 import { RESOLVE_ORDER } from './resolve';
 
 const SegmentSchema = z.object({
@@ -37,6 +38,30 @@ export type PackCatalog = z.infer<typeof CatalogSchema>;
  * half-valid pack list.
  */
 export const CATALOG: PackCatalog = CatalogSchema.parse(catalogJson);
+
+const RetiredSchema = z.object({
+  retired: z.array(
+    CompanySchema.extend({
+      checkedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      reason: z.enum(['no_board', 'moved', 'duplicate']),
+      evidence: z.string().min(1),
+      movedTo: z.string().optional(),
+      careersPage: z.string().url().optional(),
+      rediscovery: z.string().optional(),
+    }),
+  ),
+});
+
+type RetiredBoard = z.infer<typeof RetiredSchema>['retired'][number];
+
+/**
+ * Boards a check removed from the catalog (`docs/source-catalog/`), with the
+ * evidence and the provider they used to be pinned to. A pack never offers
+ * one; a source row someone already added from it keeps its pack's
+ * definition (`source-catalog/registry.ts`), and the list is where a later
+ * rediscovery (Comeet, another vendor) starts.
+ */
+export const RETIRED: readonly RetiredBoard[] = RetiredSchema.parse(retiredJson).retired;
 
 export function segments(): PackSegment[] {
   return CATALOG.segments;

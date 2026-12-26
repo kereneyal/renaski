@@ -10,6 +10,7 @@ import { makeFetchPauseProbe } from './fetch-pause';
 import { addToFunnel } from './funnel-store';
 import { emptyProcessStats, processNormalizedJobs } from './process-jobs';
 import { scoringEngineReady } from '../ai-runtime';
+import { mayScoreAutomatically, noScoringReason } from './scoring-decision';
 
 /**
  * Rows the user imported (ADR 0062), through the pipeline every fetched
@@ -39,9 +40,15 @@ export async function runImportJob(source: { id: number; name: string }, jobs: N
       logger.warn({ source: source.name }, 'import-job: no active search; nothing imported');
       return { stats: { aborted: 1, reason: 'no-active-profile', source: source.name } };
     }
-    // No engine to score with (ADR 1064, B8): the rows are stored unscored, as while paused.
-    const noAiEngine = settings.fetchingEnabled && !(await scoringEngineReady());
-    const classify = settings.fetchingEnabled && !noAiEngine;
+    // ADR 1079: paused, automatic scoring off, or no engine to score with (ADR 1064, B8): stored unscored.
+    const noScoring = noScoringReason({
+      fetchingEnabled: settings.fetchingEnabled,
+      autoScoring: settings.autoScoring,
+      engineReady: mayScoreAutomatically(settings) && (await scoringEngineReady()),
+    });
+    const noAiEngine = noScoring === 'no-engine';
+    const autoScoringOff = noScoring === 'auto-scoring-off';
+    const classify = noScoring === null;
     const schedule = await getSchedule();
     const inner = emptyProcessStats();
     await processNormalizedJobs(
@@ -75,6 +82,7 @@ export async function runImportJob(source: { id: number; name: string }, jobs: N
       classifierMode: settings.classifierMode,
       ...(!classify && { classify: false }),
       ...(noAiEngine && { noAiEngine: 1 }),
+      ...(autoScoringOff && { autoScoringOff: 1 }),
       fetched: jobs.length,
       ...inner,
       ...(alertCounted > 0 && { alertCounted }),

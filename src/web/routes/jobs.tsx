@@ -18,6 +18,7 @@ import { getCompanyCompSummary } from '../../compensation/store';
 import { readFindings, reviewedHash } from '../../claim-review/model';
 import type { ClaimReviewView } from '../pages/claim-review-block';
 import { displayZone } from '../display-zone';
+import { prepareFeedbackPrompt } from '../../telemetry/feedback';
 import { dayIn } from '../applications-export';
 import { openTasksForJob, prepTasksForJob } from './today';
 import { idParam, intQuery } from '../params';
@@ -48,6 +49,7 @@ import { allStages, isPrepStage, parseStageConfig } from '../stage-config';
 import { classifyExistingJob, type Rescored } from '../../jobs/classify-existing';
 import { rescoreFlash } from '../rescore-flash';
 import { locationMismatchReason, openThroughLine } from '../../jobs/location-reason';
+import { readManualEdits, scorePending } from '../../jobs/manual-edits';
 import { getActiveProfile, listActiveProfiles } from '../../profiles';
 import { isBlankProfile } from '../../profile-guards';
 import { createManualJob, ManualJobSchema, MAX_POSTING_CHARS, MIN_DESCRIPTION_CHARS } from '../../jobs/manual-job';
@@ -360,6 +362,7 @@ jobsRoute.get('/jobs', async (c) => {
         techMatch: true,
         employer: true,
         liveness: true,
+        manualEdits: true,
         company: { select: { name: true, atsType: true, atsToken: true, watched: true } },
         verifications: {
           select: { verdict: true },
@@ -439,6 +442,7 @@ jobsRoute.get('/jobs', async (c) => {
       facets={tallyFacets(facetRows, { places: country, workplaces: workplace, posted }, now)}
       profiles={activeProfiles.map((p) => ({ id: p.id, name: p.name }))}
       searchPlaces={preferredPlaces(activeProfiles)}
+      searchAreas={activeProfiles}
       blankProfileBanner={activeProfile !== null && isBlankProfile(activeProfile)}
       mutedHidden={mutedHidden}
       unscored={unscored}
@@ -665,6 +669,7 @@ jobsRoute.get('/jobs/:id', async (c) => {
   const flashCookie = parseFlashCookie(c.req.header('cookie'));
   // The verified claims each search's score was linked to when it was scored (ADR 1021).
   const breakdowns = new Map(job.scores.map((sc) => [sc.profileId, readBreakdown(sc.breakdown)]));
+  const edits = readManualEdits(job.manualEdits);
   const fitClaims = await linkedClaims([...breakdowns.values()].flatMap((b) => (b ? linkedClaimIds(b) : [])));
   const followUps = { tasks: await openTasksForJob(id), today: dayIn(new Date(), displayZone()) };
   // Application readiness (ADR 1042): each computed item mirrors a stored
@@ -696,9 +701,12 @@ jobsRoute.get('/jobs/:id', async (c) => {
         job.title,
       )
     : null;
+  const activeTab = resolveJobTab({ tab: c.req.query('tab'), match: c.req.query('match'), letter: c.req.query('letter') });
+  const coverFeedbackAllowed =
+    activeTab === 'letter' && selectedLetter !== null ? await prepareFeedbackPrompt('cover_letter') : false;
   return c.html(
     <JobDetailPage
-      tab={resolveJobTab({ tab: c.req.query('tab'), match: c.req.query('match'), letter: c.req.query('letter') })}
+      tab={activeTab}
       tabs={jobTabLabels({
         matchScore: selected?.matchScore ?? null,
         letters: letters.length,
@@ -711,6 +719,7 @@ jobsRoute.get('/jobs/:id', async (c) => {
         suggestedId: appliedPick?.id ?? null,
         packValue: packChoiceValue(applicationPack.pack),
       }}
+      searchAreas={await listActiveProfiles()}
       profileScores={job.scores.map((sc) => ({
         profileId: sc.profileId,
         name: sc.profile.name,
@@ -718,8 +727,9 @@ jobsRoute.get('/jobs/:id', async (c) => {
         fitScore: sc.fitScore,
         locationMatch: sc.locationMatch,
         // Built from the columns, no AI call (ADR 0032); null when they cannot say.
-        locationReason: sc.locationMatch ? null : locationMismatchReason(job, sc.profile),
-        openThrough: sc.locationMatch ? openThroughLine({ ...job, source: job.locationSource }, sc.profile) : null,
+        // ADR 1076: after a correction the verdict predates the columns, so no line pairs the two.
+        locationReason: sc.locationMatch || scorePending(edits) ? null : locationMismatchReason(job, sc.profile),
+        openThrough: sc.locationMatch && !scorePending(edits) ? openThroughLine({ ...job, source: job.locationSource }, sc.profile) : null,
         summary: sc.summary,
         breakdown: breakdowns.get(sc.profileId) ?? null,
         fitClaims,
@@ -769,6 +779,7 @@ jobsRoute.get('/jobs/:id', async (c) => {
         costHint: costHintText(letterCost),
         claimReview: await letterReviewView(selectedLetter),
         claimReviewCost: await spendHint('claim-review'),
+        feedbackAllowed: coverFeedbackAllowed,
       }}
       flash={flashCookie}
     />,
@@ -932,7 +943,7 @@ jobsRoute.post('/jobs/:id/description', async (c) => {
 jobsRoute.post('/jobs/:id/description/edit', async (c) => {
   const id = idParam(c.req.param('id'));
   if (!Number.isFinite(id)) return c.text(t('http.badId'), 400);
-  const job = await prisma.job.findUnique({ where: { id } });
+  const job = await prisma.job.findUnique({ where: { id }, include: { company: { select: { name: true, atsType: true } } } });
   if (!job) return c.text(t('http.notFound'), 404);
   const form = await c.req.parseBody();
   const text = typeof form.text === 'string' ? normaliseDescription(form.text) : '';

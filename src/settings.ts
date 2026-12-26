@@ -22,6 +22,7 @@ import { isLocale, languageKeptAtSetup, type Locale } from './i18n/locale';
 import { t } from './i18n/t';
 import { telegramFailure, telegramReason, type TelegramFailure } from './notify/telegram-check';
 import { defaultGmailScanConfig, GmailScanConfigSchema, type GmailScanConfig } from './mail/gmail-config';
+import { parseTelemetryConsent, type TelemetryConsentState } from './telemetry/consent';
 
 export const SETTINGS_ID = 1;
 const TELEGRAM_API = 'https://api.telegram.org';
@@ -38,6 +39,8 @@ export interface AppSettingsView {
   disabledSources: string[];
   discoveryEnabled: boolean;
   fetchingEnabled: boolean;
+  /** ADR 1079: score what automatic runs store with AI; off on a new install. */
+  autoScoring: boolean;
   /** One digest line when a source crosses the failure streak (ADR 0019). */
   sourceHealthAlerts: boolean;
   /** Raw AppSettings.aiEngine JSON — parse with parseAiEngineConfig. */
@@ -135,6 +138,16 @@ export async function withGlobalWriteLock<T>(
 
 const LOCK_TIMEOUT_MS = 20_000;
 
+/** ADR 1079: the person's own choice, from Settings or setup's routine step; nothing else writes it. */
+export async function setAutoScoring(enabled: boolean): Promise<void> {
+  await prisma.appSettings.upsert({
+    where: { id: SETTINGS_ID },
+    update: { autoScoring: enabled },
+    create: { id: SETTINGS_ID, autoScoring: enabled },
+  });
+  logger.info({ enabled }, enabled ? 'settings: automatic AI scoring on' : 'settings: automatic AI scoring off');
+}
+
 /**
  * Returns the singleton AppSettings row, creating it with defaults if missing.
  */
@@ -153,6 +166,7 @@ export async function getSettings(): Promise<AppSettingsView> {
     disabledSources: row.disabledSources,
     discoveryEnabled: row.discoveryEnabled,
     fetchingEnabled: row.fetchingEnabled,
+    autoScoring: row.autoScoring,
     sourceHealthAlerts: row.sourceHealthAlerts,
     aiEngine: row.aiEngine,
     aiBudgetCents: row.aiBudgetCents,
@@ -1036,5 +1050,28 @@ export async function setMonitorSeenAt(at: Date): Promise<void> {
     where: { id: SETTINGS_ID },
     update: { monitorSeenAt: at },
     create: { id: SETTINGS_ID, monitorSeenAt: at },
+  });
+}
+
+
+/**
+ * Purpose-separated telemetry consent state (ADR 1075).
+ * Returns all-OFF default when unset (existing or fresh install).
+ */
+export async function getTelemetryConsent(): Promise<TelemetryConsentState> {
+  const row = await prisma.appSettings.findUnique({
+    where: { id: SETTINGS_ID },
+    select: { telemetryConsent: true },
+  });
+  return parseTelemetryConsent(row?.telemetryConsent ?? null);
+}
+
+/** Persists the validated purpose-separated telemetry consent state. */
+export async function setTelemetryConsent(state: TelemetryConsentState): Promise<void> {
+  const value = state as unknown as Prisma.InputJsonValue;
+  await prisma.appSettings.upsert({
+    where: { id: SETTINGS_ID },
+    update: { telemetryConsent: value },
+    create: { id: SETTINGS_ID, telemetryConsent: value },
   });
 }

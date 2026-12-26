@@ -1,0 +1,16 @@
+{
+  "format": "renaski-windows-icon/1",
+  "ico": "desktop/icon/Renaski.ico",
+  "icoSha256": "4f5d0cb57a5d2646a758d2ae72c2ada7e0a8775d814fe35c5b0e6f169ebdbef0",
+  "derivedFrom": {
+    "icns": "desktop/icon/Renaski.icns",
+    "icnsSha256": "a7904ba01f10da26ce67320301251428168f9068b814e1622083d9f67774c881",
+    "how": "src/brand/ico.ts:icoFromIcns: the 16, 32, 64, 128 and 256 px PNGs of the .icns, byte for byte"
+  },
+  "rightsNotice": {
+    "file": "third-party/licenses/app-icon-rights-windows.txt",
+    "sha256": "5026ceb69ee80670847f09e2fc78d89a6e9f1ff5b443332d6f6bb18a814bd766",
+    "extends": "third-party/licenses/app-icon-rights.txt"
+  },
+  "approval": "Owner, project thread 2026-12-24: approved extending the existing rights declaration to Renaski.ico once its provenance is verified as a derivative of the approved icon."
+}

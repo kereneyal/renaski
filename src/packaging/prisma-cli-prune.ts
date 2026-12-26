@@ -100,6 +100,8 @@ export function planCliPrune(packages: readonly InstalledPackage[], rootDependen
  * package and its fetcher, the config loader, Prisma Studio and the local development server (@prisma/dev with PGlite),
  * the MySQL and postgres.js drivers the CLI's own commands load, and what they alone load. The client, the pg adapter
  * and the packages they share with the CLI (@prisma/debug among them) stay. A difference stops the build.
+ * fast-deep-equal joined the list with pdfkit 0.21: its fontkit 3 no longer needs it, so only the CLI's ajv
+ * (@prisma/streams-local) and find-my-way (@prisma/dev) reach it, and the payload no longer carries it.
  */
 export const EXPECTED_CLI_ONLY: readonly string[] = [
   '@electric-sql/pglite',
@@ -176,6 +178,7 @@ export const EXPECTED_CLI_ONLY: readonly string[] = [
   'exsolve',
   'fast-check',
   'fast-decode-uri-component',
+  'fast-deep-equal',
   'fast-querystring',
   'fast-uri',
   'find-my-way',

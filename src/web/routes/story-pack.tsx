@@ -18,6 +18,7 @@ import { briefForPack, draftHiringBrief, evidenceShown } from '../../stories/hir
 import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
 import { onceGuard } from '../once-guard';
 import { idParam } from '../params';
+import { prepareFeedbackPrompt } from '../../telemetry/feedback';
 import { t } from '../../i18n/t';
 import { currentLocale } from '../../i18n/locale';
 
@@ -97,7 +98,8 @@ storyPackRoute.get('/interviews/:id/stories', async (c) => {
   ]);
   const shown = !Number.isNaN(versionId) ? await getPack(versionId) : latest;
   const pack = shown && shown.roundId === round.id ? shown : latest;
-  return c.html(<StoryPackPage context={context} pack={pack} latestId={latest?.id ?? null} versions={versions} hiringBrief={hiringBrief} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, { 'Set-Cookie': clearFlashCookie() });
+  const feedbackAllowed = pack !== null ? await prepareFeedbackPrompt('story') : false;
+  return c.html(<StoryPackPage context={context} pack={pack} latestId={latest?.id ?? null} versions={versions} hiringBrief={hiringBrief} flash={parseFlashCookie(c.req.header('cookie'))} feedbackAllowed={feedbackAllowed} />, 200, { 'Set-Cookie': clearFlashCookie() });
 });
 
 const GenerateSchema = z.object({

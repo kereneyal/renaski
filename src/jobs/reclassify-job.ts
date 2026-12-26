@@ -13,8 +13,7 @@ import { isBlankProfile } from '../profile-guards';
 import { buildVerdicts, mergeVerdicts } from './verdict-merge';
 import { saveJobScores } from './score-store';
 import { loadLinkableClaims } from '../fit/store';
-import { storedFitScoring, storedPlace } from './classify-existing';
-import { mergeAiLocation } from './location-merge';
+import { placeAfterScoring, storedFitScoring } from './classify-existing';
 import { handPickedSource, statusAfterRescore } from './rescore-status';
 import { pickBatch, rankByProfileFit, SCORE_BATCH, type LinkedJob, type ScorableJob } from './score-pick';
 import { companyForPrompt, withoutMuted } from '../employer';
@@ -282,7 +281,7 @@ async function reclassify(opts: ReclassifyOptions) {
         continue;
       }
 
-      const place = mergeAiLocation(storedPlace(j), location);
+      const place = placeAfterScoring(j, location);
       const { verdicts, boosted } = buildVerdicts(results, profiles, j, place, storedFitScoring(j, fitWeights, new Date(), claims));
       const merged = mergeVerdicts(verdicts);
       if (!merged) {

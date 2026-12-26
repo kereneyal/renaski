@@ -396,3 +396,23 @@ test('the prompt asks for the four dimensions with quotes copied from the postin
   assert.match(system, /"requirements": \{ "grade": GRADE, "quote": string or null \}/);
   assert.match(system, /copied character for character/);
 });
+
+// D5 (owner, 2026-12-26): no level is chosen for the person.
+test('seniority: an explicit choice is sent as written, in both prompts', () => {
+  const p = { ...PROFILE, seniority: ['junior', 'mid'], titleIds: [] } as unknown as Profile;
+  assert.match(buildClassifyPrompt(input('x'), [p]).system, /- Seniority: junior \/ mid\n/);
+  assert.match(buildPrefilterPrompt(input('x'), [p]).system, /seniority — junior\/mid$/m);
+});
+
+test('seniority: none ticked and no titles picked means no preference, never mid-to-senior or any forced level', () => {
+  const p = { ...PROFILE, seniority: [], titleIds: [] } as unknown as Profile;
+  const system = buildClassifyPrompt(input('x'), [p]).system;
+  assert.match(system, /- Seniority: any level \(no preference given\)\n/);
+  assert.doesNotMatch(system, /mid-to-senior/i);
+  assert.match(buildPrefilterPrompt(input('x'), [p]).system, /seniority — any;|seniority — any$/m);
+});
+
+test('seniority: none ticked, the picked titles give the levels, said as theirs', () => {
+  const p = { ...PROFILE, seniority: [], titleIds: ['director-of-product'] } as unknown as Profile;
+  assert.match(buildClassifyPrompt(input('x'), [p]).system, /- Seniority: director \(the levels of the job titles this search picked; no level was ticked\)/);
+});

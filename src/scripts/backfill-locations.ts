@@ -2,6 +2,7 @@ import { logger } from '../logger';
 import { prisma } from '../db';
 import { WORKPLACE_LABEL, parseLocation, type WorkplaceCode } from '../location';
 import { placeLabel } from '../countries';
+import { placeLocked, readManualEdits } from '../jobs/manual-edits';
 
 /*
  * One-shot backfill for ADR 0031: fill Job.workplace / countries / regions /
@@ -32,6 +33,7 @@ async function main(): Promise<void> {
       countries: true,
       regions: true,
       locationSource: true,
+      manualEdits: true,
     },
     orderBy: { id: 'asc' },
   });
@@ -43,7 +45,8 @@ async function main(): Promise<void> {
   let updated = 0;
 
   for (const job of jobs) {
-    if (job.locationSource === 'structured' || job.locationSource === 'ai') {
+    // A place the person corrected (ADR 1076) is counted as known and never re-parsed.
+    if (job.locationSource === 'structured' || job.locationSource === 'ai' || placeLocked(readManualEdits(job.manualEdits))) {
       structured++;
       continue;
     }

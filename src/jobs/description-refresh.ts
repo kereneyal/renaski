@@ -1,9 +1,11 @@
-import type { Job } from '../generated/prisma/client';
+import { Prisma, type AtsType, type Job } from '../generated/prisma/client';
 import { prisma } from '../db';
 import { logger } from '../logger';
 import { simhash64, toDbBigInt } from '../fingerprint';
 import { classifyExistingJob, type ClassifiableJob } from './classify-existing';
 import { normaliseDescription } from './description-diff';
+import { editableOf, forget, isEmpty, planEdit, readManualEdits } from './manual-edits';
+import { editData } from './job-edit-data';
 
 /*
  * The swap behind "Replace the description" and "Restore the original"
@@ -22,19 +24,18 @@ export interface DescriptionSwap {
   reclassified: boolean;
 }
 
-/** A local addition is deliberately separate from a fetched replacement: it is saved, but never calls the classifier on the user's behalf. */
-export async function editDescription(job: Pick<Job, 'id' | 'description' | 'descriptionOriginal'>, text: string): Promise<Job> {
+/**
+ * A local addition is deliberately separate from a fetched replacement: it is
+ * saved, but never calls the classifier on the user's behalf. It is a
+ * correction like any other (ADR 1076): the source's text is kept to restore,
+ * a refresh of the source does not write over it, and the fit score reads as
+ * pending until the person re-scores.
+ */
+export async function editDescription(job: Job & { company: { name: string; atsType: AtsType } }, text: string): Promise<Job> {
   const description = normaliseDescription(text);
-  const updated = await prisma.job.update({
-    where: { id: job.id },
-    data: {
-      description,
-      // Keep the first source text so "Restore the original" remains an escape hatch after local notes are added.
-      descriptionOriginal: job.descriptionOriginal ?? job.description,
-      descriptionRefreshedAt: new Date(),
-      descriptionSimhash: toDbBigInt(simhash64(description)),
-    },
-  });
+  const before = editableOf(job);
+  const plan = planEdit(before, { ...before, description }, readManualEdits(job.manualEdits), new Date());
+  const updated = await prisma.job.update({ where: { id: job.id }, data: editData(job, plan, new Date()) });
   logger.info({ jobId: job.id, before: job.description.length, after: description.length }, 'description: edited locally');
   return updated;
 }
@@ -52,16 +53,19 @@ export async function refreshDescription(job: ClassifiableJob, fetched: string):
 /** Put the original back; the swap stays dated so stored comparisons of the listing's text are not reused either. */
 export async function restoreDescription(job: ClassifiableJob): Promise<DescriptionSwap | null> {
   if (job.descriptionOriginal === null) return null;
+  // The original is the source's text again: no correction is left on it (ADR 1076).
+  const edits = forget(readManualEdits(job.manualEdits), 'description');
   return swap(job, {
     description: job.descriptionOriginal,
     descriptionOriginal: null,
     descriptionRefreshedAt: new Date(),
+    manualEdits: isEmpty(edits) ? Prisma.DbNull : (edits as unknown as Prisma.InputJsonValue),
   });
 }
 
 async function swap(
   job: ClassifiableJob,
-  data: { description: string; descriptionOriginal: string | null; descriptionRefreshedAt: Date },
+  data: { description: string; descriptionOriginal: string | null; descriptionRefreshedAt: Date; manualEdits?: Prisma.InputJsonValue | typeof Prisma.DbNull },
 ): Promise<DescriptionSwap> {
   const updated = await prisma.job.update({
     where: { id: job.id },

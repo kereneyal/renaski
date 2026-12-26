@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { describeResult, scanFiles } from './privacy/guard';
 import { loadPrivateTerms } from './privacy/terms-source';
+import { gitBlobFor, hasPinnedPrivacyReview, PinnedPrivacyReview } from './privacy/review';
+import { z } from 'zod';
 
 /*
  * Test fixtures use invented people and companies. When the person has configured private terms (words from
@@ -23,5 +25,18 @@ const { terms } = loadPrivateTerms();
 
 test('no test fixture carries a word from the private list', { skip: terms.length === 0 ? 'privacy scan not performed: no private terms configured' : false }, () => {
   const result = scanFiles(files('src'), terms);
-  assert.equal(result.status, 'clean', describeResult(result));
+  // Public facts (e.g. the copyright notice) can be reviewed only for exact file bytes and lines.
+  // There is no manifest in a distributed snapshot; in that case every match still fails.
+  if (result.status !== 'found' || !existsSync('publish/manifest.json')) {
+    assert.equal(result.status, 'clean', describeResult(result));
+    return;
+  }
+  const manifest = z.object({ version: z.number(), privacyReviewed: z.array(PinnedPrivacyReview) }).safeParse(JSON.parse(readFileSync('publish/manifest.json', 'utf8')));
+  assert.ok(manifest.success && manifest.data.version >= 2, 'privacy review requires pinned v2 evidence');
+  const reviews = new Map(manifest.data.privacyReviewed.map((r) => [r.path, r]));
+  const blocking = result.findings.filter((f) => {
+    const review = reviews.get(f.file);
+    return !review || !hasPinnedPrivacyReview(f, review, gitBlobFor(readFileSync(f.file)));
+  });
+  assert.equal(blocking.length, 0, describeResult({ ...result, findings: blocking }));
 });

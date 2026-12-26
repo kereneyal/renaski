@@ -3,7 +3,7 @@ import { isUniqueViolation, prisma } from '../db';
 import { config } from '../config';
 import { logger } from '../logger';
 import { createLimiter } from '../concurrency';
-import { anyBaseFilterReason } from '../filter';
+import { anyBaseFilterReason, placeUnverifiedFor } from '../filter';
 import { COMPANY_NOT_NAMED, employerGate, fetchedHiringName, hiringKey } from '../employer';
 import { t } from '../i18n/t';
 import { loadEmployerRules } from './employer-store';
@@ -101,6 +101,12 @@ export interface ProcessStats {
   watchedKept: number;
   /** Stored as a match after scoring — kept by a search, or by a watched company's policy. */
   matched: number;
+  /**
+   * Stored unscored because no search could verify the place (ADR 1078): the
+   * arrangement is unknown and the place is outside every search. No model
+   * is asked; the person opens it or presses Re-classify.
+   */
+  placeUnverified: number;
   /** The base filter's reject, by the gate that took it (filter.ts:FILTER_REASONS) — the search funnel's first half. */
   rejectedTitle: number;
   rejectedExcluded: number;
@@ -141,6 +147,7 @@ export function emptyProcessStats(): ProcessStats {
     alertSourceOff: 0,
     watchedKept: 0,
     matched: 0,
+    placeUnverified: 0,
     rejectedTitle: 0,
     rejectedExcluded: 0,
     rejectedDealBreaker: 0,
@@ -333,10 +340,17 @@ export async function processNormalizedJobs(
 
   // A saved page its reader took for no job posting (#451) is kept, Saved and
   // flagged, and no search scores it: Re-classify does, if it is one after all.
+  // A posting no search can place (ADR 1078): its arrangement is unknown and
+  // its place outside every search. It is stored New and unscored, with no
+  // model asked on its own; the job page says "Location unverified" and why.
+  // A posting the person chose (a paste, a saved file) is theirs to score.
   const toScore: Candidate[] = [];
   for (const item of candidates) {
     if (item.job.notAPosting === true) await persistJob(item, null, JobStatus.SAVED, [], batch);
-    else toScore.push(item);
+    else if (item.job.handPicked !== true && !alertsEveryPosting(item.watch) && placeUnverifiedFor({ ...item.job, ...item.place }, profiles)) {
+      stats.placeUnverified++;
+      await persistJob(item, null, JobStatus.NEW, [], batch);
+    } else toScore.push(item);
   }
 
   // Classify up to AI_CONCURRENCY jobs at once; results are consumed in the

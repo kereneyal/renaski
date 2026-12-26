@@ -259,7 +259,7 @@ export const Card: FC<
 > = ({ children, class: className = '', flush = false, id, variant = 'card' }) => (
   <section
     id={id}
-    class={`${CARD_VARIANT[variant]} ${flush ? 'overflow-hidden' : variant === 'flat' ? '' : 'p-5'} ${className}`}
+    class={`min-w-0 ${CARD_VARIANT[variant]} ${flush ? 'overflow-hidden' : variant === 'flat' ? '' : 'p-5'} ${className}`}
   >
     {children}
   </section>
@@ -684,19 +684,28 @@ export const StatusBadge: FC<{ status: JobStatus; wrap?: boolean }> = ({ status,
  * the floor's word ("72 Good") where there is room for it — a job page's
  * header, not a table cell.
  */
-export const FitBadge: FC<{ score: number | null; label?: string; worded?: boolean }> = ({
+export const FitBadge: FC<{ score: number | null; label?: string; worded?: boolean; stale?: boolean }> = ({
   score,
   label = t('fit.label'),
   worded = false,
+  stale = false,
 }) => {
-  if (score == null) return <span class="text-ink-faint">—</span>;
+  // Windows acceptance JOB-001: no score is said in words, never read as 0 or as a blank.
+  if (score == null)
+    return (
+      <span class="whitespace-nowrap text-meta text-ink-muted" title={t('fit.notScoredTitle')} data-not-scored="1">
+        {t('fit.notScored')}
+      </span>
+    );
+  // ADR 1076: a score that predates a correction of the posting is never shown as current.
   return (
     <span
-      class={`inline-flex min-w-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-entity tabular-nums ring-1 ring-inset ${TONE_SOFT[fitTone(score)]}`}
-      title={`${label} ${score}/100`}
+      class={`inline-flex min-w-[2.25rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-0.5 text-entity tabular-nums ring-1 ring-inset ${stale ? TONE_SOFT.neutral : TONE_SOFT[fitTone(score)]}`}
+      title={stale ? t('fit.staleTitle', { score }) : `${label} ${score}/100`}
+      data-stale={stale ? '1' : undefined}
     >
       {score}
-      {worded && <span class="text-label">{fitWord(score)}</span>}
+      {stale ? <span class="text-label">{t('fit.stale')}</span> : worded && <span class="text-label">{fitWord(score)}</span>}
     </span>
   );
 };
@@ -1162,8 +1171,8 @@ export const TagListInput: FC<{
   rows?: number;
   /** Real example values — shown in the textarea and the chip input alike. */
   placeholder?: string;
-  /** "countries": countries.mjs adds gazetteer suggestions to the chip input (ADR 0032). */
-  picker?: 'countries';
+  /** "countries": countries.mjs adds gazetteer suggestions to the chip input (ADR 0032); "titles": title-picker.mjs adds the job title catalog's. */
+  picker?: 'countries' | 'titles';
   /** "lines": a field of places, split on new lines alone — the save reads it with `parseLineList` (#607). */
   split?: 'lines';
 }> = ({ label, hint, more, name, values, rows = 3, placeholder, picker, split }) => (

@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertDisposableDatabase } from '../scripts/smoke-guard';
+import { assertDisposableTestDatabase, disposableRunUrl } from '../isolation/db-test';
 
 /*
  * The consent and sender form, on a disposable Postgres:
@@ -8,7 +8,7 @@ import { assertDisposableDatabase } from '../scripts/smoke-guard';
  * Nothing here reads Gmail: fetch is replaced by a stub that fails the test if it is called. Without both variables the suite is skipped.
  */
 
-const TEST_URL = process.env.GMAIL_IMPORT_TEST_DATABASE_URL;
+const TEST_URL = disposableRunUrl(process.env.GMAIL_IMPORT_TEST_DATABASE_URL);
 const ENABLED = Boolean(TEST_URL) && process.env.SMOKE_DISPOSABLE_DATABASE === '1';
 const NOW = new Date('2026-12-21T12:00:00.000Z');
 const ZONE = 'Europe/Berlin';
@@ -24,7 +24,7 @@ describe('Gmail import settings form on a disposable Postgres', { skip: ENABLED 
   const realFetch = globalThis.fetch;
 
   before(async () => {
-    assertDisposableDatabase({ explicitUrl: TEST_URL, usesBuiltIn: false, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE });
+    await assertDisposableTestDatabase(TEST_URL);
     process.env.DATABASE_URL = TEST_URL;
     db = require('../db') as Db;
     form = require('./gmail-import-settings') as Settings;

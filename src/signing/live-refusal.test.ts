@@ -16,7 +16,7 @@ import { SigningRefusal } from './commands';
  * network, and a fake that is called fails the test.
  */
 
-const TSX = require.resolve('tsx/cli');
+const TSX = require.resolve('tsx');
 const ROOT = path.resolve(__dirname, '..', '..');
 const IDENTITY = 'Developer ID Application: Synthetic Test (ABCDE12345)';
 const LIVE_FLAGS = ['--execute', '--EXECUTE', '--execute=1', '---execute', '--live', '--developer-id', '--notarize', '--notarize=yes',
@@ -62,7 +62,7 @@ function tree(dir: string): string {
 }
 
 function runScript(script: string, args: string[], env: Record<string, string>, bin: string) {
-  return spawnSync(process.execPath, [TSX, path.join(ROOT, 'src', 'scripts', script), ...args], {
+  return spawnSync(process.execPath, ['--import', TSX, path.join(ROOT, 'src', 'scripts', script), ...args], {
     cwd: ROOT,
     env: { PATH: `${bin}:/usr/bin:/bin`, HOME: os.tmpdir(), ...env },
     encoding: 'utf8',
@@ -107,7 +107,7 @@ test('desktop:notarize refuses a live request with exit 3 and sends nothing', ()
 });
 
 test('desktop:release refuses a live request with exit 3, before anything else', () => {
-  const run = spawnSync(process.execPath, [TSX, path.join(ROOT, 'src', 'scripts', 'desktop-release.ts'), '--gates', '--notarize'], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH!, HOME: os.tmpdir() } });
+  const run = spawnSync(process.execPath, ['--import', TSX, path.join(ROOT, 'src', 'scripts', 'desktop-release.ts'), '--gates', '--notarize'], { cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH!, HOME: os.tmpdir() } });
   assert.equal(run.status, LIVE_REFUSED_EXIT, run.stderr);
   assert.match(run.stderr, /Refused: --notarize/);
 });

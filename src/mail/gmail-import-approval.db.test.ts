@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertDisposableDatabase } from '../scripts/smoke-guard';
+import { assertDisposableTestDatabase, disposableRunUrl } from '../isolation/db-test';
 import type { PreviewResult } from './gmail-import-run';
 
 /*
@@ -9,7 +9,7 @@ import type { PreviewResult } from './gmail-import-run';
  * GMAIL_IMPORT_TEST_DATABASE_URL and SMOKE_DISPOSABLE_DATABASE=1.
  */
 
-const TEST_URL = process.env.GMAIL_IMPORT_TEST_DATABASE_URL;
+const TEST_URL = disposableRunUrl(process.env.GMAIL_IMPORT_TEST_DATABASE_URL);
 const ENABLED = Boolean(TEST_URL) && process.env.SMOKE_DISPOSABLE_DATABASE === '1';
 const NOW = new Date('2026-12-22T09:00:00.000Z');
 const HOUR = 3_600_000;
@@ -49,8 +49,8 @@ describe('preview persistence and approval, on a disposable Postgres', { skip: E
   let approval: Approval;
   let ack: Ack;
 
-  before(() => {
-    assertDisposableDatabase({ explicitUrl: TEST_URL, usesBuiltIn: false, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE });
+  before(async () => {
+    await assertDisposableTestDatabase(TEST_URL);
     process.env.DATABASE_URL = TEST_URL;
     db = require('../db') as Db;
     store = require('./gmail-import-store') as Store;

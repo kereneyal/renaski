@@ -82,6 +82,7 @@ const FACTS = [
   { key: 'reclassified', words: 'runs.fact.rescored' },
   { key: 'matched', words: 'runs.fact.matched' },
   { key: 'watchedKept', words: 'runs.fact.watchedKept' },
+  { key: 'placeUnverified', words: 'runs.fact.placeUnverified' },
   { key: 'promoted', words: 'runs.fact.promoted' },
   { key: 'demoted', words: 'runs.fact.demoted' },
   { key: 'keptSaved', words: 'runs.fact.keptSaved' },
@@ -175,6 +176,7 @@ const FLAG = {
   skippedBlankProfile: 'runs.flag.skippedBlankProfile',
   abortedMidRun: 'runs.flag.abortedMidRun',
   noAiEngine: 'runs.flag.noAiEngine',
+  autoScoringOff: 'runs.flag.autoScoringOff',
 } as const satisfies Record<string, MessageKey>;
 
 type Fact = (typeof FACTS)[number];

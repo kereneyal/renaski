@@ -115,6 +115,13 @@ async function bootstrapDefaultProfile(): Promise<void> {
     minSalaryCurrency: 'USD',
     minSalaryPeriod: 'year',
     dealBreakers: [],
+    // The recommended mode; a search with no title yet admits everything, as a blank one always has.
+    titleMatching: 'strict',
+    titleIds: [],
+    titleVariationsOff: [],
+    titleVariationsOn: [],
+    titleVariationsExtra: [],
+    titleCatalogVersion: 0,
     minFitScore: config.MIN_FIT_SCORE,
     notificationTargetId: null,
     priorityRules: [],

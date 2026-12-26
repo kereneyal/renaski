@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { PREFERRED_PORT } from '../local/db-state';
 
 /*
  * Refuses to let a write-heavy script run unless its database is explicitly
@@ -16,6 +17,14 @@ export interface DisposableDatabaseFacts {
   disposableFlag: string | undefined;
   /** Set only by a run that created its own temporary folders (see isolatedRunVerdict). */
   isolated?: IsolatedRunFacts;
+  /**
+   * The ports the db.json of each install on this machine names
+   * (install-facts.ts:installDatabases). A database on one of these servers,
+   * or on the built-in database's preferred port, is an owner's live server
+   * whatever the database is called: a `scratch` database created inside it
+   * shares the server, its roles and its data folder (incident 2026-12-20).
+   */
+  installPorts: readonly number[];
 }
 
 /**
@@ -92,6 +101,10 @@ export function disposableDatabaseVerdict(facts: DisposableDatabaseFacts): Dispo
     return { ok: false, reason: 'DATABASE_URL is not a valid URL' };
   }
   if (!LOCAL_HOSTS.has(url.hostname)) return { ok: false, reason: 'the database is not on this machine' };
+  const port = url.port === '' ? 5432 : Number(url.port);
+  if (port === PREFERRED_PORT || facts.installPorts.includes(port)) {
+    return { ok: false, reason: `port ${port} is the database server of a Renaski install on this machine; a throwaway database runs on a server of its own` };
+  }
   const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
   if (!DISPOSABLE_NAME.test(database)) return { ok: false, reason: 'the database name does not say it is disposable (scratch, smoke or test)' };
   return { ok: true, database };

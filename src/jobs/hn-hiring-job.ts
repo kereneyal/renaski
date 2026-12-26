@@ -114,12 +114,14 @@ async function pullHnThread() {
   }
 
   const inner = emptyProcessStats();
-  // No engine to score with (ADR 1064, B8): the thread's postings are stored unscored, as while paused.
-  const noAiEngine = !(await scoringEngineReady());
+  // ADR 1079: with automatic scoring off the thread's postings are stored unscored; with no engine to score
+  // with (ADR 1064, B8) too. The pull itself runs only while search is on (its caller's check).
+  const autoScoringOff = !settings.autoScoring;
+  const noAiEngine = !autoScoringOff && !(await scoringEngineReady());
   await processNormalizedJobs(items, profiles, inner, {
     schedule: await getSchedule(),
     classifierMode: settings.classifierMode,
-    classify: !noAiEngine,
+    classify: !noAiEngine && !autoScoringOff,
     isCancelled: paused,
   });
 
@@ -128,6 +130,7 @@ async function pullHnThread() {
     profile: profiles.map((p) => p.name).join(' · '),
     classifierMode: settings.classifierMode,
     ...(noAiEngine && { classify: false, noAiEngine: 1 }),
+    ...(autoScoringOff && { classify: false, autoScoringOff: 1 }),
     fetched: fetched.length,
     candidatesRecorded: candidates,
     ...inner,

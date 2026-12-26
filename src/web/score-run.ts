@@ -14,7 +14,7 @@ const SCORE_RUN_KEY = 'score';
 /** What one press on the Jobs page scores at most: a backlog of a few dozen in one go, never an unbounded spend. */
 export const PAGE_SCORE_BATCH = 50;
 
-export function liveScoreRun(): TargetRun | null {
+function liveScoreRun(): TargetRun | null {
   return findLiveRun(SCORE_RUN_KEY);
 }
 

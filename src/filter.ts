@@ -1,5 +1,13 @@
 import { countriesOf } from './countries';
+import { residenceCovered } from './eligibility';
+import { seenVersion, titleGate, titleMatchingOf } from './job-titles/gate';
+import { titleHasKeyword } from './title-words';
+
+export { titleHasKeyword } from './title-words';
 import type { WorkplaceCode } from './location';
+
+/** The group that, on a search with named places, means "and remote roles open worldwide". */
+const WORLDWIDE = 'WORLDWIDE';
 
 /** A stored or parsed job: the string for the city rule, the columns for the sets (ADR 0031). */
 export interface FilterableJob {
@@ -25,10 +33,26 @@ export interface FilterProfile {
   workplace: WorkplaceCode[];
   onsiteCities: string[];
   /**
+   * Where the candidate lives (ADR 0033), an ISO-2 code; absent or null =
+   * not said. A remote posting restricted to that country is open to them.
+   */
+  residence?: string | null;
+  /**
    * Phrases that turn a posting away wherever they appear — title or text —
    * before any model is asked (ADR 1008). Absent = none.
    */
   dealBreakers?: string[];
+  /**
+   * Job title matching (job-titles/gate.ts): `flexible` (absent — every
+   * search saved before the catalog), `strict` or `all`, the catalog titles
+   * picked and the variations turned off, on or added.
+   */
+  titleMatching?: string | null;
+  titleIds?: string[];
+  titleVariationsOff?: string[];
+  titleVariationsOn?: string[];
+  titleVariationsExtra?: string[];
+  titleCatalogVersion?: number | null;
 }
 
 /**
@@ -38,8 +62,25 @@ export interface FilterProfile {
  */
 export function filterKey(profile: FilterProfile): string {
   const list = (values: readonly string[]): string[] => [...new Set(values.map((v) => v.trim().toLowerCase()))].sort();
-  const fields = ['stackRequired', 'roleTypes', 'stackExclude', 'countries', 'regions', 'workplace', 'onsiteCities', 'dealBreakers'] as const satisfies readonly (keyof FilterProfile)[];
-  return JSON.stringify(fields.map((field) => list(profile[field] ?? [])));
+  const fields = [
+    'stackRequired',
+    'roleTypes',
+    'stackExclude',
+    'countries',
+    'regions',
+    'workplace',
+    'onsiteCities',
+    'dealBreakers',
+    'titleIds',
+    'titleVariationsOff',
+    'titleVariationsOn',
+    'titleVariationsExtra',
+  ] as const satisfies readonly (keyof FilterProfile)[];
+  const lists = fields.map((field) => list(profile[field] ?? []));
+  // A flexible search and one saved before the catalog read the same: the key, and so "what changed", stays theirs.
+  const mode = titleMatchingOf(profile.titleMatching);
+  const version = (profile.titleIds ?? []).length > 0 ? seenVersion(profile) : null;
+  return JSON.stringify(mode === 'flexible' && version === null ? lists : [...lists, mode, version]);
 }
 
 /**
@@ -99,120 +140,6 @@ export function anyBaseFilterReason(
   return furthest;
 }
 
-/**
- * A title keyword matches whole words, not any run of characters inside one.
- *
- * `title.includes(k)` was wrong in both directions, and the two corpora on
- * this machine (941 distinct stored titles) say by how much:
- *
- * - On the EXCLUDE list it loses jobs silently. Of the 13 titles holding
- *   "java", only 6 are Java; excluding "java" also dropped 7 JavaScript
- *   roles. "intern" reads "International" the same way.
- * - On the required / role gate it was merely generous, and a generous gate
- *   only buys a classifier call. Still, 35 of the 50 titles holding "go" were
- *   Chicago, Google, Government and Category.
- *
- * So the rule is one rule for all three lists: the keyword must start and end
- * on a word boundary. Two exceptions, both measured rather than assumed:
- *
- * - A boundary is demanded only where the keyword's OWN edge is a letter or
- *   a digit. "c++", "c#" and "node.js" would never match if a non-word
- *   character were required after a "+" or a "#", and ".net" has to be free
- *   to sit inside "ASP.NET".
- * - A short list of suffixes may follow, because plain boundaries dropped six
- *   real matches on the corpus and nothing else: "go" no longer found five
- *   Golang roles and "team lead" no longer found "Team Leader". "ing" came
- *   from a wider keyword list than the live profile's: "engineer" lost 33
- *   titles such as "Head of Engineering". Five of the six below fire on
- *   stored titles; "ers" rides along with "er", being its plural. A suffix
- *   nothing needed ("es", "ship", a version digit as in "PHP8") is not here
- *   — a tolerance that was never measured is a guess about which words a
- *   user will type.
- *
- * And one spelling rule (#528): a hyphen, a space, a dot or nothing between
- * the parts of a word are the same word, so "back-end", "back end" and
- * "backend" meet, as do "node.js", "node js" and "nodejs". The setup's own
- * suggestions ("backend, full-stack") turned away 17 of 406 titles that only
- * spelled them another way. The parts are joined on both sides and the
- * boundaries still read off the title as written, so "ASP.NET" keeps ".net".
- */
-const KEYWORD_SUFFIXES = [
-  's', // 40 hits: "sale" → "Sales"
-  'er', // 7 hits: "team lead" → "Team Leader"
-  'ers', // the plural of the above
-  'js', // 2 hits: "vue" → "VueJS", "node" → "NodeJS"
-  'lang', // 10 hits: "go" → "Golang"
-  'ing', // 33 hits: "engineer" → "Engineering Manager"
-] as const;
-
-export function titleHasKeyword(title: string, keyword: string): boolean {
-  const k = keyword.toLowerCase();
-  if (k.length === 0) return false;
-  if (hasBoundedRun(title, k, title, null)) return true;
-  const joined = joinParts(title);
-  return hasBoundedRun(joined.text, joinParts(k).text, title, joined.at);
-}
-
-/**
- * The keyword inside `haystack` on word boundaries. `at` maps each character
- * of a joined haystack back to the title, where the boundaries are read.
- */
-function hasBoundedRun(haystack: string, k: string, title: string, at: readonly number[] | null): boolean {
-  const boundedLeft = isWordChar(k[0]);
-  const boundedRight = isWordChar(k[k.length - 1]);
-  let i = haystack.indexOf(k);
-  while (i >= 0) {
-    const start = at ? at[i]! : i;
-    const end = at ? at[i + k.length - 1]! + 1 : i + k.length;
-    const before = start > 0 ? title[start - 1] : undefined;
-    const rest = title.slice(end);
-    if (
-      (!boundedLeft || !isWordChar(before)) &&
-      (!boundedRight || !isWordChar(rest[0]) || endsOnSuffix(rest))
-    ) {
-      return true;
-    }
-    i = haystack.indexOf(k, i + 1);
-  }
-  return false;
-}
-
-/** Hyphens (the Unicode ones too), spaces and dots between two parts of a word: "back-end", "node js". */
-const PART_SEPARATOR = /[\s.\-\u2010\u2011]/u;
-
-/** The text with every run of separators between two word characters taken out, and where each kept character stood. */
-function joinParts(text: string): { text: string; at: number[] } {
-  let out = '';
-  const at: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    if (PART_SEPARATOR.test(text[i]!) && isWordChar(text[i - 1])) {
-      let next = i;
-      while (next < text.length && PART_SEPARATOR.test(text[next]!)) next++;
-      if (isWordChar(text[next])) {
-        i = next - 1;
-        continue;
-      }
-    }
-    out += text[i];
-    at.push(i);
-  }
-  return { text: out, at };
-}
-
-/** One allowed suffix, itself ending on a boundary: "golang" yes, "google" no. */
-function endsOnSuffix(rest: string): boolean {
-  return KEYWORD_SUFFIXES.some(
-    (s) => rest.startsWith(s) && !isWordChar(rest[s.length]),
-  );
-}
-
-/** Letters and digits of any script: "Angular" and "Розробник" bound alike. */
-function isWordChar(ch: string | undefined): boolean {
-  return ch !== undefined && WORD_CHAR.test(ch);
-}
-
-const WORD_CHAR = /[\p{L}\p{N}]/u;
-
 export function passesBaseFilter(
   job: FilterableJob,
   profile: FilterProfile,
@@ -225,31 +152,27 @@ export function baseFilterReason(
   job: FilterableJob,
   profile: FilterProfile,
 ): FilterReason | null {
-  const title = job.title.toLowerCase();
-
-  // 1. Title must contain at least one stackRequired keyword OR one
-  //    roleType keyword. Either is enough to admit the job to Claude;
-  //    the classifier itself decides whether the actual tech matches.
-  const required = profile.stackRequired;
-  const roles = profile.roleTypes;
-  const hasGate = required.length > 0 || roles.length > 0;
-  if (hasGate) {
-    const hits =
-      required.some((k) => titleHasKeyword(title, k)) ||
-      roles.some((k) => titleHasKeyword(title, k));
-    if (!hits) return 'title';
-  }
+  // 1. The title gate (job-titles/gate.ts). Flexible — every search saved
+  //    before the catalog — is what this gate always was: a target role or a
+  //    core skill in the title admits the job to Claude, and the classifier
+  //    decides whether the tech matches. Strict asks for a title; "all"
+  //    opens the gate and leaves the ones below.
+  if (!titleGate(job.title, profile).pass) return 'title';
 
   // 2. Exclude — any match in title rejects.
-  if (profile.stackExclude.some((k) => titleHasKeyword(title, k))) {
-    return 'excluded';
-  }
+  if (excludedTerm(job.title, profile) !== null) return 'excluded';
 
   // 3. Deal breakers — a phrase anywhere in the posting rejects (ADR 1008).
   if (dealBreakerIn(job, profile.dealBreakers ?? []) !== null) return 'dealBreaker';
 
   // 4. Location.
   return locationReason(job, profile);
+}
+
+/** The first of the search's excluded title words the title names, or null. */
+export function excludedTerm(title: string, profile: Pick<FilterProfile, 'stackExclude'>): string | null {
+  const lower = title.toLowerCase();
+  return profile.stackExclude.find((k) => titleHasKeyword(lower, k)) ?? null;
 }
 
 /**
@@ -289,12 +212,65 @@ function locationReason(job: FilterableJob, profile: FilterProfile): FilterReaso
     return 'workplace';
   }
 
-  // Nothing said, or said only on one side → Claude decides.
-  if (job.workplace === 'UNKNOWN') return null;
-  if (job.countries.length === 0 && job.regions.length === 0) return null;
-  if (profile.countries.length === 0 && profile.regions.length === 0) return null;
+  return placeCheck(job, profile) === 'outside' ? 'place' : null;
+}
 
-  return placesOverlap(job, profile) ? null : 'place';
+/**
+ * Where a posting stands against one search's places, read off the stored
+ * columns (ADR 1078):
+ *   open        nothing to compare: the posting names no place, or the
+ *               search hunts anywhere (no place, or the Worldwide group alone);
+ *   inside      a place the search names, or a remote role open worldwide
+ *               (or to the candidate's own country) for a search that also
+ *               takes worldwide remote;
+ *   unverified  the arrangement is unknown and the place is outside the
+ *               search: it may be remote, so it is kept, never as a verified
+ *               match (`placeUnverifiedFor`);
+ *   outside     a known arrangement outside the search's places.
+ *
+ * "Worldwide remote" (the Worldwide group next to named places) opens only a
+ * remote posting with no restriction of its own: it never opens an on-site or
+ * hybrid role abroad, nor a remote one locked to another country ("Remote -
+ * USA"), unless that country is where the candidate lives.
+ */
+export type PlaceCheck = 'open' | 'inside' | 'unverified' | 'outside';
+
+export function placeCheck(
+  job: Pick<FilterableJob, 'workplace' | 'countries' | 'regions'>,
+  profile: Pick<FilterProfile, 'countries' | 'regions' | 'residence'>,
+): PlaceCheck {
+  if (job.countries.length === 0 && job.regions.length === 0) return 'open';
+  if (profile.countries.length === 0 && profile.regions.length === 0) return 'open';
+  const worldwide = profile.regions.includes(WORLDWIDE);
+  const named = { countries: profile.countries, regions: profile.regions.filter((r) => r !== WORLDWIDE) };
+  // The Worldwide group alone is "anywhere", as the settings pill has always meant it.
+  if (named.countries.length === 0 && named.regions.length === 0) return 'open';
+  if (placesOverlap(job, named)) return 'inside';
+  if (worldwide && job.workplace === 'REMOTE') {
+    if (job.regions.includes(WORLDWIDE)) return 'inside';
+    const residence = profile.residence ?? null;
+    if (residence !== null && residenceCovered(job, residence)) return 'inside';
+  }
+  return job.workplace === 'UNKNOWN' ? 'unverified' : 'outside';
+}
+
+/**
+ * True when every search that admits the posting admits it only as
+ * `unverified`: its place is outside all of them and its arrangement is
+ * unknown. Such a posting is stored and shown with "Location unverified",
+ * and no model is asked about it on its own (ADR 1078): a person opens it,
+ * or presses Re-classify.
+ */
+export function placeUnverifiedFor(job: FilterableJob, profiles: readonly FilterProfile[]): boolean {
+  let admitted = false;
+  for (const profile of profiles) {
+    if (baseFilterReason(job, profile) !== null) continue;
+    admitted = true;
+    const cities = profile.onsiteCities.map((c) => (c.split(',')[0] ?? '').trim().toLowerCase()).filter((c) => c.length > 0);
+    if (cities.some((c) => job.location.toLowerCase().includes(c))) return false;
+    if (placeCheck(job, profile) !== 'unverified') return false;
+  }
+  return admitted;
 }
 
 /** Set intersection that understands groups on both sides. */

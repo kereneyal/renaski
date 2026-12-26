@@ -45,6 +45,12 @@ export function unresolvedImports(binaries: readonly WinBinary[], beside: Iterab
 
 /** The programs the launcher starts; everything kept in native/bin is here because one of them, or a module that loads, needs it. */
 const PROGRAMS = ['postgres.exe', 'initdb.exe', 'pg_ctl.exe'];
+/**
+ * Modules that can load but that Renaski never uses, removed with their extension. Each is here after a person
+ * checked that no migration creates its extension. `pgxml` is contrib's xml2, the one module that asks for
+ * libxslt.dll, which states no version and has no licence text on record: it goes with it.
+ */
+const UNUSED_MODULES = new Set(['pgxml']);
 /** Client libraries the vendor also leaves in native/lib: nothing loads them from there. */
 const CLIENT_COPIES = new Set(['libpq.dll', 'libecpg.dll', 'libecpg_compat.dll', 'libpgtypes.dll']);
 
@@ -84,7 +90,7 @@ export function planWinPrune(input: WinPruneInput): WinPrunePlan {
   for (const p of PROGRAMS) if (!binNames.has(p)) throw new Error(`the Postgres bundle has no ${p}`);
   const modules = input.lib.filter((l) => !CLIENT_COPIES.has(base(l.path)));
   const unloadable = unresolvedImports(modules, [...binNames.keys(), ...input.supplied]);
-  const dead = new Set(unloadable.map((u) => u.path));
+  const dead = new Set([...unloadable.map((u) => u.path), ...modules.filter((m) => UNUSED_MODULES.has(base(m.path).replace(/\.dll$/, ''))).map((m) => m.path)]);
 
   const keep = new Set<string>();
   const want = [...PROGRAMS, ...modules.filter((m) => !dead.has(m.path)).flatMap((m) => m.imports)];
@@ -109,4 +115,4 @@ export function planWinPrune(input: WinPruneInput): WinPrunePlan {
 }
 
 /** The reviewed result for @embedded-postgres/windows-x64 16.16.0-beta.19: how many files go, and the digest of their sorted names. */
-export const EXPECTED_WIN_REMOVED = { count: 514, sha256: '6405a229cdeda514a27eb835007d1a3c6cc1dc9e1f156284b2cc5618501cfeda' };
+export const EXPECTED_WIN_REMOVED = { count: 519, sha256: '84ea0a58360f3c032cc6356de21c071ffce6e316f2f62453475822ac5aa524f2' };

@@ -11,6 +11,7 @@
  * text: a keyword that is not a term, a removal that eats a wanted skill, a
  * status the matcher disagrees with, a cap that fires on nothing.
  */
+import './measure-guard'; // writes rows and spends AI: a database proven disposable only (ADR 1077, incident 2026-12-20)
 import { prisma } from '../db';
 import { briefForPosting } from '../resume/brief';
 import { postingDepth } from '../resume/brief-depth';

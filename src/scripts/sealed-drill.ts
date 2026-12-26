@@ -14,7 +14,7 @@ import path from 'node:path';
 import { APP_ROOT } from '../app-root';
 import { launcherEnv } from '../desktop-shell/policy';
 import { openDbState } from '../local/db-state';
-import { keyMessage } from '../secrets/master-key';
+import { answerKeyRequests } from '../secrets/master-key';
 import { newMasterKey } from '../secrets/seal';
 
 const READY_MS = 240_000;
@@ -30,7 +30,8 @@ function start(dataDir: string, key: Buffer | null): Run {
   const env = launcherEnv({ platform: process.platform, parent: process.env, profile: 'development', dataDir, secretStore: 'sealed' });
   delete env.ELECTRON_RUN_AS_NODE;
   const proc = fork(path.join(APP_ROOT, 'dist', 'local', 'launcher.js'), ['start'], { cwd: APP_ROOT, env, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-  if (key) proc.send(keyMessage(key));
+  // As the desktop app does: the launcher's request is answered with the key, or with the fact that there is none.
+  answerKeyRequests(proc, key ?? undefined, 'launcher');
   let text = '';
   for (const s of [proc.stdout, proc.stderr]) s?.on('data', (c: Buffer) => (text += c.toString()));
   return { proc, output: () => text, exit: new Promise((resolve) => proc.once('exit', resolve)) };

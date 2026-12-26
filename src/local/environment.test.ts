@@ -68,11 +68,11 @@ test('an unsafe desktop configuration is refused before the secret store is open
 // --- the launcher, as a process ---------------------------------------------
 
 const LAUNCHER = path.join(__dirname, 'launcher.ts');
-const TSX = require.resolve('tsx/cli');
+const TSX = require.resolve('tsx');
 
 /** Runs the launcher with nothing but the environment given: no inherited credentials, a made-up home. */
 function launcher(args: string[], env: NodeJS.ProcessEnv, homeDir = home): { code: number | null; out: string } {
-  const run = spawnSync(process.execPath, [TSX, LAUNCHER, ...args], {
+  const run = spawnSync(process.execPath, ['--import', TSX, LAUNCHER, ...args], {
     cwd: sandbox,
     // The marker travels with the child: without it the launcher would run unguarded (src/test-isolation.ts).
     // TMPDIR: the scratch folders are under the test's temporary folder, and the child must agree on which that is.

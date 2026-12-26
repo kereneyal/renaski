@@ -44,7 +44,7 @@ export function summarizeImport(stats: CronStats, fileName: string, source: stri
   ];
   const head = { file: fileName, source, rows: num(stats, 'fetched'), stored };
   if (stats.classify === false) {
-    return { kind: 'ok', text: say(t('import.summary.unscored', head), ...tail, stored > 0 ? t('fetchSummary.scoreLater') : null) };
+    return { kind: 'ok', text: say(t(stats.autoScoringOff === 1 ? 'import.summary.autoScoringOff' : 'import.summary.unscored', head), ...tail, stored > 0 ? t('fetchSummary.scoreLater') : null) };
   }
   if (stats.abortedMidRun === 1) {
     return { kind: 'warn', text: say(t('import.summary.pausedMidRun', head), ...tail, t('import.summary.importRest')) };

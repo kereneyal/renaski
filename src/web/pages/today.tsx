@@ -12,6 +12,7 @@ import type { Recommendation, RecommendationKind, UpcomingRound, Waiting } from 
 import type { WeeklyKey, WeeklySummary } from '../weekly';
 import { ActionRow } from './weekly-card';
 import type { ReadyPack } from '../../pack/store';
+import type { SetupChecklistView } from '../setup-checklist';
 import type { MessageKey } from '../../i18n/catalog';
 import { formatDateTime, formatNumber } from '../../i18n/format';
 import { t } from '../../i18n/t';
@@ -123,6 +124,9 @@ export interface TodayPageProps {
   weekly: WeeklySummary;
   speakApp: SpeakAppTodayStatus;
   fetchingEnabled: boolean;
+  sourceHealth?: { active: number; failing: number };
+  /** Optional post-onboarding setup checklist (null when dismissed or complete). */
+  setupChecklist?: SetupChecklistView | null;
   /** "Good morning, Dana", already worded (web/greeting.ts). */
   greeting: string;
   flash: FlashMessage | null;
@@ -140,6 +144,7 @@ const STEP_WORDS: Record<RecommendationKind, { title: MessageKey; why: MessageKe
   ready: { title: 'today.next.ready.title', why: 'today.next.ready.why', cta: 'today.next.open' },
   pack: { title: 'today.next.pack.title', why: 'today.next.pack.why', cta: 'today.next.pack.cta' },
   match: { title: 'overview.continue.title', why: 'today.next.match.why', cta: 'today.next.open' },
+  review: { title: 'today.next.review.title', why: 'today.next.review.why', cta: 'today.next.review.cta' },
   stalled: { title: 'today.next.stalled.title', why: 'today.next.stalled.why', cta: 'today.next.open' },
   start: { title: 'today.next.start.title', why: 'today.next.start.title', cta: 'today.next.open' },
   clear: { title: 'today.nothingNeedsYou', why: 'today.nothingNeedsYouBody', cta: 'today.next.clear.cta' },
@@ -311,7 +316,43 @@ const MomentumCard: FC<{ weekly: WeeklySummary }> = ({ weekly }) => (
   </Card>
 );
 
-export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn, recommendation, approvals, rounds, waiting, packsTotal, weekly, speakApp, fetchingEnabled, greeting, flash }) => (
+const SetupChecklistCard: FC<{ view: SetupChecklistView }> = ({ view }) => (
+  <Card>
+    <CardHeader
+      title={t('qs.checklist.title')}
+      action={
+        <ActionForm action="/today/checklist/dismiss">
+          <button type="submit" class="text-meta text-ink-faint hover:text-ink">
+            {t('qs.checklist.dismiss')}
+          </button>
+        </ActionForm>
+      }
+    />
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line bg-surface-overlay/40 px-3 py-2.5">
+      <span class="text-sm font-medium text-ink">{t(view.next.labelKey)}</span>
+      <Button href={view.next.href} size="sm" variant="secondary">
+        {t('qs.navigation.continue')}
+      </Button>
+    </div>
+    <details class="mt-3">
+      <summary class="cursor-pointer select-none text-meta font-medium text-link hover:text-link-hover">
+        {t('qs.checklist.moreOptions')}
+      </summary>
+      <ul class="mt-2 divide-y divide-line">
+        {view.items.map((item) => (
+          <li class="flex items-center justify-between gap-2 py-1.5 text-note">
+            <span class={item.done ? 'text-ink-faint line-through' : 'text-ink'}>{t(item.labelKey)}</span>
+            <a href={item.href} class={`text-meta ${QUIET_LINK}`}>
+              {item.done ? t('welcome.ready.edit') : t('welcome.ready.setUp')}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
+  </Card>
+);
+
+export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn, recommendation, approvals, rounds, waiting, packsTotal, weekly, speakApp, fetchingEnabled, sourceHealth, setupChecklist, greeting, flash }) => (
   <Layout title={t('nav.today')} active="today">
     <PageHeader
       title={greeting}
@@ -330,6 +371,7 @@ export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn,
     <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,27%)]">
       <div class="flex min-w-0 flex-col gap-4">
         <RecommendedCard step={recommendation} />
+        {setupChecklist && <SetupChecklistCard view={setupChecklist} />}
         <PrioritiesCard attention={a} today={today} approvals={approvals} />
         <WaitingCard waiting={waiting} packsTotal={packsTotal} />
       </div>
@@ -337,6 +379,14 @@ export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn,
         <InterviewsCard rounds={rounds} />
         <SpeakAppCard status={speakApp} />
         <MomentumCard weekly={weekly} />
+        {sourceHealth && (
+          <Card>
+            <CardHeader title={t('today.health.title')} />
+            <p class="text-note text-ink-muted">
+              {t('today.health.sources', { active: sourceHealth.active, failing: sourceHealth.failing })}
+            </p>
+          </Card>
+        )}
         <Card>
           <CardHeader title={t('today.comingUp')} />
           {a.upcoming.length > 0 ? <TaskList tasks={a.upcoming} today={today} from={null} /> : <Hint>{t('today.nothingComingUp')}</Hint>}

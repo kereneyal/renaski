@@ -1,4 +1,7 @@
+import { defaultTelemetryConsent, type TelemetryConsentState } from '../../telemetry/consent';
+import { TelemetryConsentCard } from './telemetry-consent-card';
 /** @jsxImportSource hono/jsx */
+import { seniorityNote } from '../seniority-note';
 import { ROLLOUT_STAGES, type RolloutStage } from '../../source-catalog/rollout';
 import { FIT_DIMENSIONS, weightsVersion, type FitWeights } from '../../fit/weighted';
 import type { Child, FC, PropsWithChildren } from 'hono/jsx';
@@ -40,6 +43,8 @@ import {
   ToggleRow,
   Tr,
   When, latinLang } from '../ui';
+import { TitleFields, TitlePreviewCard } from './title-picker';
+import type { TitlePreview } from '../../job-titles/preview';
 import { formatDate, formatRelative } from '../format';
 import type { AboutView } from '../about-updates';
 import { AboutUpdates } from './about-updates';
@@ -263,6 +268,8 @@ export interface SettingsProps {
   sourceKeyRows: SourceKeyRow[];
   sourceGroups: SourceGroup[];
   fetchingEnabled: boolean;
+  /** ADR 1079: AI scoring of what automatic runs store, apart from the search. */
+  autoScoring: boolean;
   schedule: ScheduleView;
   aiEngines: AiEngineRow[];
   aiStatus: AiStatusSummary;
@@ -284,9 +291,12 @@ export interface SettingsProps {
   /** Employer mode (ADR 0049) and its guardrails (ADR 0048). */
   screening: ScreeningSettings;
   activeTab: SettingsTab;
+  telemetryConsent?: TelemetryConsentState;
   flash?: FlashMessage | null;
   /** Set by `?draft=`, where "Fill from a resume" lands: the editor shows draft values. */
   profileDraft?: ProfileDraftNotice | null;
+  /** Set by `?titleTest=`: what the base filter makes of a typed job title, search by search. */
+  titlePreview?: TitlePreview | null;
   /** A refused save, sent back (#549): the countries and score adjustments as they were typed. */
   profileSent?: ProfileSentText | null;
   /** A refused Telegram connection, sent back open (#549): the name and the chat id as typed, never the token. */
@@ -715,6 +725,7 @@ export const SettingsPage: FC<SettingsProps> = ({
   sourceKeyRows,
   sourceGroups,
   fetchingEnabled,
+  autoScoring,
   schedule,
   aiEngines,
   aiStatus,
@@ -730,8 +741,10 @@ export const SettingsPage: FC<SettingsProps> = ({
   resumes,
   screening,
   activeTab,
+  telemetryConsent,
   flash,
   profileDraft,
+  titlePreview,
   profileSent,
   telegramSent,
   discordSent,
@@ -786,6 +799,19 @@ export const SettingsPage: FC<SettingsProps> = ({
         >
           {t('settings.pausingStopsNewJobsAnd')}
         </ToggleRow>
+        {/* ADR 1079: finding jobs and scoring them with AI are two choices; this one spends money on a billed engine. */}
+        <div id="auto-scoring" class="border-t border-line pt-5">
+          <ToggleRow
+            label={t('settings.autoScoring.label')}
+            enabled={autoScoring}
+            action="/settings/auto-scoring-toggle"
+            onLabel={t('settings.autoScoring.on')}
+            offLabel={t('settings.autoScoring.off')}
+            more={t('settings.autoScoring.more')}
+          >
+            {t('settings.autoScoring.hint')}
+          </ToggleRow>
+        </div>
         <div class="border-t border-line pt-5">
           <SearchScheduleForm view={schedule} />
         </div>
@@ -945,6 +971,7 @@ export const SettingsPage: FC<SettingsProps> = ({
           </Card>
         )}
         {activeProfile ? (
+          <>
           <ProfileEditor
             profile={activeProfile}
             availableTargets={availableTargets}
@@ -953,6 +980,8 @@ export const SettingsPage: FC<SettingsProps> = ({
             sent={profileSent}
             reclassifyQuestion={reclassifyQuestion}
           />
+          <TitlePreviewCard profileId={activeProfile.id} preview={titlePreview ?? null} />
+          </>
         ) : (
           <Empty bare title={t('settings.noSearchSelected')}>
             {t('settings.theEditorOpensOneSearch')}
@@ -1765,6 +1794,12 @@ export const SettingsPage: FC<SettingsProps> = ({
       )}
 
       {activeTab === 'general' && (
+      <Section id="privacy" title={t('telemetry.consent.title')}>
+        <TelemetryConsentCard consent={telemetryConsent ?? defaultTelemetryConsent()} />
+      </Section>
+      )}
+
+      {activeTab === 'general' && (
       <Section id="updates" title={t('about.title')} desc={t('about.desc')}>
         {about && <AboutUpdates view={about} />}
       </Section>
@@ -2458,7 +2493,10 @@ const ProfileEditor: FC<{
   // Open the advanced block only when free-form content lives in it. The alert
   // destination deliberately doesn't count: one picked target is not something
   // to read on every visit.
+  const seniorityConflict = seniorityNote(profile.titleIds, profile.seniority);
+  // A stored seniority stays in sight: it moved here from beside the titles (ONB-003).
   const advancedOpen =
+    profile.seniority.length > 0 ||
     Boolean(profile.notes && profile.notes.trim().length > 0) ||
     profile.onsiteCities.length > 0 ||
     rulesCount > 0 ||
@@ -2507,23 +2545,7 @@ const ProfileEditor: FC<{
       <Hint class="!mt-0.5">
         {t('settings.technologiesGoInTheRequired')}
       </Hint>
-      <TagListInput
-        label={t('settings.roleTypes')}
-        hint={t('settings.titleShapesYouAcceptThey')}
-        name="roleTypes"
-        values={profile.roleTypes}
-        placeholder={t('settings.backendFullStack')}
-      />
-      <div>
-        <div class="text-label text-ink">{t('settings.seniority')}</div>
-        <div class="mt-1.5 flex flex-wrap gap-1.5">
-          {SENIORITY_LEVELS.map((s) => (
-            <PillCheckbox name="seniority" value={s} checked={profile.seniority.includes(s)}>
-              {t(`settings.seniority.${s}`)}
-            </PillCheckbox>
-          ))}
-        </div>
-      </div>
+      <TitleFields profile={profile} />
       <TagListInput
         label={t('settings.techStackRequired')}
         hint={t('settings.coreSkillsHint')}
@@ -2666,6 +2688,23 @@ const ProfileEditor: FC<{
         </span>
       </summary>
       <div class="space-y-5 border-t border-line px-4 py-4">
+        {/* ONB-003: read only by AI scoring, so it sits here, not beside the titles the filter reads. */}
+        <div data-seniority>
+          <div class="text-label text-ink">{t('settings.seniority.ai')}</div>
+          <Hint class="!mt-0.5">{t('settings.seniority.aiHint')}</Hint>
+          <div class="mt-1.5 flex flex-wrap gap-1.5">
+            {SENIORITY_LEVELS.map((s) => (
+              <PillCheckbox name="seniority" value={s} checked={profile.seniority.includes(s)}>
+                {t(`settings.seniority.${s}`)}
+              </PillCheckbox>
+            ))}
+          </div>
+          {seniorityConflict && (
+            <Notice tone="warn" class="mt-2">
+              {t(seniorityConflict === 'below-titles' ? 'settings.seniority.belowTitles' : 'settings.seniority.aboveTitles')}
+            </Notice>
+          )}
+        </div>
         <Field
           label={t('settings.notesForTheClassifier')}
           hint={t('settings.freeFormContextAiAdjacent')}
@@ -2785,6 +2824,8 @@ import { mountChipEditors } from '/static/chips.mjs';
 mountChipEditors();
 import { mountCountryPickers } from '/static/countries.mjs';
 mountCountryPickers();
+import { mountTitlePickers } from '/static/title-picker.mjs';
+mountTitlePickers();
 `;
 
 const SETTINGS_JS = `

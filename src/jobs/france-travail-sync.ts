@@ -5,6 +5,7 @@ import { logger } from '../logger';
 import { CALL_GAP_MS, credentialsFrom, licenceLine, mapFranceTravailOffer, offerStillListed } from '../fetchers/francetravail';
 import { redactSecrets } from '../source-keys';
 import type { FetchContext } from '../fetchers/fetch-context';
+import { keepEdited, readManualEdits } from './manual-edits';
 
 /*
  * The licence's freshness rule as code (ADR 0034; licence art. 5.2 and 7):
@@ -144,7 +145,7 @@ export async function syncFranceTravail(context: FetchContext): Promise<MirrorSt
   if (creds) {
     const due = await prisma.job.findMany({
       where: { companyId, ...unverifiedSince(dueBefore(now)) },
-      select: { ...OFFER_COLUMNS, companyId: true, sourceUpdatedAt: true },
+      select: { ...OFFER_COLUMNS, companyId: true, sourceUpdatedAt: true, manualEdits: true },
       orderBy: { sourceCheckedAt: { sort: 'asc', nulls: 'first' } },
       take: MAX_CHECKS_PER_TICK,
     });
@@ -164,8 +165,13 @@ export async function syncFranceTravail(context: FetchContext): Promise<MirrorSt
           where: { id: job.id },
           data: {
             sourceCheckedAt: now,
+            // A field the person corrected (ADR 1076) stays theirs; the offer itself is still mirrored whole (art. 5.3).
             ...(changed && fresh
-              ? { title: fresh.title, description: fresh.description, location: fresh.location, url: fresh.url, sourcePayload: fresh.sourcePayload as Prisma.InputJsonValue, sourceUpdatedAt: fresh.sourceUpdatedAt }
+              ? {
+                  ...keepEdited({ title: fresh.title, description: fresh.description, location: fresh.location, url: fresh.url }, readManualEdits(job.manualEdits)),
+                  sourcePayload: fresh.sourcePayload as Prisma.InputJsonValue,
+                  sourceUpdatedAt: fresh.sourceUpdatedAt,
+                }
               : {}),
           },
         });

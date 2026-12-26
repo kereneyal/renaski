@@ -89,8 +89,12 @@ export function parseThirdPartyIndex(text: string): ThirdPartyIndex {
 /** The prefix a licence file path carries when it is read from `third-party/licenses/` rather than from the package. */
 export const THIRD_PARTY_PREFIX = '@third-party/licenses/';
 
-export function entryFor(index: ThirdPartyIndex, id: string): ThirdPartyEntry | undefined {
-  return index.components.find((c) => c.id === id);
+/**
+ * The licence record of a component. Two builds may ship one component at two versions (ICU 68.2 on macOS, 67.1 on
+ * Windows): with a version, the record of that version, else the first record of the id.
+ */
+export function entryFor(index: ThirdPartyIndex, id: string, version?: string): ThirdPartyEntry | undefined {
+  return (version === undefined ? undefined : index.components.find((c) => c.id === id && c.version === version)) ?? index.components.find((c) => c.id === id);
 }
 
 /** Whether the Postgres bundle in the package is the one the record describes: its npm package is listed and the digest of its data files is the recorded one, as the npm package has it or as the build ships it after removing what cannot load. */

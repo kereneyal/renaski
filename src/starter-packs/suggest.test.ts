@@ -179,4 +179,18 @@ describe('packsForSearches', () => {
     assert.deepEqual(packsForSearches([{ countries: ['JP'], regions: ['WORLDWIDE'], workplace: [], stackRequired: [] }]), ['remote-first']);
     assert.deepEqual(packsForSearches([]), []);
   });
+
+  it('never presumes a US remote role is open to someone in Israel', () => {
+    const ilRemote = { countries: ['IL'], regions: [], workplace: ['REMOTE' as const], stackRequired: [], residence: 'IL' };
+    assert.deepEqual(packsForSearches([ilRemote]), ['remote-first', 'il-product']);
+    const ilWorldwide = { ...ilRemote, countries: [], regions: ['WORLDWIDE'] };
+    assert.equal(packsForSearches([ilWorldwide]).includes('us-product'), false);
+  });
+
+  it('offers the US boards to a search in the US, and both markets to two searches', () => {
+    const us = { countries: ['US'], regions: [], workplace: ['ONSITE' as const, 'HYBRID' as const], stackRequired: ['python'], residence: 'US' };
+    assert.deepEqual(packsForSearches([us]), ['us-product']);
+    const il = { countries: ['IL'], regions: [], workplace: ['HYBRID' as const], stackRequired: [], residence: 'IL' };
+    assert.deepEqual(packsForSearches([il, { ...us, residence: 'IL' }]), ['us-product', 'il-product']);
+  });
 });

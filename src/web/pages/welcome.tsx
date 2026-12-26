@@ -1,12 +1,15 @@
+import type { TelemetryConsentState } from '../../telemetry/consent';
+import { PreOnboardingConsentDisclosure } from './telemetry-consent-card';
 /** @jsxImportSource hono/jsx */
-import type { Child, FC, PropsWithChildren } from 'hono/jsx';
+import type { FC, PropsWithChildren } from 'hono/jsx';
 import { Layout } from '../layout';
 import {
   ActionForm,
-  Badge,
   Button,
   Card,
+  Checkbox,
   Code,
+  Disclosure,
   Field,
   FILE_INPUT_CLASS,
   FitBadge,
@@ -14,49 +17,40 @@ import {
   Hint,
   Input,
   MarkIcon,
-  More,
   NEEDS_FILE_JS,
+  Notice,
   PillCheckbox,
   Radio,
   Select,
   TagListInput,
 } from '../ui';
 import type { FlashMessage } from '../flash';
-import { formatDuration } from '../format';
 import { ACCEPTED_EXTENSIONS } from '../../resume/resume-text';
-import { SENIORITY_LEVELS } from '../../resume/profile-draft';
 import type { AiProviderId } from '../../ai-engine';
-import { SCORE_BATCH } from '../../jobs/score-pick';
-import { CAREER_GOAL, isSkippable, nextStep, previousStep, setupProgress, stepNumber, type WelcomeStep } from '../welcome-steps';
-import type { EvidenceLevel, ItemKind } from '../../career/model';
-import { FETCH_EVERY, describeCadence, type Schedule } from '../../user-schedule';
-import { EVIDENCE_KEY, KIND_KEY } from './career';
-import type { ReadyRow } from '../welcome-ready';
-import type { NextThing } from '../next-things';
-import type { SourceSuggestion } from '../../starter-packs/suggest';
-import type { PackOffer } from '../pack-offers';
+import { previousStep, setupProgress, stepNumber, type WelcomeStep } from '../welcome-steps';
+import type { LocalSetupView } from '../../local-ai/store';
+import { LocalAiSetup } from './local-ai-card';
+import { TitleFields } from './title-picker';
 import { LanguageMenu } from '../language-menu';
 import { PROFILE_WORKPLACES, type WorkplaceCode } from '../../location';
-import { placeName, workplaceName } from '../../i18n/places';
+import { placeName } from '../../i18n/places';
 import { COUNTRIES } from '../../countries';
 import { currencyCodes } from '../../currency';
 import { RELOCATION_CODES, RELOCATION_LABEL, type RelocationCode } from '../../eligibility';
+import type { TitleSettings } from '../../job-titles/gate';
 import type { MessageKey } from '../../i18n/catalog';
+import type { RecommendedSource } from '../welcome-sources';
+import type { FirstSearchFunnel } from '../welcome-funnel';
+import type { PackOffer } from '../pack-offers';
+import type { FetchRun } from '../fetch-runs';
 import { t } from '../../i18n/t';
 import { tRich } from '../rich';
-
-/*
- * First-run wizard (docs/onboarding-plan.md §2). One screen, one action:
- * the checklist on top, the first undone step below it. Copy stays in plain
- * words — "match score", never "classifier" — the jargon lives in Settings.
- */
 
 export interface EngineStatusRow {
   id: AiProviderId;
   label: string;
   ok: boolean;
   detail: string;
-  /** The .env variable this engine's key mirrors; null = login-only (ADR 0027). */
   keyEnvVar: string | null;
 }
 
@@ -66,13 +60,13 @@ export interface LastSearch {
   failed: number;
   stored: number;
   durationMs: number;
+  abortedReason: string | null;
+  failedSources: string[];
+  /** The run's stages, read off its counters (welcome-funnel.ts). */
+  funnel: FirstSearchFunnel;
 }
 
 export interface ProfileDraftCard {
-  /** true = the card offers a second search; false = it fills the active profile. */
-  asNew: boolean;
-  /** What the search would be called — the resume's headline, usually. */
-  profileName: string;
   resumeId: number;
   resumeName: string;
   title: string | null;
@@ -80,54 +74,45 @@ export interface ProfileDraftCard {
   skillCount: number;
   seniority: string | null;
   roleTypes: string[];
-  /** Editor-facing labels of the fields the draft fills. */
   changed: string[];
   warnings: string[];
 }
 
-/** Step 1's "A model on this computer" card (TASKS S1): the servers found at their default addresses. */
-export interface LocalModelView {
-  servers: { name: string; engine: 'local_api' | 'openai_api'; base: string; host: string; models: string[]; preferred: string | null }[];
-  /** The address of the found server the engine already uses first, if any. */
-  inUse: string | null;
-}
-
-export interface TopJob {
+export interface SearchResultJob {
   id: number;
   title: string;
   companyName: string;
+  location: string;
   fitScore: number | null;
-}
-
-export interface CareerOffer {
-  id: number;
-  version: number;
-  kind: ItemKind;
-  evidenceLevel: EvidenceLevel;
-  /** The person's own words, as their document has them. */
-  text: string;
 }
 
 export interface WelcomeProps {
   steps: { key: WelcomeStep; done: boolean }[];
-  /** The expanded step; null when every step is done. */
-  current: WelcomeStep | null;
+  /** Active step: one of WELCOME_STEPS, 'ai' for optional AI setup, or null when finished. */
+  current: WelcomeStep | 'ai' | null;
   setupCompleted: boolean;
   fetchingEnabled: boolean;
-  telegramEnabled: boolean;
-  ai: { engines: EngineStatusRow[]; local: LocalModelView };
-  search: {
-    jobCount: number;
-    last: LastSearch | null;
-    runningRunId: string | null;
-    /** The aggregators switched on — what the test search asks (docs/onboarding-sources.md, Decision B). */
-    aggregators: number;
+  aiReady: boolean;
+  preferredName: string;
+  telemetryConsent?: TelemetryConsentState;
+  ai: {
+    engines: EngineStatusRow[];
+    selectedProvider: AiProviderId | null;
+    localSetup: LocalSetupView;
   };
-  /** Where the primary search looks and on what terms (ADR 0032, 0033, 1008). */
+  profile: {
+    id: number;
+    name: string;
+    titleSettings: TitleSettings;
+    stackRequired: string[];
+    roleTypes: string[];
+    resumes: { id: number; name: string }[];
+    draft: ProfileDraftCard | null;
+    scanCost: string;
+  };
   place: {
-    /** The search's countries, as the chip editor shows them. */
     countries: string[];
-    /** The arrangements it accepts: a fresh install's search starts at remote only, and says so here. */
+    worldwideRemote: boolean;
     workplace: WorkplaceCode[];
     residence: string | null;
     relocation: RelocationCode;
@@ -136,57 +121,34 @@ export interface WelcomeProps {
     minSalaryPeriod: string;
     dealBreakers: string[];
   };
-  profile: {
-    id: number;
-    name: string;
-    stackRequired: string[];
-    roleTypes: string[];
-    seniority: string[];
-    resumes: { id: number; name: string }[];
-    draft: ProfileDraftCard | null;
-    /** What reading the resume costs, in one sentence (web/cost-hint.ts). */
-    scanCost: string;
+  sources: {
+    recommended: RecommendedSource[];
+    packs: PackOffer[];
+    summaryRoles: string[];
+    summaryPlaces: string[];
   };
-  /** The Career Master step (ADR 1039): the latest version and the achievements it offers to confirm. */
-  career: {
-    sourceId: number | null;
-    confirmed: number;
-    /** Achieved-result drafts of the latest version, a few at a time. */
-    offered: CareerOffer[];
+  search: {
+    jobCount: number;
+    searchAttempted: boolean;
+    last: LastSearch | null;
+    runningRun: FetchRun | null;
+    matchingJobs: SearchResultJob[];
+    jobsRelevantCount: number;
+    existingCadence: 'daily' | 'hourly' | 'manual';
+    /** ADR 1079: as stored; off on a new install. */
+    autoScoring: boolean;
+    defaultHour: number;
   };
-  /** The schedule as stored or its defaults, and the zones the runtime knows (user-schedule.ts). */
-  routine: { schedule: Schedule; zones: readonly string[] };
-  /** The boards that fit where the searches hunt, with their state here (#148). */
-  sources: { suggestions: SourceSuggestion[]; packs: PackOffer[] };
-  matches: {
-    scoredCount: number;
-    matchCount: number;
-    minFitScore: number;
-    top: TopJob[];
-    /** Stored-unscored jobs that fit the profile's words — what one more "Score" press would take. */
-    waiting: number;
-    runningRunId: string | null;
-    /** What one scoring call costs, in one sentence (web/cost-hint.ts). */
-    scoreCost: string;
-  };
-  /** The last screen's rows and its first three things to do (welcome-ready.ts, next-things.ts). */
-  ready: { rows: ReadyRow[]; next: NextThing[] | null };
   flash?: FlashMessage | null;
 }
 
-/** The step titles, as catalog keys: read at render, in the reader's language. */
 const STEP_TITLES = {
-  ai: 'welcome.step.ai',
-  search: 'welcome.step.search',
-  profile: 'welcome.step.profile',
-  place: 'welcome.step.place',
-  career: 'welcome.step.career',
-  routine: 'welcome.step.routine',
-  sources: 'welcome.step.sources',
-  matches: 'welcome.step.matches',
+  profile: 'qs.profile.title',
+  place: 'qs.location.title',
+  sources: 'qs.sources.title',
+  search: 'qs.search.complete',
 } as const satisfies Record<WelcomeStep, MessageKey>;
 
-/** Plain-language setup cards for the "nothing detected" state, in the order a newcomer reads them. */
 const ENGINE_CARDS: { id: AiProviderId; title: MessageKey; how: MessageKey; env: string | null }[] = [
   { id: 'claude_code', title: 'welcome.engine.claude_code.title', how: 'welcome.engine.claude_code.how', env: 'CLAUDE_CODE_OAUTH_TOKEN' },
   { id: 'anthropic_api', title: 'welcome.engine.anthropic_api.title', how: 'welcome.engine.anthropic_api.how', env: 'ANTHROPIC_API_KEY' },
@@ -196,46 +158,40 @@ const ENGINE_CARDS: { id: AiProviderId; title: MessageKey; how: MessageKey; env:
   { id: 'codex_cli', title: 'welcome.engine.codex_cli.title', how: 'welcome.engine.codex_cli.how', env: null },
 ];
 
-/** What a source's badge says for its state here. */
-const SOURCE_STATE = {
-  on: 'welcome.sources.state.on',
-  off: 'welcome.sources.state.off',
-  missing: 'welcome.sources.state.missing',
-} as const satisfies Record<SourceSuggestion['state'], MessageKey>;
+const RELOCATION_HINT = {
+  no: 'relocation.hint.no',
+  yes: 'relocation.hint.yes',
+  sponsorship: 'relocation.hint.sponsorship',
+} as const satisfies Record<RelocationCode, MessageKey>;
 
+const WORKPLACE_LABEL: Record<WorkplaceCode, MessageKey> = {
+  ONSITE: 'qs.location.onsite',
+  HYBRID: 'qs.location.hybrid',
+  REMOTE: 'qs.location.remote',
+  UNKNOWN: 'workplace.UNKNOWN',
+};
+
+const DAY_HOURS = Array.from({ length: 24 }, (_, h) => h);
+const hourLabel = (h: number): string => `${String(h).padStart(2, '0')}:00`;
 const QUIET_LINK = 'font-medium text-link hover:text-link-hover';
-
-/** A command or a variable's name inside a sentence: the message keeps it, the page sets it as code. */
-const asCode = (words: Child[]): Child => <Code>{words}</Code>;
-
-/** The guided local set-up on the AI tab (ADR 1072): where the step's "no model here" sentences send a person. */
-const toLocalSetup = (words: Child[]): Child => (
-  <a href="/settings?tab=ai#local-ai" class="underline underline-offset-2">
-    {words}
-  </a>
-);
-
-/** The part of a sentence the eye should land on: a count, a name. */
-const bold = (words: Child[]): Child => <span class="font-medium">{words}</span>;
+const stepHref = (step: WelcomeStep): string => `/welcome?step=${step}`;
 
 export const WelcomePage: FC<WelcomeProps> = (p) => (
-  <Layout title={t('welcome.title')}>
-    <header class="mb-6">
+  <Layout title={t('qs.welcome.title')}>
+    <header class="mb-6 min-w-0">
       <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div>
-          <h1 class="text-title text-ink">{t('welcome.heading')}</h1>
-          <p data-ui="hint" class="mt-1 text-note leading-5 text-ink-faint">
-            {t('welcome.editableLater')}
+        <div class="min-w-0">
+          <h1 class="break-words text-title text-ink">{t('qs.welcome.title')}</h1>
+          <p data-ui="hint" class="mt-1 break-words text-note leading-5 text-ink-muted">
+            {t('qs.welcome.intro')} {t('qs.welcome.editLater')}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          {/* The language is the first choice of a first run (ADR 0061), on whichever step the wizard opens — an
-              install with an engine already connected starts on step 2 (#358); later it lives in the menu and in Settings. */}
           {!p.setupCompleted && <LanguageMenu variant="inline" />}
           {!p.setupCompleted && (
             <ActionForm action="/welcome/skip">
-              <Button size="sm" variant="ghost" title={t('welcome.skip.title')}>
-                {t('welcome.skip')}
+              <Button size="sm" variant="ghost" title={t('qs.navigation.saved')}>
+                {t('qs.navigation.finishLater')}
               </Button>
             </ActionForm>
           )}
@@ -244,610 +200,239 @@ export const WelcomePage: FC<WelcomeProps> = (p) => (
     </header>
     <Flash flash={p.flash} />
 
-    {p.current !== null && <ProgressLine steps={p.steps} />}
-    {p.current !== null && (
-      <ol class="mb-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={t('welcome.stepsLabel')}>
-        {p.steps.map((s, i) => {
-          const state = s.done ? 'done' : s.key === p.current ? 'active' : 'pending';
-          return (
-            <li>
-              <a
-                href={`/welcome?step=${s.key}`}
-                aria-current={state === 'active' ? 'step' : undefined}
-                class={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm transition-colors duration-150 ${
-                  state === 'active'
-                    ? 'border-accent/40 bg-accent/5 text-ink'
-                    : state === 'done'
-                      ? 'border-line bg-surface-raised text-ink'
-                      : 'border-line bg-surface-raised text-ink-faint hover:text-ink'
-                }`}
-              >
-                <span
-                  class={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-meta font-medium ${
-                    state === 'done'
-                      ? 'bg-ok/10 text-ok'
-                      : state === 'active'
-                        ? 'bg-action text-on-action'
-                        : 'bg-surface-overlay text-ink-faint'
+    {p.current !== null && p.current !== 'ai' && (
+      <>
+        <ProgressLine steps={p.steps} current={p.current} />
+        <ol class="mb-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={t('welcome.stepsLabel')}>
+          {p.steps.map((s, i) => {
+            const state = s.done ? 'done' : s.key === p.current ? 'active' : 'pending';
+            return (
+              <li>
+                <a
+                  href={stepHref(s.key)}
+                  aria-current={state === 'active' ? 'step' : undefined}
+                  class={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                    state === 'active'
+                      ? 'border-accent/40 bg-accent/5 text-ink'
+                      : state === 'done'
+                        ? 'border-line bg-surface-raised text-ink'
+                        : 'border-line bg-surface-raised text-ink-faint hover:text-ink'
                   }`}
-                  aria-hidden="true"
                 >
-                  {state === 'done' ? <MarkIcon kind="check" /> : i + 1}
-                </span>
-                <span class="break-words">{t(STEP_TITLES[s.key])}</span>
-                {state === 'done' && <span class="sr-only">{t('welcome.step.doneSr')}</span>}
-              </a>
-            </li>
-          );
-        })}
-      </ol>
+                  <span
+                    class={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-meta font-medium ${
+                      state === 'done'
+                        ? 'bg-ok/10 text-ok'
+                        : state === 'active'
+                          ? 'bg-action text-on-action'
+                          : 'bg-surface-overlay text-ink-faint'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {state === 'done' ? <MarkIcon kind="check" /> : i + 1}
+                  </span>
+                  <span class="break-words">{t(STEP_TITLES[s.key])}</span>
+                  {state === 'done' && <span class="sr-only">{t('welcome.step.doneSr')}</span>}
+                </a>
+              </li>
+            );
+          })}
+        </ol>
+      </>
     )}
 
-    {p.current === 'ai' && <AiStep {...p} />}
-    {p.current === 'search' && <SearchStep {...p} />}
     {p.current === 'profile' && <ProfileStep {...p} />}
+    {p.current === 'profile' && p.telemetryConsent && <PreOnboardingConsentDisclosure consent={p.telemetryConsent} />}
     {p.current === 'place' && <PlaceStep {...p} />}
-    {p.current === 'career' && <CareerStep {...p} />}
     {p.current === 'sources' && <SourcesStep {...p} />}
-    {p.current === 'matches' && <MatchesStep {...p} />}
-    {p.current === 'routine' && <RoutineStep {...p} />}
-    {p.current === null && <ReadyScreen {...p} />}
-    <script type="module" dangerouslySetInnerHTML={{ __html: SEARCH_BOOT }} />
+    {p.current === 'search' && <SearchStep {...p} />}
+    {p.current === 'ai' && <OptionalAiStep {...p} />}
+    {p.current === null && <CompletionStep {...p} />}
+    <script type="module" dangerouslySetInnerHTML={{ __html: WELCOME_BOOT }} />
   </Layout>
 );
 
-const StepCard: FC<PropsWithChildren<{ step: WelcomeStep; done: boolean }>> = ({ step, done, children }) => {
+const ProgressLine: FC<{ steps: WelcomeProps['steps']; current: WelcomeStep }> = ({ steps, current }) => {
+  const { total } = setupProgress(steps);
+  const currentNum = stepNumber(current);
+  const pct = Math.round((currentNum / total) * 100);
+  return (
+    <div class="mb-3">
+      <p class="text-note text-ink-muted">{t('qs.navigation.progress', { current: currentNum, total })}</p>
+      <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-overlay" aria-hidden="true">
+        <div class="h-full rounded-full bg-accent" style={`width:${pct}%`} />
+      </div>
+    </div>
+  );
+};
+
+const StepShell: FC<PropsWithChildren<{ step: WelcomeStep; title: string; intro?: string }>> = ({ step, title, intro, children }) => {
   const back = previousStep(step);
-  const next = nextStep(step);
   return (
     <Card>
-      <div class="mb-1 flex flex-wrap items-center gap-2">
-        <h2 class="text-entity text-ink">{t('welcome.step.heading', { n: stepNumber(step), title: t(STEP_TITLES[step]) })}</h2>
-        {done && <Badge tone="ok">{t('welcome.step.doneBadge')}</Badge>}
-      </div>
-      {children}
-      {/* Every step can be left both ways: back to the one before, or on without doing this one. */}
-      {(back || (!done && (next || isSkippable(step)))) && (
+      <h2 id="welcome-step-heading" tabindex={-1} class="text-entity text-ink focus:outline-none">
+        {title}
+      </h2>
+      {intro && (
+        <p data-ui="hint" class="mt-1 text-sm text-ink-muted">
+          {intro}
+        </p>
+      )}
+      <div class="mt-4 min-w-0">{children}</div>
+      {back && (
         <nav class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-note" aria-label={t('welcome.nav.label')}>
-          {back ? (
-            <a href={stepHref(back)} class={QUIET_LINK}>
-              {t('welcome.nav.back')}
-            </a>
-          ) : (
-            <span />
-          )}
-          {!done && isSkippable(step) ? (
-            // Skipped for good: stored, so setup does not keep coming back to it.
-            <ActionForm action="/welcome/step/skip" hidden={{ step }}>
-              <button type="submit" class="text-ink-faint hover:text-ink">
-                {t('welcome.nav.skipForGood')}
-              </button>
-            </ActionForm>
-          ) : (
-            next &&
-            !done && (
-              <a href={stepHref(next)} class="text-ink-faint hover:text-ink">
-                {t('welcome.nav.skip')}
-              </a>
-            )
-          )}
+          <a href={stepHref(back)} class={QUIET_LINK}>
+            {t('qs.navigation.back')}
+          </a>
         </nav>
       )}
     </Card>
   );
 };
 
-const stepHref = (step: WelcomeStep): string => `/welcome?step=${step}`;
+/* ---------- Screen 1: Role and profile selection ---------- */
 
-/** Where Continue leads from a step: the next one, or the wizard's first undone step after the last. */
-const continueHref = (step: WelcomeStep): string => {
-  const next = nextStep(step);
-  return next ? stepHref(next) : '/welcome';
-};
-
-/** "2 of 5 steps done · about 5 min left", over a bar of the same. */
-const ProgressLine: FC<{ steps: WelcomeProps['steps'] }> = ({ steps }) => {
-  const { done, total, minutesLeft } = setupProgress(steps);
-  return (
-    <div class="mb-3">
-      <p class="text-note text-ink-muted">{t('welcome.progress', { done, total, minutes: minutesLeft })}</p>
-      <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-overlay" aria-hidden="true">
-        <div class="h-full rounded-full bg-accent" style={`width:${Math.round((done / total) * 100)}%`} />
-      </div>
-    </div>
-  );
-};
-
-/* ---------- step 1 ---------- */
-
-/**
- * A model on this computer (TASKS S1): Ollama or LM Studio answering at its
- * default address, found by one local request each — or, when nothing is
- * running and nothing else is connected either, how to get one.
- */
-const LocalModelCard: FC<{ local: LocalModelView; offerInstall: boolean }> = ({ local, offerInstall }) => {
-  const servers = local.servers.filter((s) => s.base !== local.inUse && s.models.length > 0);
-  const empty = local.servers.find((s) => s.models.length === 0);
-  if (servers.length === 0 && !offerInstall) return null;
-  return (
-    <div class="mt-4 rounded-md border border-line px-4 py-3">
-      <div class="text-sm font-medium text-ink">{t('welcome.local.title')}</div>
-      {servers.length > 0 ? (
-        servers.map((s) => (
-          <form method="post" action="/welcome/ai/local" class="mt-2">
-            <input type="hidden" name="engine" value={s.engine} />
-            <input type="hidden" name="base" value={s.base} />
-            <p data-ui="hint" class="text-note leading-5 text-ink-faint">
-              {t('welcome.local.found', { name: s.name, host: s.host, n: s.models.length })}{' '}
-              {s.engine === 'local_api'
-                ? t('welcome.local.contextOllama')
-                : t('welcome.local.contextOther')}
-            </p>
-            <div class="mt-2.5 flex flex-wrap items-end gap-2">
-              <Select name="model" aria-label={t('welcome.local.modelOn', { name: s.name })} class="min-w-[12rem] flex-1">
-                {s.models.map((m) => (
-                  <option value={m} selected={m === s.preferred} translate="no">
-                    {m}
-                  </option>
-                ))}
-              </Select>
-              <Button variant="secondary">
-                {offerInstall ? t('welcome.local.use') : t('welcome.local.useFirst')}
-              </Button>
-            </div>
-          </form>
-        ))
-      ) : empty ? (
-        <p data-ui="hint" class="mt-1 text-note leading-5 text-ink-faint">
-          {tRich('welcome.local.empty', { name: empty.name }, { link: toLocalSetup })}
-        </p>
-      ) : (
-        <p data-ui="hint" class="mt-1 text-note leading-5 text-ink-faint">
-          {tRich('welcome.local.install', {}, { link: toLocalSetup })}
-        </p>
-      )}
-    </div>
-  );
-};
-
-const AiStep: FC<WelcomeProps> = ({ ai, steps }) => {
-  const connected = ai.engines.filter((e) => e.ok);
-  const done = steps.find((s) => s.key === 'ai')?.done ?? false;
-  return (
-    <StepCard step="ai" done={done}>
-      {connected.length > 0 ? (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">
-            {t('welcome.ai.detected')}
-          </p>
-          <ul class="mt-3 space-y-1.5">
-            {connected.map((e) => (
-              <li class="flex items-center gap-2 text-sm text-ink">
-                <MarkIcon kind="check" class="text-ok" />
-                <span class="font-medium" translate="no">
-                  {e.label}
-                </span>
-                <span class="text-ink-faint">— {e.detail}</span>
-              </li>
-            ))}
-          </ul>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <ActionForm action="/welcome/ai/continue">
-              <Button>{t('welcome.continue')}</Button>
-            </ActionForm>
-            <ActionForm action="/welcome/ai/test">
-              <Button variant="violet" title={t('welcome.ai.test.title')}>
-                {t('welcome.ai.test')}
-              </Button>
-            </ActionForm>
-            <Hint>{t('welcome.ai.test.hint')}</Hint>
-          </div>
-          <LocalModelCard local={ai.local} offerInstall={false} />
-        </>
-      ) : (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">
-            {t('welcome.ai.none')}
-          </p>
-          <LocalModelCard local={ai.local} offerInstall />
-          <ul class="mt-4 grid gap-3 lg:grid-cols-2">
-            {ENGINE_CARDS.map((card) => {
-              const status = ai.engines.find((e) => e.id === card.id);
-              return (
-                <li class="rounded-md border border-line px-4 py-3">
-                  <div class="text-sm font-medium text-ink">{t(card.title)}</div>
-                  <p data-ui="hint" class="mt-1 text-note leading-5 text-ink-faint">{t(card.how)}</p>
-                  {status?.keyEnvVar && (
-                    <form
-                      method="post"
-                      action="/welcome/ai/key"
-                      class="mt-2.5 flex flex-wrap items-end gap-2"
-                    >
-                      <input type="hidden" name="provider" value={card.id} />
-                      <Input
-                        type="password"
-                        name="key"
-                        required
-                        autocomplete="off"
-                        spellcheck="false"
-                        aria-label={t('welcome.ai.keyLabel', { engine: status.label })}
-                        placeholder={t('welcome.ai.keyPlaceholder')}
-                        mono
-                        class="min-w-[12rem] flex-1"
-                      />
-                      <Button variant="secondary">
-                        {t('common.save')}
-                      </Button>
-                    </form>
-                  )}
-                  {status && (
-                    <p data-ui="hint" class="mt-2 text-meta text-ink-faint">{t('welcome.ai.rightNow', { detail: status.detail })}</p>
-                  )}
-                  {card.env && (
-                    <p data-ui="hint" class="mt-1 text-meta text-ink-faint">
-                      {tRich('welcome.ai.envFile', { name: card.env }, { code: asCode })}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <Button href="/welcome">{t('welcome.ai.checkAgain')}</Button>
-            <Hint>
-              {tRich('welcome.ai.docs', {}, {
-                link: (words) => (
-                  <a href="https://github.com/kereneyal/renaski/blob/main/docs/ai-engines.md" class={QUIET_LINK}>
-                    {words}
-                  </a>
-                ),
-              })}
-            </Hint>
-          </div>
-        </>
-      )}
-    </StepCard>
-  );
-};
-
-/* ---------- step 2 ---------- */
-
-const SearchStep: FC<WelcomeProps> = ({ search, steps }) => {
-  const done = steps.find((s) => s.key === 'search')?.done ?? false;
-  const last = search.last;
-  return (
-    <StepCard step="search" done={done}>
-      {done ? (
-        <>
-          <p class="text-sm text-ink">
-            <MarkIcon kind="check" class="me-1 inline text-ok" />
-            {tRich('welcome.search.stored', { n: search.jobCount }, { b: bold })}
-            {last && (
-              <>
-                {' '}
-                {t('welcome.search.last', {
-                  fetched: last.fetched,
-                  sources: last.sources,
-                  failed: last.failed,
-                  duration: formatDuration(last.durationMs),
-                  stored: last.stored,
-                })}
-              </>
-            )}
-          </p>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <Button href={continueHref('search')}>{t('welcome.continue')}</Button>
-            <ActionForm action="/welcome/search">
-              <Button variant="secondary">{t('welcome.search.again')}</Button>
-            </ActionForm>
-          </div>
-        </>
-      ) : (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">
-            {t('welcome.search.intro', { n: search.aggregators })}
-          </p>
-          <More class="mt-1">
-            {t('welcome.search.more')}
-          </More>
-          {last && last.fetched === 0 && (
-            <p class="mt-2 text-note leading-5 text-warn">
-              {t('welcome.search.nothing', { n: last.sources })}
-            </p>
-          )}
-          {search.runningRunId ? (
-            <div class="mt-4">
-              <Button href={`/runs/fetch-now/${search.runningRunId}`}>{t('welcome.search.watch')}</Button>
-            </div>
-          ) : (
-            <form method="post" action="/welcome/search" class="mt-4">
-              <Button>{t('welcome.search.run')}</Button>
-            </form>
-          )}
-        </>
-      )}
-    </StepCard>
-  );
-};
-
-/* ---------- step 3 ---------- */
-
-const ProfileStep: FC<WelcomeProps> = ({ profile, steps }) => {
-  const done = steps.find((s) => s.key === 'profile')?.done ?? false;
+const ProfileStep: FC<WelcomeProps> = ({ profile, preferredName, aiReady }) => {
   const d = profile.draft;
   return (
-    <StepCard step="profile" done={done}>
-      {d ? (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">{t('welcome.draft.from', { name: d.resumeName })}</p>
-          <p class="mt-2 text-sm leading-6 text-ink">
-            {/* Two sentences, each whole: who the resume says you are, then what the search will look for. */}
-            {tRich(
-              'welcome.draft.youAre',
-              {
-                titled: d.title ? 'yes' : 'no',
-                title: d.title ?? '',
-                tools: d.primarySkills.length > 0 ? 'yes' : 'no',
-                skills: d.primarySkills.join(', '),
-                more: d.skillCount,
-              },
-              { b: bold },
-            )}{' '}
-            {tRich(
-              d.asNew ? 'welcome.draft.huntNew' : 'welcome.draft.hunt',
-              {
-                name: d.profileName,
-                level: d.seniority ? 'yes' : 'no',
-                seniority: d.seniority ?? '',
-                typed: d.roleTypes.length > 0 ? 'yes' : 'no',
-                roles: d.roleTypes.join(' / '),
-              },
-              { b: bold },
+    <StepShell step="profile" title={t('qs.profile.title')} intro={t('qs.profile.intro')}>
+      {d && (
+        <div class="mb-5 rounded-md border border-accent/30 bg-surface-selected/50 p-4">
+          <div class="text-label text-ink">{t('qs.resume.review')}</div>
+          <p class="mt-1 text-sm text-ink">
+            {d.title && <span class="font-medium" translate="no">{d.title}</span>}
+            {d.roleTypes.length > 0 && (
+              <span class="ms-2 text-ink-muted" translate="no">
+                ({d.roleTypes.join(', ')})
+              </span>
             )}
           </p>
-          {d.warnings.length > 0 && (
-            <p class="mt-2 text-note leading-5 text-warn">{t('welcome.draft.note', { warnings: d.warnings.join('; ') })}</p>
-          )}
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            {d.asNew ? (
-              <>
-                <ActionForm action="/welcome/profile/create" hidden={{ resumeId: d.resumeId }}>
-                  <Button>{t('welcome.draft.create')}</Button>
-                </ActionForm>
-                <Button href="/welcome?step=profile" variant="secondary">
-                  {t('ui.cancel')}
-                </Button>
-              </>
-            ) : (
-              <>
-                {d.changed.length > 0 ? (
-                  <ActionForm action="/welcome/profile/apply" hidden={{ resumeId: d.resumeId }}>
-                    <Button>{t('welcome.draft.apply')}</Button>
-                  </ActionForm>
-                ) : (
-                  <Button href={continueHref('profile')}>{t('welcome.continue')}</Button>
-                )}
-                <ActionForm
-                  action={`/settings/profiles/${profile.id}/fill-from-resume`}
-                  hidden={{ resumeId: d.resumeId }}
-                >
-                  <Button variant="secondary">{t('welcome.draft.adjust')}</Button>
-                </ActionForm>
-              </>
-            )}
-          </div>
-          <Hint class="mt-3">
-            {d.asNew
-              ? t('welcome.draft.hintNew')
-              : t('welcome.draft.hint')}
-          </Hint>
-        </>
-      ) : done ? (
-        <>
-          <p class="text-sm text-ink">
-            <MarkIcon kind="check" class="me-1 inline text-ok" />
-            {tRich(
-              'welcome.profile.done',
-              {
-                name: profile.name,
-                typed: profile.roleTypes.length > 0 ? 'yes' : 'no',
-                roles: profile.roleTypes.join(' / '),
-                stacked: profile.stackRequired.length > 0 ? 'yes' : 'no',
-                stack: profile.stackRequired.join(', '),
-              },
-              { b: bold },
-            )}
-          </p>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <Button href={continueHref('profile')}>{t('welcome.continue')}</Button>
-            <Button href="/settings?tab=profile" variant="secondary">
-              {t('welcome.profile.adjust')}
+          {d.warnings.length > 0 && <p class="mt-1 text-note text-warn">{d.warnings.join('; ')}</p>}
+          <div class="mt-3 flex flex-wrap gap-2">
+            <ActionForm action="/welcome/profile/apply" hidden={{ resumeId: d.resumeId }}>
+              <Button size="sm">{t('qs.navigation.continue')}</Button>
+            </ActionForm>
+            <Button href="/welcome?step=profile" size="sm" variant="secondary">
+              {t('qs.resume.manual')}
             </Button>
           </div>
-          <details class="mt-5 rounded-md border border-line">
-            <summary class="cursor-pointer select-none px-4 py-2.5 text-note font-medium text-ink hover:text-accent-strong">
-              {t('welcome.profile.another.summary')}
-            </summary>
-            <div class="space-y-3 border-t border-line px-4 py-4">
-              <Hint class="!mt-0">
-                {t('welcome.profile.another.hint')}
-              </Hint>
-              <form
-                method="post"
-                action="/welcome/resume"
-                enctype="multipart/form-data"
-                class="flex flex-wrap items-end gap-3"
-              >
-                <input type="hidden" name="mode" value="new" />
-                <Field label={t('welcome.profile.another.file')} class="min-w-0 flex-1">
-                  <input
-                    type="file"
-                    name="file"
-                    accept={ACCEPTED_EXTENSIONS.join(',')}
-                    required
-                    class={`block w-full text-sm text-ink-muted ${FILE_INPUT_CLASS}`}
-                  />
-                </Field>
-                <Button variant="secondary">{t('welcome.profile.another.upload')}</Button>
-              </form>
-              {profile.resumes.length > 0 && (
-                <form method="post" action="/welcome/resume" class="flex flex-wrap items-end gap-3">
-                  <input type="hidden" name="mode" value="new" />
-                  <Field label={t('welcome.profile.another.existing')} class="min-w-0 flex-1">
-                    <Select name="resumeId">
-                      {profile.resumes.map((r) => (
-                        <option value={r.id} translate="no">
-                          {r.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Button variant="secondary">{t('welcome.profile.useResume')}</Button>
-                </form>
-              )}
-            </div>
-          </details>
-        </>
-      ) : (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">
-            {t('welcome.profile.intro', { cost: profile.scanCost })}
-          </p>
-          <form
-            method="post"
-            action="/welcome/resume"
-            enctype="multipart/form-data"
-            class="mt-4 flex flex-wrap items-end gap-3"
-            data-needs-file
-          >
-            <Field label={t('welcome.profile.file')} hint={t('welcome.profile.file.hint', { formats: ACCEPTED_EXTENSIONS.join(', ') })} class="min-w-0 flex-1">
-              <input
-                type="file"
-                name="file"
-                accept={ACCEPTED_EXTENSIONS.join(',')}
-                required
-                class={`block w-full text-sm text-ink-muted ${FILE_INPUT_CLASS}`}
-              />
-            </Field>
-            <Button>{t('welcome.profile.upload')}</Button>
-          </form>
-          <script dangerouslySetInnerHTML={{ __html: NEEDS_FILE_JS }} />
-          {profile.resumes.length > 0 && (
-            <form method="post" action="/welcome/resume" class="mt-3 flex flex-wrap items-end gap-3">
-              <Field label={t('welcome.profile.existing')} class="min-w-0 flex-1">
-                <Select name="resumeId">
-                  {profile.resumes.map((r) => (
-                    <option value={r.id} translate="no">
-                      {r.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Button variant="secondary">{t('welcome.profile.useResume')}</Button>
-            </form>
-          )}
-          <details class="mt-5 rounded-md border border-line">
-            <summary class="cursor-pointer select-none px-4 py-2.5 text-note font-medium text-ink hover:text-accent-strong">
-              {t('welcome.profile.questions')}
-            </summary>
-            <form method="post" action="/welcome/profile" class="space-y-4 border-t border-line px-4 py-4">
-              <Field
-                label={t('welcome.profile.stack')}
-                hint={t('welcome.profile.stack.hint')}
-              >
-                <Input
-                  type="text"
-                  name="stackRequired"
-                  placeholder={t('welcome.profile.stack.placeholder')}
-                  value={profile.stackRequired.join(', ')}
-                />
-              </Field>
-              <Field label={t('welcome.profile.roles')} hint={t('welcome.profile.roles.hint')}>
-                <Input
-                  type="text"
-                  name="roleTypes"
-                  placeholder={t('welcome.profile.roles.placeholder')}
-                  value={profile.roleTypes.join(', ')}
-                />
-              </Field>
-              <fieldset>
-                <legend class="text-label text-ink">{t('welcome.profile.seniority')}</legend>
-                <div class="mt-2 flex flex-wrap gap-1.5">
-                  {SENIORITY_LEVELS.map((s) => (
-                    <PillCheckbox name="seniority" value={s} checked={profile.seniority.includes(s)}>
-                      {/* The level as the profile stores it and postings write it: a term, in every language. */}
-                      <span translate="no">{s}</span>
-                    </PillCheckbox>
-                  ))}
-                </div>
-              </fieldset>
-              <Button>{t('welcome.profile.save')}</Button>
-            </form>
-          </details>
-        </>
+        </div>
       )}
-    </StepCard>
+
+      <form method="post" action="/welcome/profile" class="space-y-5">
+        <Field label={t('qs.profile.name')} hint={t('qs.profile.nameOptional')} class="w-full max-w-sm min-w-0">
+          <Input type="text" name="preferredName" value={preferredName} maxlength={40} autocomplete="given-name" />
+        </Field>
+
+        <TitleFields profile={profile.titleSettings} compact />
+
+        <TagListInput
+          label={t('qs.profile.skills')}
+          hint={t('qs.profile.skillsOptional')}
+          name="stackRequired"
+          values={profile.stackRequired}
+          placeholder={t('welcome.profile.stack.placeholder')}
+        />
+
+        <div class="flex flex-wrap items-center gap-3">
+          <Button>{t('qs.navigation.continue')}</Button>
+        </div>
+      </form>
+
+      <div class="mt-6 border-t border-line pt-5">
+        <h3 class="text-label text-ink">{t('qs.resume.title')}</h3>
+        <p data-ui="hint" class="mt-1 text-note text-ink-muted">
+          {t('qs.resume.intro')}
+        </p>
+        <form
+          method="post"
+          action={aiReady ? '/welcome/resume' : '/welcome/resume/save'}
+          enctype="multipart/form-data"
+          class="mt-3 flex flex-wrap items-end gap-3"
+          data-needs-file
+        >
+          <Field label={t('qs.resume.upload')} hint={t('welcome.profile.file.hint', { formats: ACCEPTED_EXTENSIONS.join(', ') })} class="min-w-0 flex-1">
+            <input
+              type="file"
+              name="file"
+              accept={ACCEPTED_EXTENSIONS.join(',')}
+              required
+              class={`block w-full text-sm text-ink-muted ${FILE_INPUT_CLASS}`}
+            />
+          </Field>
+          <Button variant="secondary">{aiReady ? t('qs.resume.analyze') : t('qs.resume.upload')}</Button>
+        </form>
+        <script dangerouslySetInnerHTML={{ __html: NEEDS_FILE_JS }} />
+        {!aiReady && (
+          <p class="mt-2 text-meta text-ink-faint">
+            <a href="/welcome?step=ai" class={QUIET_LINK}>
+              {t('qs.ai.connect')}
+            </a>
+          </p>
+        )}
+      </div>
+    </StepShell>
   );
 };
 
-/* ---------- where and on what terms ---------- */
+/* ---------- Screen 2: Location and work preferences ---------- */
 
-const PlaceStep: FC<WelcomeProps> = ({ place, steps }) => {
-  const done = steps.find((s) => s.key === 'place')?.done ?? false;
-  return (
-    <StepCard step="place" done={done}>
-      <p data-ui="hint" class="text-sm text-ink-muted">
-        {t('welcome.place.intro')}
-      </p>
-      <form method="post" action="/welcome/place" class="mt-4 space-y-5">
-        <Field label={t('settings.iLiveIn')} hint={t('settings.notAPlaceThisSearch')}>
-          <Select name="residence" required>
-            <option value="" selected={!place.residence}>
-              {t('settings.notSet')}
+const PlaceStep: FC<WelcomeProps> = ({ place }) => (
+  <StepShell step="place" title={t('qs.location.title')}>
+    <form method="post" action="/welcome/place" class="space-y-5">
+      <Field label={t('qs.location.residence')} hint={t('settings.notAPlaceThisSearch')} class="w-full max-w-sm min-w-0">
+        <Select name="residence">
+          <option value="" selected={!place.residence}>
+            {t('settings.notSet')}
+          </option>
+          {COUNTRIES.map((c) => (
+            <option value={c.code} selected={place.residence === c.code}>
+              {c.flag} {placeName(c.code)}
             </option>
-            {COUNTRIES.map((c) => (
-              <option value={c.code} selected={place.residence === c.code}>
-                {c.flag} {placeName(c.code)}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <fieldset>
-          <legend class="text-label text-ink">{t('settings.ifTheRoleIsSomewhere')}</legend>
-          <div class="mt-1.5 grid gap-2 sm:grid-cols-3">
-            {RELOCATION_CODES.map((r) => (
-              <Radio name="relocation" value={r} checked={place.relocation === r} title={t(RELOCATION_LABEL[r])}>
-                {t(RELOCATION_HINT[r])}
-              </Radio>
-            ))}
-          </div>
-        </fieldset>
-        <TagListInput
-          label={t('welcome.place.where')}
-          hint={t('welcome.place.where.hint')}
-          more={t('welcome.place.where.more')}
-          name="countries"
-          values={place.countries}
-          placeholder={t('welcome.place.where.placeholder')}
-          rows={1}
-          picker="countries"
-        />
-        <fieldset>
-          <legend class="text-label text-ink">{t('welcome.place.how')}</legend>
-          <Hint>{t('welcome.place.how.hint')}</Hint>
-          <div class="mt-1.5 flex flex-wrap gap-1.5">
-            {PROFILE_WORKPLACES.map((w) => (
-              <PillCheckbox name="workplace" value={w} checked={place.workplace.includes(w)}>
-                {workplaceName(w)}
-              </PillCheckbox>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset class="space-y-4">
-          <legend class="text-label text-ink">{t('welcome.place.terms')}</legend>
-          {/* ADR 1008: the floor in the person's own money; the save derives the USD a year it compares. */}
-          <Field label={t('settings.minSalary')} hint={t('settings.n0NoSalaryFilter')}>
-            <div class="flex gap-2">
+          ))}
+        </Select>
+      </Field>
+
+      <TagListInput
+        label={t('qs.location.markets')}
+        hint={t('welcome.place.where.hint')}
+        name="countries"
+        values={place.countries}
+        placeholder={t('welcome.place.where.placeholder')}
+        rows={1}
+        picker="countries"
+      />
+
+      <fieldset>
+        <legend class="text-label text-ink">{t('qs.location.workplace')}</legend>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          {PROFILE_WORKPLACES.map((w) => (
+            <PillCheckbox name="workplace" value={w} checked={place.workplace.includes(w)}>
+              {t(WORKPLACE_LABEL[w])}
+            </PillCheckbox>
+          ))}
+          <PillCheckbox name="worldwideRemote" value="1" checked={place.worldwideRemote}>
+            {t('qs.location.worldwide')}
+          </PillCheckbox>
+        </div>
+        <Hint class="mt-1.5">{t('qs.location.remoteHint')}</Hint>
+      </fieldset>
+
+      <Disclosure summary={t('qs.location.more')} variant="quiet">
+        <div class="mt-3 space-y-5">
+          <fieldset>
+            <legend class="text-label text-ink">{t('qs.location.relocation')}</legend>
+            <div class="mt-1.5 grid gap-2 sm:grid-cols-3">
+              {RELOCATION_CODES.map((r) => (
+                <Radio name="relocation" value={r} checked={place.relocation === r} title={t(RELOCATION_LABEL[r])}>
+                  {t(RELOCATION_HINT[r])}
+                </Radio>
+              ))}
+            </div>
+          </fieldset>
+
+          <Field label={t('qs.location.salary')} hint={t('settings.n0NoSalaryFilter')}>
+            <div class="flex flex-wrap gap-2">
               <Input type="number" name="minSalaryAmount" min="0" step="100" value={place.minSalaryAmount} class="min-w-0 flex-1" />
               <Select name="minSalaryCurrency" aria-label={t('settings.minSalaryCurrency')} class="!w-24 shrink-0">
                 {currencyCodes().map((code) => (
@@ -866,286 +451,127 @@ const PlaceStep: FC<WelcomeProps> = ({ place, steps }) => {
               </Select>
             </div>
           </Field>
+
           <TagListInput
-            label={t('settings.dealBreakers')}
+            label={t('qs.location.exclusions')}
             hint={t('settings.dealBreakersHint')}
-            more={t('settings.dealBreakersMore')}
             name="dealBreakers"
             values={place.dealBreakers}
             split="lines"
             placeholder={t('settings.dealBreakersPlaceholder')}
           />
-        </fieldset>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button>{t('welcome.place.save')}</Button>
-          {done && (
-            <Button href={continueHref('place')} variant="secondary">
-              {t('welcome.continue')}
-            </Button>
-          )}
         </div>
-      </form>
-    </StepCard>
-  );
-};
+      </Disclosure>
 
-/** One line under each relocation choice, as catalog keys (the same lines Settings shows). */
-const RELOCATION_HINT = {
-  no: 'relocation.hint.no',
-  yes: 'relocation.hint.yes',
-  sponsorship: 'relocation.hint.sponsorship',
-} as const satisfies Record<RelocationCode, MessageKey>;
-
-/* ---------- proven achievements (Career Master) ---------- */
-
-const CareerStep: FC<WelcomeProps> = ({ career, steps }) => {
-  const done = steps.find((s) => s.key === 'career')?.done ?? false;
-  return (
-    <StepCard step="career" done={done}>
-      <p data-ui="hint" class="text-sm text-ink-muted">
-        {t('welcome.career.intro')}
-      </p>
-      {career.sourceId === null ? (
-        <>
-          <form
-            method="post"
-            action="/welcome/career/import"
-            enctype="multipart/form-data"
-            class="mt-4 flex flex-wrap items-end gap-3"
-            data-needs-file
-          >
-            <Field label={t('welcome.career.file')} hint={t('welcome.career.file.hint', { formats: ACCEPTED_EXTENSIONS.join(', ') })} class="min-w-0 flex-1">
-              <input
-                type="file"
-                name="file"
-                accept={ACCEPTED_EXTENSIONS.join(',')}
-                required
-                class={`block w-full text-sm text-ink-muted ${FILE_INPUT_CLASS}`}
-              />
-            </Field>
-            <Button>{t('welcome.career.import')}</Button>
-          </form>
-          <script dangerouslySetInnerHTML={{ __html: NEEDS_FILE_JS }} />
-          <details class="mt-5 rounded-md border border-line">
-            <summary class="cursor-pointer select-none px-4 py-2.5 text-note font-medium text-ink hover:text-accent-strong">
-              {t('welcome.career.paste.summary')}
-            </summary>
-            <form method="post" action="/welcome/career/paste" class="space-y-3 border-t border-line px-4 py-4">
-              <Field label={t('welcome.career.paste.label')}>
-                <textarea
-                  name="text"
-                  rows={8}
-                  required
-                  minlength={CAREER_PASTE_MIN}
-                  class="block w-full rounded-md border border-control bg-surface-raised px-3 py-2 text-sm text-ink"
-                />
-              </Field>
-              <Button variant="secondary">{t('welcome.career.paste.save')}</Button>
-            </form>
-          </details>
-        </>
-      ) : (
-        <>
-          <p class="mt-3 text-sm text-ink">
-            {tRich('welcome.career.progress', { confirmed: career.confirmed, goal: CAREER_GOAL }, { b: bold })}
-          </p>
-          {career.offered.length > 0 ? (
-            <>
-              <p class="mt-3 text-label text-ink">{t('welcome.career.offered')}</p>
-              <ul class="mt-2 divide-y divide-line rounded-md border border-line">
-                {career.offered.map((item) => (
-                  <li class="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
-                    <div class="min-w-0 flex-1">
-                      <p class="text-sm text-ink" translate="no" dir="auto">
-                        {item.text}
-                      </p>
-                      <div class="mt-1 flex flex-wrap gap-1.5">
-                        <Badge tone="neutral">{t(KIND_KEY[item.kind])}</Badge>
-                        <Badge tone="ok">{t(EVIDENCE_KEY[item.evidenceLevel])}</Badge>
-                      </div>
-                    </div>
-                    <div class="flex shrink-0 flex-wrap gap-2">
-                      <ActionForm action={`/welcome/career/items/${item.id}/confirm`} hidden={{ version: item.version }}>
-                        <Button size="sm">{t('welcome.career.confirm')}</Button>
-                      </ActionForm>
-                      <ActionForm action={`/welcome/career/items/${item.id}/reject`} hidden={{ version: item.version }}>
-                        <Button size="sm" variant="secondary">
-                          {t('welcome.career.reject')}
-                        </Button>
-                      </ActionForm>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p data-ui="hint" class="mt-3 text-sm text-ink-muted">
-              {t('welcome.career.noneLeft')}
-            </p>
-          )}
-          <Hint class="mt-3">{t('welcome.career.why')}</Hint>
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            {done && <Button href={continueHref('career')}>{t('welcome.continue')}</Button>}
-            <Button href={`/career?source=${career.sourceId}`} variant="secondary">
-              {t('welcome.career.open')}
-            </Button>
-          </div>
-        </>
-      )}
-    </StepCard>
-  );
-};
-
-/* ---------- your routine ---------- */
-
-/** The two ways the wizard offers; "only during these hours" lives in Settings, with its window. */
-const ROUTINE_ALERT_MODES = ['instant', 'digest'] as const;
-const DAY_HOURS = Array.from({ length: 24 }, (_, h) => h);
-const hourLabel = (h: number): string => `${String(h).padStart(2, '0')}:00`;
-
-const HourPick: FC<{ name: string; value: number; label: string }> = ({ name, value, label }) => (
-  <Field label={label} class="w-32">
-    <Select name={name}>
-      {DAY_HOURS.map((h) => (
-        <option value={String(h)} selected={h === value}>
-          {hourLabel(h)}
-        </option>
-      ))}
-    </Select>
-  </Field>
+      <div class="flex flex-wrap items-center gap-3">
+        <Button>{t('qs.navigation.continue')}</Button>
+        <ActionForm action="/welcome/step/skip" hidden={{ step: 'place' }}>
+          <Button variant="ghost" type="submit">
+            {t('qs.navigation.skip')}
+          </Button>
+        </ActionForm>
+      </div>
+    </form>
+  </StepShell>
 );
 
-const RoutineStep: FC<WelcomeProps> = ({ routine, steps }) => {
-  const done = steps.find((s) => s.key === 'routine')?.done ?? false;
-  const s = routine.schedule;
-  // A schedule set in Settings as "only during these hours" stays so unless the person picks here.
-  const mode = s.alerts.mode === 'digest' ? 'digest' : 'instant';
+/* ---------- Screen 3: Source review and consent ---------- */
+
+const SourcesStep: FC<WelcomeProps> = ({ sources }) => {
+  const initialSelected = sources.recommended.filter((s) => s.selected).length;
   return (
-    <StepCard step="routine" done={done}>
-      <p data-ui="hint" class="text-sm text-ink-muted">
-        {t('welcome.routine.intro')}
-      </p>
-      <form method="post" action="/welcome/routine" class="mt-4 space-y-5">
-        {/* What this step does not ask keeps its stored value: the days and the alert window. */}
-        {s.fetch.days.map((d) => (
-          <input type="hidden" name="fetchDays" value={String(d)} />
-        ))}
-        <Field label={t('settings.timeZone')} hint={t('settings.timeZoneHint')} class="w-full max-w-sm">
-          {/* IANA zone ids: data, in every language. */}
-          <Input type="text" name="timezone" value={s.timezone} list="welcome-zones" autocomplete="off" spellcheck="false" translate="no" required />
-          <datalist id="welcome-zones">
-            {routine.zones.map((z) => (
-              <option value={z} />
-            ))}
-          </datalist>
-        </Field>
-        <fieldset>
-          <legend class="text-label text-ink">{t('settings.checkForJobs')}</legend>
-          <div class="mt-1.5 flex flex-wrap items-end gap-3">
-            <Field label={t('settings.howOften')} class="w-44">
-              <Select name="fetchEvery">
-                {FETCH_EVERY.map((e) => (
-                  <option value={e} selected={e === s.fetch.every}>
-                    {describeCadence(e)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <HourPick name="fetchFrom" value={s.fetch.from} label={t('settings.from')} />
-            <HourPick name="fetchTo" value={s.fetch.to} label={t('settings.toInclusive')} />
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend class="text-label text-ink">{t('welcome.routine.matches')}</legend>
-          <div class="mt-1.5 grid gap-2 sm:grid-cols-2">
-            {ROUTINE_ALERT_MODES.map((m) => (
-              <Radio name="alertMode" value={m} checked={m === mode} title={t(`settings.alertMode.${m}`)}>
-                {t(`settings.alertMode.${m}.body`)}
-              </Radio>
-            ))}
-          </div>
-          <div class="mt-3">
-            <HourPick name="digestAt" value={s.alerts.digestAt[0] ?? DEFAULT_DIGEST_HOUR} label={t('welcome.routine.digestAt')} />
-          </div>
-        </fieldset>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button>{t('welcome.place.save')}</Button>
-          {done && (
-            <Button href={continueHref('routine')} variant="secondary">
-              {t('welcome.continue')}
-            </Button>
+    <StepShell step="sources" title={t('qs.sources.title')} intro={t('qs.sources.intro')}>
+      <div class="mb-4 rounded-md border border-line bg-surface-overlay/50 px-4 py-3 text-sm">
+        <div class="flex flex-wrap gap-x-6 gap-y-1">
+          {sources.summaryRoles.length > 0 && (
+            <div>
+              <span class="font-medium text-ink">{t('qs.profile.roles')}: </span>
+              <span class="text-ink-muted" translate="no">{sources.summaryRoles.join(', ')}</span>
+            </div>
           )}
+          <div>
+            <span class="font-medium text-ink">{t('qs.location.markets')}: </span>
+            <span class="text-ink-muted">{sources.summaryPlaces.length > 0 ? sources.summaryPlaces.join(', ') : t('qs.location.worldwide')}</span>
+          </div>
         </div>
-      </form>
-    </StepCard>
-  );
-};
+      </div>
 
-/** The recap's hour when none is stored (user-schedule.ts:defaultSchedule). */
-const DEFAULT_DIGEST_HOUR = 9;
-
-/** The shortest paste the career step reads — Career Master's own floor (routes/career.tsx). */
-const CAREER_PASTE_MIN = 50;
-
-/* ---------- step 4 ---------- */
-
-const SourcesStep: FC<WelcomeProps> = ({ sources, steps }) => {
-  const done = steps.find((s) => s.key === 'sources')?.done ?? false;
-  const waiting = sources.suggestions.filter((s) => s.state !== 'on').length;
-  return (
-    <StepCard step="sources" done={done}>
-      {sources.suggestions.length === 0 ? (
-        <p data-ui="hint" class="text-sm text-ink-muted">
-          {sources.packs.length > 0
-            ? t('welcome.sources.onlyPacks')
-            : t('welcome.sources.nothing')}
-        </p>
+      {sources.recommended.length === 0 ? (
+        <Notice tone="warn" role="status" class="mb-4">
+          {t('qs.sources.none')}
+        </Notice>
       ) : (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">
-            {t('welcome.sources.intro')}
-          </p>
-          <ul class="mt-3 divide-y divide-line rounded-md border border-line">
-            {sources.suggestions.map((s) => (
-              <li class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
-                <span class="min-w-0">
-                  <span class="block truncate font-medium text-ink" translate="no">
-                    {s.name}
+        <form method="post" action="/welcome/search" class="space-y-4" data-sources-form>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-label text-ink">{t('qs.sources.recommended')}</h3>
+            <span class="text-note text-ink-muted" data-sources-count aria-live="polite">
+              {t('qs.sources.selectedCount', { n: initialSelected })}
+            </span>
+          </div>
+
+          <ul class="divide-y divide-line rounded-md border border-line">
+            {sources.recommended.map((s) => (
+              <li class="px-4 py-2.5">
+                <label class="flex cursor-pointer items-start gap-3">
+                  <input
+                    type="checkbox"
+                    name="sourceKey"
+                    value={s.key}
+                    checked={s.selected}
+                    disabled={s.needsConnection}
+                    class="mt-1 h-4 w-4 accent-accent"
+                    data-source-checkbox
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-medium text-ink" translate="no">
+                      {s.name}
+                    </span>
+                    {s.reason && <span class="block text-note text-ink-muted">{s.reason}</span>}
+                    {s.needsConnection && (
+                      <span class="mt-0.5 inline-block text-meta text-warn">{t('qs.sources.needsConnection')}</span>
+                    )}
                   </span>
-                  <span class="block truncate text-note text-ink-faint">{s.reason}</span>
-                </span>
-                <Badge tone={s.state === 'on' ? 'ok' : 'neutral'}>{t(SOURCE_STATE[s.state])}</Badge>
+                </label>
               </li>
             ))}
           </ul>
-        </>
+
+          <Disclosure summary={t('qs.sources.advancedDetails')} variant="quiet">
+            <ul class="mt-2 space-y-1 text-meta text-ink-faint">
+              {sources.recommended.map((s) => (
+                <li translate="no">
+                  {s.name}: {s.techDetail}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+
+          <Hint>{t('qs.sources.why')}</Hint>
+          <Hint>{t('qs.sources.untickOff')}</Hint>
+
+          <div class="flex flex-wrap items-center gap-3 pt-1">
+            <Button>{t('qs.sources.findJobs')}</Button>
+            <ActionForm action="/welcome/step/skip" hidden={{ step: 'sources' }}>
+              <Button variant="ghost" type="submit">
+                {t('qs.navigation.skip')}
+              </Button>
+            </ActionForm>
+          </div>
+        </form>
       )}
+
       {sources.packs.length > 0 && (
-        <div class="mt-4">
-          <p class="text-label text-ink">{t('welcome.packs.title')}</p>
-          <Hint>
-            {t('welcome.packs.hint')}
-          </Hint>
-          <More summary={t('welcome.packs.more')} class="mt-1">
-            {/* A pack's name and blurb are the catalog's own (starter-packs/catalog.json), in English. */}
-            {sources.packs.map((pack) => (
-              <p lang="en">
-                <span class="font-medium text-ink-muted">{pack.label}:</span> {pack.blurb}
-              </p>
-            ))}
-          </More>
+        <div class="mt-5 border-t border-line pt-4">
+          <div class="text-label text-ink">{t('welcome.packs.title')}</div>
+          <Hint>{t('welcome.packs.hint')}</Hint>
           <ul class="mt-2 divide-y divide-line rounded-md border border-line">
-            {sources.packs.map((p) => (
+            {sources.packs.map((pack) => (
               <li class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
                 <span class="min-w-0">
-                  <span class="block font-medium text-ink">
-                    <span lang="en">{p.label}</span>{' '}
-                    <span class="font-normal text-ink-faint tabular-nums">
-                      {t('welcome.packs.count', { count: p.count, tracked: p.tracked })}
-                    </span>
-                  </span>
+                  <span class="block font-medium text-ink" lang="en">{pack.label}</span>
+                  <span class="block text-note text-ink-faint">{t('welcome.packs.count', { count: pack.count, tracked: pack.tracked })}</span>
                 </span>
-                <ActionForm action="/companies/starter-pack" hidden={{ segment: p.id, next: 'welcome' }}>
+                <ActionForm action="/companies/starter-pack" hidden={{ segment: pack.id, next: 'welcome' }}>
                   <Button size="sm" variant="secondary">
                     {t('welcome.packs.preview')}
                   </Button>
@@ -1155,228 +581,381 @@ const SourcesStep: FC<WelcomeProps> = ({ sources, steps }) => {
           </ul>
         </div>
       )}
-      <div class="mt-4 flex flex-wrap items-center gap-2">
-        {waiting > 0 && (
-          <ActionForm action="/companies/suggested/all" hidden={{ next: 'welcome' }} once>
-            <Button>{t('welcome.sources.enableAll', { n: waiting })}</Button>
-          </ActionForm>
-        )}
-        <Button href={continueHref('sources')} variant={waiting > 0 ? 'secondary' : 'primary'}>
-          {waiting > 0 ? t('welcome.sources.skip') : t('welcome.continue')}
-        </Button>
-      </div>
-    </StepCard>
-  );
-};
 
-/* ---------- step 5 ---------- */
-
-const MatchesStep: FC<WelcomeProps> = (p) => {
-  const { matches, steps } = p;
-  // A pass in flight already scored a few rows — show the running copy, not "0 of 3".
-  const done = (steps.find((s) => s.key === 'matches')?.done ?? false) && !matches.runningRunId;
-  return (
-    <StepCard step="matches" done={done}>
-      {done ? (
-        <>
-          <p class="text-sm text-ink">
-            <MarkIcon kind="check" class="me-1 inline text-ok" />
-            {tRich('welcome.matches.summary', { matches: matches.matchCount, scored: matches.scoredCount, min: matches.minFitScore }, { b: bold })}
-            {matches.top.length > 0 && <> {t('welcome.matches.top')}</>}
-          </p>
-          {matches.top.length > 0 && (
-            <ul class="mt-3 divide-y divide-line rounded-md border border-line">
-              {matches.top.map((j) => (
-                <li>
-                  <a
-                    href={`/jobs/${j.id}`}
-                    class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-colors duration-150 hover:bg-surface-overlay/50"
-                  >
-                    <span class="min-w-0">
-                      <span class="block truncate font-medium text-ink" translate="no">
-                        {j.title}
-                      </span>
-                      <span class="block truncate text-note text-ink-faint" translate="no">
-                        {j.companyName}
-                      </span>
-                    </span>
-                    <FitBadge score={j.fitScore} label={t('welcome.matches.badge')} />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          {matches.waiting > 0 && (
-            <p data-ui="hint" class="mt-3 text-note leading-5 text-ink-faint">
-              {t('welcome.matches.waiting', { n: matches.waiting, batch: SCORE_BATCH, cost: matches.scoreCost })}
-            </p>
-          )}
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <ScoreOrWatch {...p} />
-          </div>
-        </>
-      ) : (
-        <>
-          <p data-ui="hint" class="text-sm text-ink-muted">
-            {t('welcome.matches.intro', { batch: SCORE_BATCH, cost: matches.scoreCost })}
-          </p>
-          {matches.waiting === 0 && (
-            <p class="mt-2 text-note leading-5 text-warn">
-              {t('welcome.matches.noneWaiting')}
-            </p>
-          )}
-          <div class="mt-4 flex flex-wrap items-center gap-2">
-            <ScoreOrWatch {...p} />
-          </div>
-        </>
-      )}
-    </StepCard>
-  );
-};
-
-/** The score button (or the live-run link), plus the closing "Start the hourly watch". */
-const ScoreOrWatch: FC<WelcomeProps> = ({ matches, fetchingEnabled, telegramEnabled, steps }) => {
-  const done = steps.find((s) => s.key === 'matches')?.done ?? false;
-  return (
-    <>
-      {matches.runningRunId ? (
-        <Button href={`/target/runs/${matches.runningRunId}`} variant="secondary">
-          {t('welcome.matches.watch')}
-        </Button>
-      ) : matches.waiting > 0 ? (
-        <ActionForm action="/welcome/score">
-          <Button variant="violet">
-            {done ? t('welcome.matches.scoreMore', { n: SCORE_BATCH }) : t('welcome.matches.score')}
+      {sources.recommended.length === 0 && (
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <Button href="/welcome?step=place" variant="secondary">
+            {t('qs.search.edit')}
           </Button>
-        </ActionForm>
-      ) : null}
-      <ActionForm action="/welcome/finish">
-        <Button variant={done || matches.waiting === 0 ? 'primary' : 'secondary'}>
-          {fetchingEnabled ? t('welcome.finish') : t('welcome.startWatch')}
-        </Button>
-      </ActionForm>
-      {!telegramEnabled && (
-        <Hint>
-          {tRich('welcome.matches.phone', {}, {
-            link: (words) => (
-              <a href="/settings?tab=notifications" class={QUIET_LINK}>
-                {words}
-              </a>
-            ),
-          })}
-        </Hint>
+          <Button href="/companies" variant="secondary">
+            {t('qs.sources.review')}
+          </Button>
+          <ActionForm action="/welcome/step/skip" hidden={{ step: 'sources' }}>
+            <Button variant="ghost" type="submit">
+              {t('qs.navigation.skip')}
+            </Button>
+          </ActionForm>
+        </div>
       )}
-    </>
+    </StepShell>
   );
 };
 
-/* ---------- ready to work ---------- */
+/* ---------- Screen 4: Search progress, first results, and schedule ---------- */
 
-/**
- * The wizard's last screen: what setup produced, a row each with the page
- * that changes it, the closing action, and the first three things to do.
- */
-const ReadyScreen: FC<WelcomeProps> = ({ setupCompleted, fetchingEnabled, matches, ready }) => (
-  <div class="space-y-4">
-    <Card>
-      <h2 class="text-entity text-ink">{t('welcome.ready.title')}</h2>
-      <p data-ui="hint" class="mt-1 text-sm text-ink-muted">
-        {t('welcome.ready.intro')}
-      </p>
-      <ul class="mt-3 divide-y divide-line rounded-md border border-line">
-        {ready.rows.map((row) => (
-          <li class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
-            <span class="flex min-w-0 items-center gap-2.5">
-              <span
-                class={`grid h-5 w-5 shrink-0 place-items-center rounded-full ${row.ok ? 'bg-ok/10 text-ok' : 'bg-surface-overlay text-ink-faint'}`}
-                aria-hidden="true"
-              >
-                {row.ok ? <MarkIcon kind="check" /> : '·'}
-              </span>
-              <span class="min-w-0">
-                <span class="block text-label text-ink">
-                  {row.label}
-                  <span class="sr-only"> {row.ok ? t('welcome.ready.okSr') : t('welcome.ready.todoSr')}</span>
-                </span>
-                <span class="block truncate text-note text-ink-muted" translate={row.key === 'profile' ? 'no' : undefined}>
-                  {row.value}
-                </span>
-              </span>
+const SearchStep: FC<WelcomeProps> = ({ search, aiReady }) => {
+  const run = search.runningRun;
+  if (run && (run.stage === 'fetch' || run.stage === 'store')) {
+    const pct = run.sourcesTotal && run.sourcesTotal > 0 ? Math.min(100, Math.round((run.sourcesDone / run.sourcesTotal) * 100)) : null;
+    return (
+      <StepShell step="search" title={t('qs.search.running')} intro={t('qs.search.runningDescription')}>
+        <div class="space-y-4" data-qs-search-run data-state-url={`/runs/fetch-now/${run.id}/state`}>
+          <progress class="h-2 w-full" max={100} {...(pct !== null ? { value: pct } : {})} aria-label={t('qs.search.running')} />
+          <div class="grid gap-3 sm:grid-cols-2" role="status" aria-live="polite">
+            <div class="rounded-md border border-line px-4 py-3">
+              <div class="text-meta text-ink-muted">{t('qs.search.sourcesChecked')}</div>
+              <div class="mt-0.5 text-entity tabular-nums text-ink" data-qs-sources>
+                {run.sourcesTotal !== null ? `${run.sourcesDone} / ${run.sourcesTotal}` : String(run.sourcesDone)}
+              </div>
+            </div>
+            <div class="rounded-md border border-line px-4 py-3">
+              <div class="text-meta text-ink-muted">{t('qs.search.jobsFound')}</div>
+              <div class="mt-0.5 text-entity tabular-nums text-ink" data-qs-jobs>
+                {String(run.jobsFetched)}
+              </div>
+            </div>
+          </div>
+          <ActionForm action={`/runs/fetch-now/${run.id}/cancel`}>
+            <Button variant="secondary">{t('qs.search.stop')}</Button>
+          </ActionForm>
+        </div>
+      </StepShell>
+    );
+  }
+
+  const last = search.last;
+  if (!last) {
+    return (
+      <StepShell step="search" title={t('qs.sources.title')}>
+        <Notice tone="warn" role="status" class="mb-4">
+          {t('qs.sources.noneSelected')}
+        </Notice>
+        <div class="flex flex-wrap items-center gap-3">
+          <Button href="/welcome?step=sources">{t('qs.sources.review')}</Button>
+        </div>
+      </StepShell>
+    );
+  }
+
+  const cancelled = last.abortedReason === 'cancelled';
+  const fullFailure = last.sources > 0 && last.failed >= last.sources && last.fetched === 0;
+  const partialFailure = !fullFailure && last.failed > 0;
+  const hasJobs = search.matchingJobs.length > 0;
+
+  return (
+    <StepShell step="search" title={t('qs.search.complete')}>
+      {cancelled && (
+        <Notice tone="warn" role="status" class="mb-4">
+          {t('qs.search.cancelled')}
+        </Notice>
+      )}
+      {fullFailure && (
+        <Notice tone="danger" role="alert" class="mb-4">
+          {t('qs.search.failed')}
+        </Notice>
+      )}
+      {partialFailure && (
+        <Notice tone="warn" role="status" class="mb-4">
+          {t('qs.search.partial')}
+          {last.failedSources.length > 0 && (
+            <span class="block text-meta" translate="no">
+              {last.failedSources.join(', ')}
             </span>
-            <a href={row.href} class={`shrink-0 text-note ${QUIET_LINK}`}>
-              {row.ok ? t('welcome.ready.edit') : t('welcome.ready.setUp')}
-            </a>
+          )}
+        </Notice>
+      )}
+
+      {/* ONB-002: the stages as the run counted them; postings read are never called matches. */}
+      <p class="mb-2 text-note text-ink-muted">{t('qs.funnel.sources', { n: last.sources })}</p>
+      <ol class="mb-4 grid gap-2 sm:grid-cols-5" data-qs-funnel>
+        {(
+          [
+            ['fetched', t('qs.funnel.fetched'), last.funnel.fetched],
+            ['passed', t('qs.funnel.passed'), last.funnel.passed],
+            ['stored', t('qs.funnel.stored'), last.funnel.stored],
+            ['scored', t('qs.funnel.scored'), last.funnel.scored],
+            ['matches', t('qs.funnel.matches'), last.funnel.matches],
+          ] as const
+        ).map(([key, label, count]) => (
+          <li class="rounded-md border border-line px-3 py-2.5" data-stage={key}>
+            <div class="text-meta text-ink-muted">{label}</div>
+            <div class={`mt-0.5 tabular-nums ${count === null ? 'text-note text-ink-faint' : 'text-entity text-ink'}`}>
+              {count === null ? t('qs.funnel.notRun') : count}
+            </div>
           </li>
         ))}
-      </ul>
-      <div class="mt-4 flex flex-wrap items-center gap-2">
-        {setupCompleted && fetchingEnabled ? (
-          <Button href="/">{t('welcome.done.overview')}</Button>
-        ) : (
-          <ActionForm action="/welcome/finish">
-            <Button>{fetchingEnabled ? t('welcome.finish') : t('welcome.startWatch')}</Button>
-          </ActionForm>
+      </ol>
+      {last.funnel.scored === null && last.funnel.stored > 0 && <Hint class="mb-3">{t('qs.funnel.notRunHint')}</Hint>}
+      {last.funnel.alreadyStored > 0 && <Hint class="mb-3">{t('qs.funnel.alreadyStored', { n: last.funnel.alreadyStored })}</Hint>}
+      {last.funnel.placeUnverified > 0 && <Hint class="mb-3">{t('qs.funnel.placeUnverified', { n: last.funnel.placeUnverified })}</Hint>}
+
+      {hasJobs ? (
+        <div class="space-y-2">
+          <p class="text-sm text-ink">{t('qs.search.storedList')}</p>
+          <ul class="divide-y divide-line rounded-md border border-line">
+            {search.matchingJobs.map((j) => (
+              <li>
+                <a
+                  href={`/jobs/${j.id}`}
+                  class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors duration-150 hover:bg-surface-overlay/50"
+                >
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium text-ink" translate="no">{j.title}</span>
+                    <span class="block truncate text-note text-ink-muted" translate="no">
+                      {j.companyName}{j.location ? ` · ${j.location}` : ''}
+                    </span>
+                  </span>
+                  <FitBadge score={j.fitScore} label={t('welcome.matches.badge')} />
+                </a>
+              </li>
+            ))}
+          </ul>
+          {!aiReady && <Hint>{t('qs.ai.noAiDescription')}</Hint>}
+        </div>
+      ) : !fullFailure && !cancelled ? (
+        <div class="rounded-md border border-line px-4 py-4">
+          <div class="text-label text-ink">{t('qs.search.empty')}</div>
+          <p class="mt-1 text-note text-ink-muted">
+            {last.funnel.emptyBecause ? t(last.funnel.emptyBecause.key, last.funnel.emptyBecause.params) : t('qs.search.emptyDescription')}
+          </p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            {last.funnel.emptyBecause?.key === 'qs.zero.allKnown' && (
+              <Button href="/jobs" size="sm">
+                {t('qs.search.viewJobs')}
+              </Button>
+            )}
+            <Button href="/companies/add" variant="secondary" size="sm">
+              {t('qs.zero.addSources')}
+            </Button>
+            <Button href="/welcome?step=sources" variant="secondary" size="sm">
+              {t('qs.search.retry')}
+            </Button>
+            <Button href="/welcome?step=profile" variant="secondary" size="sm">
+              {t('qs.search.edit')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div class="flex flex-wrap gap-2">
+          <Button href="/welcome?step=sources" variant="secondary" size="sm">
+            {t('qs.search.retry')}
+          </Button>
+          <Button href="/welcome?step=profile" variant="secondary" size="sm">
+            {t('qs.search.edit')}
+          </Button>
+        </div>
+      )}
+
+      <form method="post" action="/welcome/finish" class="mt-6 space-y-4 border-t border-line pt-5">
+        <fieldset>
+          <legend class="text-label text-ink">{t('qs.routine.title')}</legend>
+          {/* D5: nothing is chosen for the person; the form asks until one is picked. */}
+          <div class="mt-2 grid gap-2 sm:grid-cols-2">
+            <Radio name="cadence" value="manual" required title={t('qs.routine.manual')} />
+            <Radio name="cadence" value="daily" title={t('qs.routine.daily')} />
+            <Radio name="cadence" value="hourly" title={t('qs.routine.hourly')} />
+            <Radio name="cadence" value="custom" title={t('qs.routine.custom')}>
+              <span class="mt-0.5 block text-note text-ink-muted">{t('qs.routine.customHint')}</span>
+            </Radio>
+          </div>
+          {search.existingCadence !== 'manual' && <Hint class="mt-2">{t('qs.routine.current', { cadence: t(search.existingCadence === 'daily' ? 'qs.routine.daily' : 'qs.routine.hourly') })}</Hint>}
+        </fieldset>
+        <p class="rounded-md border border-line px-4 py-3 text-note text-ink-muted">{t('qs.routine.explain')}</p>
+        {/* ADR 1079: scoring with AI is its own choice, shown as stored; nothing ticks it for the person. */}
+        {aiReady && (
+          <div data-qs-auto-scoring>
+            <input type="hidden" name="autoScoringShown" value="1" />
+            <Checkbox name="autoScoring" value="on" checked={search.autoScoring}>
+              {t('qs.routine.autoScoring')}
+            </Checkbox>
+            <Hint class="mt-1">{t('qs.routine.autoScoringHint')}</Hint>
+          </div>
         )}
-        {matches.waiting > 0 && (
-          <ActionForm action="/welcome/score">
-            <Button variant="violet">{t('welcome.matches.scoreMore', { n: SCORE_BATCH })}</Button>
-          </ActionForm>
-        )}
+
+        <Field label={t('qs.routine.hour')} class="w-36">
+          <Select name="dailyHour">
+            {DAY_HOURS.map((h) => (
+              <option value={String(h)} selected={h === search.defaultHour}>
+                {hourLabel(h)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Hint>{t('qs.routine.hint')}</Hint>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <Button>{t('qs.search.viewJobs')}</Button>
+        </div>
+      </form>
+    </StepShell>
+  );
+};
+
+/* ---------- Optional AI setup (/welcome?step=ai) ---------- */
+
+const OptionalAiStep: FC<WelcomeProps> = ({ ai }) => {
+  const selected = ai.selectedProvider;
+  const selectedCard = ENGINE_CARDS.find((c) => c.id === selected) ?? null;
+  const selectedStatus = ai.engines.find((e) => e.id === selected) ?? null;
+
+  return (
+    <Card>
+      <h2 id="welcome-step-heading" tabindex={-1} class="text-entity text-ink focus:outline-none">
+        {t('qs.ai.title')}
+      </h2>
+      <p data-ui="hint" class="mt-1 text-sm text-ink-muted">
+        {t('qs.ai.intro')}
+      </p>
+
+      <div class="mt-5 space-y-4">
+        <div class="rounded-md border border-line p-4">
+          <h3 class="text-label text-ink">{t('qs.ai.localTitle')}</h3>
+          <p class="mt-1 text-note text-ink-muted">{t('qs.ai.localDescription')}</p>
+          <div class="mt-3">
+            <LocalAiSetup view={ai.localSetup} />
+          </div>
+        </div>
+
+        <div class="rounded-md border border-line p-4">
+          <h3 class="text-label text-ink">{t('qs.ai.onlineTitle')}</h3>
+          <p class="mt-1 text-note text-ink-muted">{t('qs.ai.onlineDescription')}</p>
+          <p class="mt-1 text-meta text-ink-faint">{t('qs.ai.externalPrivacy')}</p>
+
+          <div class="mt-3 flex flex-wrap gap-2">
+            {ENGINE_CARDS.map((card) => {
+              const status = ai.engines.find((e) => e.id === card.id);
+              return (
+                <Button
+                  href={`/welcome?step=ai&provider=${card.id}`}
+                  size="sm"
+                  variant={selected === card.id ? 'primary' : 'secondary'}
+                >
+                  <span translate="no">{status?.label ?? card.id}</span>
+                </Button>
+              );
+            })}
+          </div>
+
+          {selectedCard && (
+            <div class="mt-4 rounded-md border border-line bg-surface-overlay/40 p-3">
+              <div class="text-sm font-medium text-ink">{t(selectedCard.title)}</div>
+              <p class="mt-1 text-note text-ink-muted">{t(selectedCard.how)}</p>
+              {selectedStatus?.keyEnvVar && (
+                <form method="post" action="/welcome/ai/key" class="mt-3 flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="provider" value={selectedCard.id} />
+                  <Input
+                    type="password"
+                    name="key"
+                    required
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-label={t('welcome.ai.keyLabel', { engine: selectedStatus.label })}
+                    placeholder={t('welcome.ai.keyPlaceholder')}
+                    mono
+                    class="min-w-[12rem] flex-1"
+                  />
+                  <Button variant="secondary">{t('common.save')}</Button>
+                </form>
+              )}
+              {selectedCard.env && (
+                <p class="mt-2 text-meta text-ink-faint">
+                  {tRich('welcome.ai.envFile', { name: selectedCard.env }, { code: (w) => <Code>{w}</Code> })}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div class="rounded-md border border-line p-4">
+          <h3 class="text-label text-ink">{t('qs.ai.noAiTitle')}</h3>
+          <p class="mt-1 text-note text-ink-muted">{t('qs.ai.noAiDescription')}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <Button href="/welcome" variant="secondary">
+              {t('qs.navigation.continue')}
+            </Button>
+          </div>
+        </div>
       </div>
     </Card>
-    {ready.next && (
-      <Card>
-        <h2 class="text-entity text-ink">{t('welcome.ready.next')}</h2>
-        <ol class="mt-3 space-y-3">
-          {ready.next.map((thing, i) => (
-            <li class="flex gap-3 text-sm">
-              <span
-                class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface-overlay text-meta font-medium text-ink-faint"
-                aria-hidden="true"
-              >
-                {i + 1}
-              </span>
-              <span class="min-w-0">
-                {thing.href ? (
-                  <a href={thing.href} class={`block ${QUIET_LINK}`}>
-                    {thing.title}
-                  </a>
-                ) : (
-                  <span class="block font-medium text-ink">{thing.title}</span>
-                )}
-                <span class="block text-note leading-5 text-ink-muted">{thing.body}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      </Card>
-    )}
-    <p data-ui="hint" class="text-note leading-5 text-ink-faint">
-      {tRich('welcome.ready.later', {}, {
-        career: (words) => (
-          <a href="/career" class={QUIET_LINK}>
-            {words}
-          </a>
-        ),
-        alerts: (words) => (
-          <a href="/settings?tab=notifications" class={QUIET_LINK}>
-            {words}
-          </a>
-        ),
-        backup: (words) => (
-          <a href="/settings/data" class={QUIET_LINK}>
-            {words}
-          </a>
-        ),
-      })}
+  );
+};
+
+/* ---------- Completion screen ---------- */
+
+const CompletionStep: FC<WelcomeProps> = () => (
+  <Card>
+    <h2 id="welcome-step-heading" tabindex={-1} class="text-entity text-ink focus:outline-none">
+      {t('qs.completion.title')}
+    </h2>
+    <p data-ui="hint" class="mt-1 text-sm text-ink-muted">
+      {t('qs.completion.description')}
     </p>
-  </div>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <Button href="/jobs">{t('qs.completion.action')}</Button>
+      <Button href="/welcome?step=profile" variant="secondary">
+        {t('qs.search.edit')}
+      </Button>
+    </div>
+  </Card>
 );
 
-/** Step 2's country field: the chip editor, then the gazetteer suggestions on top of it. */
-const SEARCH_BOOT = `
+const WELCOME_BOOT = `
 import { mountChipEditors } from '/static/chips.mjs';
 mountChipEditors();
 import { mountCountryPickers } from '/static/countries.mjs';
 mountCountryPickers();
+import { mountTitlePickers } from '/static/title-picker.mjs';
+mountTitlePickers();
+
+if (window.location.search.includes('step=')) {
+  const h = document.getElementById('welcome-step-heading');
+  if (h) h.focus({ preventScroll: true });
+}
+
+const form = document.querySelector('[data-sources-form]');
+const countEl = document.querySelector('[data-sources-count]');
+if (form && countEl) {
+  const update = () => {
+    const n = form.querySelectorAll('[data-source-checkbox]:checked').length;
+    if (countEl.textContent && /\d+/.test(countEl.textContent)) {
+      countEl.textContent = countEl.textContent.replace(/\d+/, String(n));
+    } else {
+      countEl.textContent = String(n);
+    }
+  };
+  form.addEventListener('change', (e) => {
+    if (e.target && e.target.matches('[data-source-checkbox]')) update();
+  });
+}
+
+const runBox = document.querySelector('[data-qs-search-run]');
+if (runBox) {
+  const url = runBox.getAttribute('data-state-url');
+  const sourcesEl = runBox.querySelector('[data-qs-sources]');
+  const jobsEl = runBox.querySelector('[data-qs-jobs]');
+  const prog = runBox.querySelector('progress');
+  const poll = async () => {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) { window.location.reload(); return; }
+      const s = await r.json();
+      if (s.stage === 'done' || s.stage === 'error') { window.location.reload(); return; }
+      if (sourcesEl) sourcesEl.textContent = s.sourcesTotal !== null ? s.sourcesDone + ' / ' + s.sourcesTotal : String(s.sourcesDone);
+      if (jobsEl) jobsEl.textContent = String(s.jobsFetched);
+      if (prog && s.sourcesTotal > 0) prog.value = Math.min(100, Math.round((s.sourcesDone / s.sourcesTotal) * 100));
+    } catch {}
+    setTimeout(poll, 1000);
+  };
+  setTimeout(poll, 1000);
+}
 `;

@@ -7,43 +7,29 @@
 import { dismissedReasons, filteredReasons, funnelCounts, reasonsText } from '../funnel';
 import { t } from '../i18n/t';
 
-// Who you are comes before the test search, then where you look and on what
-// terms, then the achievements a resume may claim (Career Master, ADR 1039):
-// the search then asks the boards where the profile hunts, and nothing is
-// fetched for a search nobody set up. The routine — when the search runs and
-// how matches arrive — comes last, once there is something to be told about.
-export const WELCOME_STEPS = ['ai', 'profile', 'place', 'career', 'search', 'sources', 'matches', 'routine'] as const;
+// Guided Quick Start: four focused steps that bring a nontechnical user to
+// real jobs without requiring an AI key, resume, or terminal commands.
+export const WELCOME_STEPS = ['profile', 'place', 'sources', 'search'] as const;
 export type WelcomeStep = (typeof WELCOME_STEPS)[number];
 
 /**
- * The steps a person may skip for good: the search runs without any of them
- * (it looks anywhere, the resume side reads the resume alone, and the default
- * schedule searches every hour and alerts at once). Skipping one is
- * stored (AppSettings.welcomeSkipped) and counts as done. Every other step's
- * Skip only moves on, and the step stays open.
+ * Steps a person may skip for good: location (searches anywhere/worldwide)
+ * and sources (when they want to skip directly to the app). Skipping is
+ * stored in AppSettings.welcomeSkipped and counts as done.
  */
-export const SKIPPABLE_STEPS = ['place', 'career', 'routine'] as const satisfies readonly WelcomeStep[];
+export const SKIPPABLE_STEPS = ['place', 'sources'] as const satisfies readonly WelcomeStep[];
 export type SkippableStep = (typeof SKIPPABLE_STEPS)[number];
 
 export function isSkippable(step: unknown): step is SkippableStep {
   return typeof step === 'string' && (SKIPPABLE_STEPS as readonly string[]).includes(step);
 }
 
-/** How many achievements the career step asks the person to confirm. */
-export const CAREER_GOAL = 3;
-/** The Career Master kinds the step offers: what a resume bullet claims (career/model.ts:ITEM_KINDS). */
-export const CAREER_STEP_KINDS = ['achievement', 'metric', 'project'] as const;
-
-/** About how long each step takes a first-time user, in minutes — the figure the progress line adds up. */
-export const STEP_MINUTES = {
-  ai: 2,
-  profile: 2,
-  place: 2,
-  career: 3,
-  search: 2,
+/** About how long each step takes a first-time user, in minutes. */
+const STEP_MINUTES = {
+  profile: 1,
+  place: 1,
   sources: 1,
-  matches: 2,
-  routine: 1,
+  search: 1,
 } as const satisfies Record<WelcomeStep, number>;
 
 /** A step's place in the wizard, from 1. */
@@ -80,25 +66,25 @@ export function setupProgress(steps: readonly { key: WelcomeStep; done: boolean 
 }
 
 export interface WelcomeFacts {
-  /** At least one AI engine probes usable on this host. */
+  /** At least one AI engine probes usable on this host (optional in Quick Start). */
   aiReady: boolean;
   jobCount: number;
-  /** The active profile lists a required stack or role types (issue #50). */
+  /** At least one search run was attempted (even if 0 jobs matched). */
+  searchAttempted: boolean;
+  /** The active profile lists target job titles or required stack. */
   profileReady: boolean;
   /** The primary search says where the candidate lives, or where it hunts (ADR 0032, 0033). */
   placeSet: boolean;
-  /** Career Master items the person confirmed that are achieved results (career/model.ts:usableAsResumeFact). */
+  /** Active sources count. */
+  sourcesOn: number;
+  /** Career Master confirmed achievements (kept for compatibility). */
   confirmedAchievements: number;
-  /** Achieved-result drafts still waiting for the person's word. */
-  achievementsWaiting: number;
   /** The person saved a schedule (AppSettings.schedule is no longer NULL, user-schedule.ts). */
   routineSet: boolean;
   /** Steps the person skipped for good (only SKIPPABLE_STEPS count). */
   skipped: readonly string[];
   /** Jobs that carry a match score. */
   scoredCount: number;
-  /** Sources that fit the running searches and are not on yet (#148). */
-  sourcesWaiting: number;
   setupCompletedAt: Date | null;
 }
 
@@ -113,41 +99,41 @@ export function placeSet(
   return profile.residence !== null || profile.countries.length > 0 || profile.regions.length > 0;
 }
 
-/**
- * The career step is done at CAREER_GOAL confirmed achievements, or with at
- * least one once nothing achieved is left to confirm (a short career source).
- */
-export function careerDone(f: Pick<WelcomeFacts, 'confirmedAchievements' | 'achievementsWaiting'>): boolean {
-  return f.confirmedAchievements >= CAREER_GOAL || (f.confirmedAchievements > 0 && f.achievementsWaiting === 0);
-}
-
 export function stepDone(step: WelcomeStep, f: WelcomeFacts): boolean {
   if (isSkippable(step) && f.skipped.includes(step)) return true;
   switch (step) {
-    case 'ai':
-      return f.aiReady;
-    case 'search':
-      return f.jobCount > 0;
     case 'profile':
       return f.profileReady;
     case 'place':
       return f.placeSet;
-    case 'career':
-      return careerDone(f);
     case 'sources':
-      // Skippable: a US search has nothing to add, and a user who went on to
-      // score matches has passed it — neither should be nagged about it.
-      return f.sourcesWaiting === 0 || f.scoredCount > 0;
-    case 'matches':
-      return f.scoredCount > 0;
-    case 'routine':
-      return f.routineSet;
+      return f.searchAttempted;
+    case 'search':
+      return f.searchAttempted;
   }
 }
 
-/** The first step still to do — null once every step is done. */
+/**
+ * True when a CronRun stats object represents a completed onboarding search
+ * (not an unrelated manual search, not cancelled, and not a total failure).
+ */
+export function isCompletedOnboardingSearch(stats: unknown): boolean {
+  if (!stats || typeof stats !== 'object') return false;
+  const s = stats as Record<string, unknown>;
+  if (s.onboarding !== true) return false;
+  if (s.aborted === 1 || s.reason === 'cancelled') return false;
+  const sources = typeof s.sources === 'number' ? s.sources : 0;
+  const failed = typeof s.sourcesFailed === 'number' ? s.sourcesFailed : 0;
+  const fetched = typeof s.fetched === 'number' ? s.fetched : 0;
+  if (sources > 0 && failed >= sources && fetched === 0) return false;
+  return typeof s.fetched === 'number';
+}
+
+/** The first step still to do — stays on 'search' until setupCompletedAt is set so a restart before choosing a schedule resumes Screen 4. */
 export function currentStep(f: WelcomeFacts): WelcomeStep | null {
-  return WELCOME_STEPS.find((s) => !stepDone(s, f)) ?? null;
+  const undone = WELCOME_STEPS.find((s) => !stepDone(s, f)) ?? null;
+  if (undone !== null) return undone;
+  return f.setupCompletedAt === null ? 'search' : null;
 }
 
 /** `/` sends a fresh install to /welcome until the wizard finishes or is skipped. */

@@ -3,6 +3,7 @@ import { logger } from '../logger';
 import { prisma } from '../db';
 import { sleep } from '../http';
 import { fetchOne } from '../fetchers/index';
+import { editedFields, readManualEdits } from '../jobs/manual-edits';
 
 /*
  * One-shot repair: re-pull every board that has stored jobs and update the
@@ -36,7 +37,7 @@ async function main(): Promise<void> {
       fetched += fresh.length;
       const stored = await prisma.job.findMany({
         where: { companyId: company.id },
-        select: { id: true, externalId: true, description: true },
+        select: { id: true, externalId: true, description: true, manualEdits: true },
       });
       const byExternalId = new Map(stored.map((j) => [j.externalId, j]));
 
@@ -46,6 +47,8 @@ async function main(): Promise<void> {
         if (!row || job.description.length === 0) continue;
         matched++;
         if (row.description === job.description) continue;
+        // A description the person corrected (ADR 1076) is theirs: a re-pull never writes over it.
+        if (editedFields(readManualEdits(row.manualEdits)).includes('description')) continue;
         updated++;
         companyUpdated++;
         if (!DRY_RUN) {

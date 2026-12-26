@@ -1897,7 +1897,7 @@ async function companyStates(): Promise<CompanyState[]> {
 /**
  * The live incident's conditions: an IL profile, three active Comeet pilot
  * boards, fewer than five active vendor boards, two inactive rows (one with
- * manualOverride), and the 140 il-product catalog entries absent from Company.
+ * manualOverride), and the 84 il-product catalog entries absent from Company.
  */
 async function seedingFixture(): Promise<{ profileId: number; seededIds: number[] }> {
   await prisma.appSettings.upsert({
@@ -1941,7 +1941,7 @@ async function seedingFixture(): Promise<{ profileId: number; seededIds: number[
 
 async function runSeedingChecks(): Promise<void> {
   const catalogIl = companiesInSegments(['il-product']);
-  assert.equal(catalogIl.length, 140, 'the catalog must carry the 140 il-product entries');
+  assert.equal(catalogIl.length, 84, 'the catalog must carry the 84 il-product entries');
   const catalogKeys = new Set(catalogIl.map((e) => `${e.atsType}:${e.atsToken}`));
 
   const { profileId, seededIds } = await seedingFixture();

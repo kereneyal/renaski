@@ -36,8 +36,11 @@ test('every Windows library is a component with the version it states, and a tex
   const of = (ref: string) => inv.components.find((c) => c.ref === ref);
   assert.deepEqual(inv.unclaimed, []);
   assert.ok(of('native:openssl@3.5.9')!.licenseFiles.length > 0);
-  // The record's libiconv (1.19) and ICU (68.2) are the macOS ones: 1.15 and 67.1 get neither text nor source from them.
-  for (const ref of ['native:libiconv@1.15', 'native:libintl@0.19.8', 'native:icu@67.1']) {
+  // ICU 67.1 has a record of its own; the macOS record (68.2) is not borrowed for it.
+  assert.deepEqual(of('native:icu@67.1')!.licenseFiles, ['@third-party/licenses/icu-67.txt']);
+  assert.ok(!inv.findings.some((f) => f.component === 'native:icu@67.1'));
+  // The record's libiconv (1.19) is the macOS one: 1.15 gets neither text nor source from it.
+  for (const ref of ['native:libiconv@1.15', 'native:libintl@0.19.8']) {
     assert.deepEqual(of(ref)!.licenseFiles, [], ref);
     assert.ok(inv.findings.some((f) => f.level === 'blocker' && f.code === 'native-license-text-missing' && f.component === ref), ref);
   }
@@ -45,6 +48,8 @@ test('every Windows library is a component with the version it states, and a tex
   assert.ok(inv.findings.some((f) => f.code === 'open-clean-windows-acceptance' && f.level === 'blocker'));
   const notices = buildWindowsNotices(inv, () => null).text;
   assert.match(notices, /GNU libiconv 1\.15: .*NOT ON RECORD/);
+  assert.match(notices, /^RENASKI APPLICATION ICON: the owner's rights notice is NOT ON RECORD/m);
+  assert.match(buildWindowsNotices(inv, () => null, 'ICON SECTION').text, /^ICON SECTION\n/m);
   assert.doesNotMatch(notices, /codesign|ditto/);
 });
 

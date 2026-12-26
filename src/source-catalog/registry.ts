@@ -1,5 +1,5 @@
 import { ADZUNA_MARKETS } from '../fetchers/adzuna';
-import { CATALOG } from '../starter-packs/catalog';
+import { CATALOG, RETIRED } from '../starter-packs/catalog';
 import type { SourceDefinition } from './model';
 
 /*
@@ -211,6 +211,8 @@ function pack(segment: string, spec: Omit<Spec, 'queryCapability' | 'remoteEligi
 }
 
 const CATALOG_CHECK = '2026-09-05';
+/** The board check of docs/source-catalog/board-check-2026-12-24.md. */
+const BOARD_CHECK = '2026-12-24';
 
 export const PACK_DEFINITIONS: Readonly<Record<string, SourceDefinition>> = {
   'php-laravel': pack('php-laravel', { coverage: 'WORLDWIDE', remoteEligible: true, evidence: 'inferred', lastVerifiedAt: CATALOG_CHECK }),
@@ -218,7 +220,13 @@ export const PACK_DEFINITIONS: Readonly<Record<string, SourceDefinition>> = {
   'js-product': pack('js-product', { coverage: 'WORLDWIDE', remoteEligible: true, evidence: 'inferred', lastVerifiedAt: CATALOG_CHECK }),
   'remote-first': pack('remote-first', { coverage: 'REMOTE_WORLDWIDE', remoteEligible: true, remoteOnly: true, evidence: 'vendor_declared', lastVerifiedAt: CATALOG_CHECK }),
   'ua-friendly': pack('ua-friendly', { coverage: 'COUNTRIES', countries: ['UA'], remoteEligible: true, evidence: 'vendor_declared', lastVerifiedAt: CATALOG_CHECK }),
-  'us-product': pack('us-product', { coverage: 'COUNTRIES', countries: ['US'], evidence: 'vendor_declared', lastVerifiedAt: CATALOG_CHECK }),
+  'us-product': pack('us-product', {
+    coverage: 'COUNTRIES',
+    countries: ['US'],
+    evidence: 'verified',
+    lastVerifiedAt: BOARD_CHECK,
+    note: 'Read through each public ATS API on 2026-12-24 (scripts/board-check-once.ts): 88 of 90 boards were named for the company and listed roles in the United States. Wikimedia listed none placed there; Scribd\'s postings did not name it.',
+  }),
   'eu-product': pack('eu-product', { coverage: 'REGIONS', regions: ['EUROPE'], evidence: 'vendor_declared', lastVerifiedAt: CATALOG_CHECK }),
   'il-product': pack('il-product', {
     coverage: 'COUNTRIES',
@@ -230,7 +238,9 @@ export const PACK_DEFINITIONS: Readonly<Record<string, SourceDefinition>> = {
 };
 
 const byKey = new Map(DEFINITIONS.map((d) => [d.catalogKey, d]));
-const packCompanies = new Map(CATALOG.companies.map((c) => [`${c.atsType}:${c.atsToken}`, c.segment]));
+// A board retired from the catalog still names its pack: a row added from it
+// keeps the definition it had, and nothing about it is switched by the removal.
+const packCompanies = new Map([...RETIRED, ...CATALOG.companies].map((c) => [`${c.atsType}:${c.atsToken}`, c.segment]));
 
 /** What a type holds when the person brings it: nothing here can speak for it. */
 const USER_TYPES: ReadonlySet<string> = new Set(['FEED', 'CAREER_PAGE', 'BROWSER_PAGE', 'FOLDER', 'IMPORT', 'MANUAL']);

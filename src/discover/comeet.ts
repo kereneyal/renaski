@@ -27,7 +27,8 @@ export interface ComeetPilotEmployer {
 }
 
 /**
- * Vetted 8-employer Israeli product pilot allowlist.
+ * Vetted Israeli product pilot allowlist: 8 employers, then 4 more on 2026-12-24
+ * (docs/source-catalog/comeet-check-2026-12-24.md).
  * Each entry was independently verified against its public Comeet careers-api endpoint
  * and employer-owned careers domain. Comeet remains globally disabled by default.
  */
@@ -40,6 +41,12 @@ export const COMEET_PILOT_ALLOWLIST: readonly ComeetPilotEmployer[] = [
   { name: 'Alice', domain: 'alice.io', boardToken: 'D5.005::5D51D29347D2EA828D3347DBAA2EA85D522FE', segment: 'il-product' },
   { name: 'Altair Semiconductor', domain: 'altairsemi.com', boardToken: '88.003::88333123B95110644188833B9519894C9B4418', segment: 'il-product' },
   { name: 'Artlist', domain: 'artlistjobs.io', boardToken: '85.003::5831B8F2C185832C182C181B8F319BB061089', segment: 'il-product' },
+  // 2026-12-24: published on each employer's own careers page, the board's
+  // company_name is the employer's, and it lists roles in Israel.
+  { name: 'Earnix', domain: 'earnix.com', boardToken: '93.00B::39B1207AD1AD1736736120739B193D736', segment: 'il-product' },
+  { name: 'Global-e', domain: 'global-e.com', boardToken: '62.002::262988131015727264C41572E4C10AE10AE', segment: 'il-product' },
+  { name: 'Port', domain: 'port.io', boardToken: '59.004::954414C02550414C4AA01BFC12A81BFC2550', segment: 'il-product' },
+  { name: 'Checkmarx', domain: 'checkmarx.com', boardToken: 'C0.008::C8320190002581902584B0708', segment: 'il-product' },
 ];
 
 const PILOT_TOKEN_SET = new Set(COMEET_PILOT_ALLOWLIST.map((e) => e.boardToken));

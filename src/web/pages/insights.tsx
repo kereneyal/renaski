@@ -1,3 +1,4 @@
+import type { LocalFeedbackSummary } from '../../telemetry/feedback';
 /** @jsxImportSource hono/jsx */
 import type { FC } from 'hono/jsx';
 import type { JobStatus } from '../../generated/prisma/client';
@@ -223,6 +224,7 @@ export const InsightsPage: FC<{
   byCompany: Breakdown;
   statuses: StatusRow[];
   stages: (StageRow & { label: string })[];
+  feedbackSummary?: LocalFeedbackSummary;
 }> = (p) => (
   <Layout title={t('insights.title')} active="insights">
     <PageHeader title={t('insights.title')} meta={dayLabel(p.today)}>
@@ -242,6 +244,21 @@ export const InsightsPage: FC<{
       <BreakdownCard title={t('insights.bySource')} first={t('insights.col.source')} data={p.bySource} info={t('insights.bySourceInfo')} />
       <BreakdownCard title={t('insights.byCompany')} first={t('common.company')} data={p.byCompany} info={t('insights.byCompanyInfo')} />
       <StatusCard statuses={p.statuses} stages={p.stages} />
+      {p.feedbackSummary && (
+        <Card>
+          <CardHeader title={t('insights.feedback.title')} />
+          {p.feedbackSummary.totalRated === 0 ? (
+            <Hint>{t('insights.feedback.empty')}</Hint>
+          ) : (
+            <p class="text-note text-ink">
+              {t('insights.feedback.summary', {
+                count: p.feedbackSummary.totalRated,
+                avg: p.feedbackSummary.averageRating ?? 0,
+              })}
+            </p>
+          )}
+        </Card>
+      )}
       <Hint>{t('insights.localOnly')}</Hint>
     </div>
   </Layout>

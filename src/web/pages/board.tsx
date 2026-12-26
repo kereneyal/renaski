@@ -4,18 +4,26 @@ import { Layout } from '../layout';
 import { ActionForm, Badge, Button, Checkbox, ConfirmAction, Empty, FitBadge, Flash, Hint, Input, PageHeader, StatusBadge } from '../ui';
 import type { FlashMessage } from '../flash';
 import { formatPostedShort } from '../format';
-import { boardHref, boardMoves, columnStatus, isAppliedColumn, type BoardColumnKey, type BoardFilters } from '../jobs-board';
-import { columnLabel } from '../board-labels';
+import { boardHref, boardMoves, columnStatus, isAppliedColumn, type BoardColumnKey, type BoardFilters, type BoardLaneKey, type EndedOutcome } from '../jobs-board';
+import { columnLabel, laneLabel, outcomeLabel } from '../board-labels';
 import { daysSince } from '../no-response';
 import { t } from '../../i18n/t';
 
 export interface BoardCard {
   id: number;
+  /** The column the card stands in: its moves start here, whatever lane draws it. */
+  from: BoardColumnKey;
+  /** In Ended: what ended the process, shown as its badge. */
+  outcome: EndedOutcome | null;
   /** All grouped IDs when this card represents multi-location or duplicate postings. */
   groupedIds?: number[];
   title: string;
   company: string;
   fitScore: number | null;
+  /** ADR 1076: the score predates a correction of the posting. */
+  scoreStale: boolean;
+  /** ADR 1078: why the posting's place is unverified for every running search; null when it is not. */
+  placeUnverified: string | null;
   /** Other rows of this same job, hidden from the board. */
   copies: number;
   /** The applications board's column, worded; null when the job holds no stage. */
@@ -27,7 +35,7 @@ export interface BoardCard {
 }
 
 export interface BoardColumn {
-  column: BoardColumnKey;
+  lane: BoardLaneKey;
   total: number;
   cards: BoardCard[];
 }
@@ -100,7 +108,8 @@ const NoResponseAsk: FC<{ card: BoardCard; back: string }> = ({ card, back }) =>
   </div>
 );
 
-const Card: FC<{ card: BoardCard; from: BoardColumnKey; back: string; work: readonly string[]; now: Date }> = ({ card, from, back, work, now }) => {
+const Card: FC<{ card: BoardCard; back: string; work: readonly string[]; now: Date }> = ({ card, back, work, now }) => {
+  const from = card.from;
   const actionable = from === 'NEW' || from === 'ALERTED' || from === 'SAVED';
   return (
     <li class="rounded-md border border-line bg-surface-raised shadow-sm" data-job-id={card.id} data-status={from}>
@@ -126,10 +135,15 @@ const Card: FC<{ card: BoardCard; from: BoardColumnKey; back: string; work: read
             </div>
             <div class="mt-2 flex items-center justify-between gap-2">
               <span class="flex flex-wrap items-center gap-1">
-                {card.stage && <Badge tone="info">{card.stage}</Badge>}
+                {card.outcome ? <Badge tone={card.outcome === 'OFFER_ACCEPTED' ? 'ok' : 'neutral'}>{outcomeLabel(card.outcome)}</Badge> : card.stage && <Badge tone="info">{card.stage}</Badge>}
                 {card.copies > 0 && <Badge>{t('board.alsoListed', { n: card.copies })}</Badge>}
+                {card.placeUnverified !== null && (
+                  <span title={card.placeUnverified} data-place-unverified="1">
+                    <Badge tone="warn">{t('job.placeUnverified.badge')}</Badge>
+                  </span>
+                )}
               </span>
-              <FitBadge score={card.fitScore} />
+              <FitBadge score={card.fitScore} stale={card.scoreStale} />
             </div>
             <Since since={card.since} now={now} />
           </a>
@@ -139,6 +153,13 @@ const Card: FC<{ card: BoardCard; from: BoardColumnKey; back: string; work: read
       <Moves card={card} from={from} back={back} work={work} />
     </li>
   );
+};
+
+/** A lane's name: a job status as its badge, an applied summary or Ended in words. */
+const LaneHeading: FC<{ lane: BoardLaneKey }> = ({ lane }) => {
+  if (lane === 'ENDED') return <Badge tone="neutral">{laneLabel(lane)}</Badge>;
+  if (isAppliedColumn(lane) && lane !== 'APPLIED') return <Badge tone="info">{columnLabel(lane)}</Badge>;
+  return <StatusBadge status={columnStatus(lane)} />;
 };
 
 /** ADR 1031: every job by its status, the moves each card may make, and its case file one press away. */
@@ -163,8 +184,8 @@ export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; work
         <Checkbox name="tracked" value="1" checked={filters.tracked}>
           {t('board.filter.tracked')}
         </Checkbox>
-        <Checkbox name="ended" value="1" checked={filters.ended}>
-          {t('board.filter.ended')}
+        <Checkbox name="hideEnded" value="1" checked={!filters.ended}>
+          {t('board.filter.hideEnded')}
         </Checkbox>
         <Checkbox name="dismissed" value="1" checked={filters.dismissed}>
           {t('board.filter.dismissed')}
@@ -229,25 +250,32 @@ export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; work
           </div>
         </form>
       )}
+      {!filters.ended && (
+        <p class="mb-3 text-note">
+          <a href={boardHref({ ...filters, ended: true })} class="text-accent hover:underline">
+            {t('board.filter.ended')}
+          </a>
+        </p>
+      )}
       {empty ? (
         <Empty title={t('board.empty')}>{t('board.emptyBody')}</Empty>
       ) : (
         <div class="flex gap-4 overflow-x-auto pb-2">
           {columns.map((col) => (
-            <section class="flex w-72 shrink-0 flex-col gap-2" aria-label={columnLabel(col.column)}>
+            <section class="flex w-72 shrink-0 flex-col gap-2" aria-label={laneLabel(col.lane)} data-lane={col.lane}>
               <h2 class="flex items-center justify-between gap-2 text-entity text-ink">
-                {isAppliedColumn(col.column) && col.column !== 'APPLIED' ? <Badge tone="info">{columnLabel(col.column)}</Badge> : <StatusBadge status={columnStatus(col.column)} />}
+                <LaneHeading lane={col.lane} />
                 <div class="flex items-center gap-2">
-                  {col.cards.length > 0 && (col.column === 'NEW' || col.column === 'ALERTED' || col.column === 'SAVED') && (
+                  {col.cards.length > 0 && (col.lane === 'NEW' || col.lane === 'ALERTED' || col.lane === 'SAVED') && (
                     <button
                       type="button"
                       class="text-meta text-accent hover:underline cursor-pointer"
-                      data-column-status={col.column}
+                      data-column-status={col.lane}
                     >
                       {t('board.bulk.selectAll')}
                     </button>
                   )}
-                  <span class="text-meta text-ink-muted">{col.total}</span>
+                  <span class="text-meta text-ink-muted" aria-label={t('board.laneCount', { n: col.total })}>{col.total}</span>
                 </div>
               </h2>
               {col.cards.length === 0 ? (
@@ -257,12 +285,12 @@ export const BoardPage: FC<{ columns: BoardColumn[]; filters: BoardFilters; work
               ) : (
                 <ul class="flex flex-col gap-2">
                   {col.cards.map((card) => (
-                    <Card card={card} from={col.column} back={back} work={work} now={now} />
+                    <Card card={card} back={back} work={work} now={now} />
                   ))}
                 </ul>
               )}
               {col.total > col.cards.length && (
-                <a href={`/jobs?status=${columnStatus(col.column)}`} class="text-note text-accent hover:underline">
+                <a href={`/jobs?status=${col.lane === 'ENDED' ? 'APPLIED' : columnStatus(col.lane)}`} class="text-note text-accent hover:underline">
                   {t('board.more', { count: col.total - col.cards.length })}
                 </a>
               )}

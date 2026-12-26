@@ -138,8 +138,10 @@ export interface ImportPreviewProps {
   columns: string[];
   mapped: MappedRows;
   counts: PreviewCounts;
-  /** False while fetching is paused: the rows are stored unscored. */
+  /** False while fetching is paused or automatic AI scoring is off: the rows are stored unscored. */
   scoring: boolean;
+  /** ADR 1079: search is on and automatic scoring is off, so that, not a pause, is why. */
+  autoScoringOff?: boolean;
   searches: { running: number; usable: number };
   /** The cost sentence for the scoring calls; '' when none would be made. */
   cost: string;
@@ -172,7 +174,7 @@ function blocker({ stash, mapped, counts, scoring, searches }: ImportPreviewProp
 }
 
 export const JobImportPreviewPage: FC<ImportPreviewProps> = (props) => {
-  const { stash, columns, mapped, counts, scoring, cost, sends, flash } = props;
+  const { stash, columns, mapped, counts, scoring, autoScoringOff = false, cost, sends, flash } = props;
   const action = `/jobs/import/${stash.id}`;
   const dropped = DROP_REASONS.filter((r) => mapped.dropped[r] > 0).map((r) => t(DROPPED_AS[r], { n: mapped.dropped[r] }));
   if (mapped.repeated > 0) dropped.push(t('import.dropped.repeated', { n: mapped.repeated }));
@@ -226,7 +228,7 @@ export const JobImportPreviewPage: FC<ImportPreviewProps> = (props) => {
             {counts.stored > 0 && <li>{t('import.preview.stored', { n: counts.stored, source: stash.source.name })}</li>}
             <li>{t('import.preview.passing', { fresh, passing: counts.passing, turnedAway: counts.turnedAway })}</li>
             {stash.mapping.employer === null && counts.passing > 0 && <li>{t('import.noCompanyColumn')}</li>}
-            {counts.passing > 0 && <li>{scoring ? `${t('import.preview.cost', { n: counts.passing })} ${cost}` : `${t('import.preview.paused')} ${t('fetchSummary.scoreLater')}`}</li>}
+            {counts.passing > 0 && <li>{scoring ? `${t('import.preview.cost', { n: counts.passing })} ${cost}` : `${t(autoScoringOff ? 'scoring.autoOff.stored' : 'import.preview.paused')} ${t('fetchSummary.scoreLater')}`}</li>}
             {/* The import holds the one fetch lock while it scores (ADR 0062): said before the press, not found out an hour later (#397). */}
             {scoring && counts.passing > 0 && <li>{t('import.preview.searchWaits')}</li>}
             {mapped.thin > 0 && <li>{t('import.preview.thin', { n: mapped.thin })}</li>}

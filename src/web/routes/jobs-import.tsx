@@ -1,4 +1,5 @@
 /** @jsxImportSource hono/jsx */
+import { mayScoreAutomatically } from '../../jobs/scoring-decision';
 import { AtsType, JobStatus, type Prisma } from '../../generated/prisma/client';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -174,7 +175,7 @@ async function previewFacts(stash: ImportStash) {
     stash.source.id === null ? new Set<string>() : knownIds(stash.source.id, mapped.jobs.map((j) => j.externalId)),
   ]);
   // The roster the import itself will ask (process-jobs.ts): blank searches judge nothing once scoring is on.
-  const scoring = settings.fetchingEnabled;
+  const scoring = mayScoreAutomatically(settings);
   const roster = scoring ? active.filter((p) => !isBlankProfile(p)) : active;
   // The employer gate as the tick applies it: these rows always name their own employer, or nobody (ADR 0056).
   const turnsAway = (job: (typeof mapped.jobs)[number]): boolean => employerGate(hiringKey(job.employer, stash.source.name, true), employers) !== null;
@@ -191,13 +192,13 @@ async function previewFacts(stash: ImportStash) {
         packFit: packSettings.minFit,
       }
     : null;
-  return { mapped, counts, scoring, searches: { running: active.length, usable: roster.length }, sends };
+  return { mapped, counts, scoring, autoScoringOff: settings.fetchingEnabled && !settings.autoScoring, searches: { running: active.length, usable: roster.length }, sends };
 }
 
 jobsImportRoute.get('/jobs/import/:token', async (c) => {
   const stash = getImport(c.req.param('token'));
   if (!stash) return flashRedirect('/jobs/import', 'err', t(GONE));
-  const { mapped, counts, scoring, searches, sends } = await previewFacts(stash);
+  const { mapped, counts, scoring, autoScoringOff, searches, sends } = await previewFacts(stash);
   return c.html(
     <JobImportPreviewPage
       stash={stash}
@@ -205,6 +206,7 @@ jobsImportRoute.get('/jobs/import/:token', async (c) => {
       mapped={mapped}
       counts={counts}
       scoring={scoring}
+      autoScoringOff={autoScoringOff}
       searches={searches}
       sends={sends}
       cost={scoring && counts.passing > 0 ? await spendHint('classifier') : ''}
@@ -285,13 +287,13 @@ jobsImportRoute.post('/jobs/import/:token', async (c) => {
 
   const jobs = mapped.jobs.map((job) => ({ ...job, companyId: source.id }));
 
-  const { fetchingEnabled } = await getSettings();
+  const scoringOn = mayScoreAutomatically(await getSettings());
   const { run, joined } = claimRun(key, {
     steps: ['import'],
     jobTitle: stash.fileName,
     resumeName: source.name,
     heading: { running: t('import.run.running'), failed: t('import.run.failed') },
-    subtitle: t('import.run.subtitle', { n: jobs.length, file: stash.fileName, source: source.name, paused: fetchingEnabled ? 'no' : 'yes' }),
+    subtitle: t('import.run.subtitle', { n: jobs.length, file: stash.fileName, source: source.name, paused: scoringOn ? 'no' : 'yes' }),
     backUrl: back,
     backLabel: t('import.run.back'),
     keepMs: IMPORT_RUN_KEEP_MS,

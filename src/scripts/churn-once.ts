@@ -16,6 +16,7 @@
  * Spends AI and writes draft rows, which it deletes at the end unless --keep.
  * Hand-run, never CI.
  */
+import './measure-guard'; // writes rows and spends AI: a database proven disposable only (ADR 1077, incident 2026-12-20)
 import { prisma } from '../db';
 import { appliedWording, rewritesOfApplied } from '../resume/applied';
 import { briefForPosting } from '../resume/brief';

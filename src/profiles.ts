@@ -7,6 +7,7 @@ import type { WorkplaceCode } from './location';
 import type { RelocationCode } from './eligibility';
 import { SETTINGS_ID, withGlobalWriteLock } from './settings';
 import type { PriorityRule } from './priority-rules';
+import type { TitleMatching } from './job-titles/gate';
 
 /** A stale id: the search was deleted, most often from another tab. The sentence reaches the flash. */
 const searchGone = (): Error => new Error(t('settingsRoute.search.gone'));
@@ -37,6 +38,13 @@ export interface ProfileInput {
   minSalaryPeriod: string;
   /** Phrases that turn a posting away before any AI, title or text (ADR 1008). */
   dealBreakers: string[];
+  /** Job title matching and the catalog titles picked (job-titles/gate.ts). */
+  titleMatching: TitleMatching;
+  titleIds: string[];
+  titleVariationsOff: string[];
+  titleVariationsOn: string[];
+  titleVariationsExtra: string[];
+  titleCatalogVersion: number;
   minFitScore: number;
   notificationTargetId: number | null;
   /** The resume this search hunts with; null = pick by skill overlap. */
@@ -69,6 +77,13 @@ export function blankProfileInput(): ProfileInput {
     minSalaryCurrency: 'USD',
     minSalaryPeriod: 'year',
     dealBreakers: [],
+    // A new search starts on the recommended mode; one saved before the catalog stays flexible (the column's default).
+    titleMatching: 'strict',
+    titleIds: [],
+    titleVariationsOff: [],
+    titleVariationsOn: [],
+    titleVariationsExtra: [],
+    titleCatalogVersion: 0,
     minFitScore: 70,
     notificationTargetId: null,
     resumeId: null,

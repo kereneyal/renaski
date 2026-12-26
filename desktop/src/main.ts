@@ -1,5 +1,5 @@
 import { setWindowsIdentity, watchWindowsStops, windowsKey } from './windows';
-import { keyMessage } from '../../src/secrets/master-key';
+import { answerKeyRequests } from '../../src/secrets/master-key';
 import { ALREADY_RUNNING_MESSAGE, windowsExitAction, type StopWatch } from '../../src/desktop-shell/stop-watch';
 import { isLauncherMessage } from '../../src/local/supervise';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -319,7 +319,8 @@ function startLauncher(key?: Buffer): void {
   // The launcher's only argument is `start`; the token comes back over this IPC channel.
   const child = fork(LAUNCHER, ['start'], { cwd: ROOT, env, execPath: process.execPath, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   launcher = child;
-  if (key) child.send(keyMessage(key));
+  // The launcher asks for the key; it is answered with it, or told at once that there is none.
+  answerKeyRequests(child, key, 'launcher');
   (globalThis as { __renaskiLauncherPid?: number }).__renaskiLauncherPid = child.pid;
   child.stdout?.on('data', (chunk: Buffer) => {
     logFile?.write(chunk);

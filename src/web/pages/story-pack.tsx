@@ -21,6 +21,7 @@ import { HiringBriefCard } from './hiring-brief';
 import { CompetencyChips, competencyName } from './story-bank';
 import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/catalog';
+import { FeedbackWidget } from './feedback-widget';
 
 /*
  * The interview story pack page (ADR 1057). Four cards in the order the work
@@ -547,7 +548,8 @@ export const StoryPackPage: FC<{
   versions: { id: number; version: number; createdAt: Date }[];
   hiringBrief: HiringBriefRecord | null;
   flash?: FlashMessage | null;
-}> = ({ context, pack, latestId, versions, hiringBrief, flash }) => {
+  feedbackAllowed?: boolean;
+}> = ({ context, pack, latestId, versions, hiringBrief, flash, feedbackAllowed = true }) => {
   const { round } = context;
   const chosen = new Set(pack?.pack.stories.map((s) => s.storyId) ?? []);
   return (
@@ -571,7 +573,15 @@ export const StoryPackPage: FC<{
       <HiringBriefCard roundId={round.id} record={hiringBrief} language={context.language} evidence={context.evidence} />
       <RecommendCard ctx={context} chosen={chosen} />
       {pack ? (
-        <PackCard pack={pack} ctx={context} latestId={latestId} versions={versions} />
+        <>
+          <PackCard pack={pack} ctx={context} latestId={latestId} versions={versions} />
+          <FeedbackWidget
+            artifactType="story"
+            artifactRefId={pack.id}
+            returnTo={`/interviews/${round.id}/stories`}
+            promptAllowed={feedbackAllowed}
+          />
+        </>
       ) : (
         <Card class="mb-5">
           <Empty bare title={t('storyPack.pack.none')}>

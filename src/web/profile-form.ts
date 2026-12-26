@@ -5,6 +5,7 @@ import type { MessageKey } from '../i18n/catalog';
 import { t } from '../i18n/t';
 import { isProfileWorkplace } from '../location';
 import { parsePriorityRulesText } from '../priority-rules';
+import { readTitleForm } from '../job-titles/form';
 import type { ProfileInput } from '../profiles';
 import { currencyOf, periodOf, salaryFloorUsd } from '../currency';
 import { parseLineList, parseTagList, toStringArray } from '../text-utils';
@@ -34,11 +35,13 @@ export function sentProfile(stored: Profile, form: Readonly<Record<string, unkno
   const salaryAmount = wholeNumber(text('minSalaryAmount')) ?? stored.minSalaryAmount;
   const salaryCurrency = form.minSalaryCurrency === undefined ? stored.minSalaryCurrency : currencyOf(text('minSalaryCurrency'));
   const salaryPeriod = form.minSalaryPeriod === undefined ? stored.minSalaryPeriod : periodOf(text('minSalaryPeriod'));
+  // The catalog titles and the matching mode, as sent (job-titles/form.ts): the target roles include their names.
+  const titles = readTitleForm(form, stored);
   // The compiler names this literal when the search gains a field: a refused save may not drop it.
   const input: ProfileInput = {
     name: text('name'),
     stackRequired: tags('stackRequired'),
-    roleTypes: tags('roleTypes'),
+    ...titles,
     stackNiceToHave: tags('stackNiceToHave'),
     stackExclude: tags('stackExclude'),
     notes: text('notes'),

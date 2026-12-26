@@ -77,6 +77,7 @@ const ALLOW_RULES: readonly AllowRule[] = [
     except: [
       { re: /\.map$/, why: 'source maps: debugging aid, not needed at runtime' },
       { re: /\.test\.js$/, why: 'compiled tests' },
+      { re: /^dist\/isolation\//, why: 'test isolation (ADR 1077): test and drill tooling, never part of the app' },
       { re: /(^|\/)fixtures\//, why: 'test fixtures' },
       { re: /^dist\/location-corpus\.json$/, why: 'a test corpus, read by tests only' },
       { re: /^dist\/tutorial-studio\//, why: 'the tutorial capture tool: a developer tool that names local paths' },

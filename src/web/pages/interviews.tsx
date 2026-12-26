@@ -17,6 +17,7 @@ import { t } from '../../i18n/t';
 import type { MessageKey } from '../../i18n/catalog';
 import { employerKey } from '../../employer';
 import { compareOfferToMarket, type CompanyCompSummary } from '../../compensation/model';
+import { FeedbackWidget } from './feedback-widget';
 
 /*
  * Interviews, STAR stories and offers on the dashboard (ADR 1016). The
@@ -210,7 +211,7 @@ const PREP_SECTION_LABEL: Record<PrepSection, MessageKey> = {
  * Career Master evidence. Likely questions and questions to ask are generated
  * prompts, kept in their own sections.
  */
-const PrepPack: FC<{ round: InterviewRound; prep: InterviewPrepRecord | null }> = ({ round, prep }) => (
+const PrepPack: FC<{ round: InterviewRound; prep: InterviewPrepRecord | null; feedbackAllowed?: boolean }> = ({ round, prep, feedbackAllowed = true }) => (
   <Card class="mt-5">
     <SectionTitle>{t('interviews.prep.title')}</SectionTitle>
     <p class="text-sm text-ink-muted" data-ui="hint">{t('interviews.prep.hint')}</p>
@@ -254,6 +255,12 @@ const PrepPack: FC<{ round: InterviewRound; prep: InterviewPrepRecord | null }> 
             size="sm"
           />
         </div>
+        <FeedbackWidget
+          artifactType="interview_prep"
+          artifactRefId={prep.id}
+          returnTo={`/interviews/${round.id}`}
+          promptAllowed={feedbackAllowed}
+        />
       </div>
     )}
   </Card>
@@ -444,7 +451,7 @@ const StoryPackLink: FC<{ round: InterviewRound; summary: StoryPackSummary | nul
   </Card>
 );
 
-export const RoundPage: FC<{ round: InterviewRound & { job: JobRef }; zone: string; followUp: FollowUpView; prep: InterviewPrepRecord | null; rehearsal: RehearsalView; actionCenter: PostInterviewActionCenter; storyPack: StoryPackSummary | null; verifiedStories: number; flash?: FlashMessage | null }> = ({ round, zone, followUp, prep, rehearsal, actionCenter, storyPack, verifiedStories, flash }) => (
+export const RoundPage: FC<{ round: InterviewRound & { job: JobRef }; zone: string; followUp: FollowUpView; prep: InterviewPrepRecord | null; rehearsal: RehearsalView; actionCenter: PostInterviewActionCenter; storyPack: StoryPackSummary | null; verifiedStories: number; flash?: FlashMessage | null; prepFeedbackAllowed?: boolean; debriefFeedbackAllowed?: boolean }> = ({ round, zone, followUp, prep, rehearsal, actionCenter, storyPack, verifiedStories, flash, prepFeedbackAllowed = true, debriefFeedbackAllowed = true }) => (
   <Layout title={round.name} titleIsData active="interviews">
     <PageHeader title={round.name} titleIsData back={{ href: '/interviews', label: t('interviews.title') }} meta={<OutcomeBadge outcome={round.outcome} />}>
       <a href={`/jobs/${round.job.id}`} class="hover:underline" translate="no" dir="auto">
@@ -504,8 +511,16 @@ export const RoundPage: FC<{ round: InterviewRound & { job: JobRef }; zone: stri
       </div>
     </Card>
     <ActionCenter round={round} view={actionCenter} />
+    {(round.feedback || round.questionsAsked || round.followUps) && (
+      <FeedbackWidget
+        artifactType="debrief"
+        artifactRefId={round.id}
+        returnTo={`/interviews/${round.id}`}
+        promptAllowed={debriefFeedbackAllowed}
+      />
+    )}
     <StoryPackLink round={round} summary={storyPack} verified={verifiedStories} />
-    <PrepPack round={round} prep={prep} />
+    <PrepPack round={round} prep={prep} feedbackAllowed={prepFeedbackAllowed} />
     <RehearsalCard round={round} rehearsal={rehearsal} />
     <FollowUpPlan round={round} followUp={followUp} />
   </Layout>
