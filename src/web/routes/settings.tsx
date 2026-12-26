@@ -35,6 +35,7 @@ import {
   setClassifierMode,
   setDisabledSources,
   setFetchingEnabled,
+  setAutoScoring,
   setPipelineStages,
   setSourceHealthAlerts,
   setSourceRollout,
@@ -180,6 +181,8 @@ import { foldersReadAgainHint } from '../folder-words-io';
 import type { Profile } from '../../generated/prisma/client';
 import { isSettingsTab, SettingsPage, type EngineServer, type ProfileDraftNotice, type SettingsProps, type SettingsTab, type SourceKeyRow } from '../pages/settings';
 import { profileFieldLabel, reclassifyQuestion, sentProfile } from '../profile-form';
+import { readTitleForm } from '../../job-titles/form';
+import { previewTitle, type TitlePreview } from '../../job-titles/preview';
 import { packSettingsFromForm, parsePackSettings, switchedOn } from '../../pack/settings';
 import { cancelQueuedAutoPacks } from '../../pack/store';
 import { sourceLabel } from '../source-names';
@@ -233,7 +236,12 @@ import { detectHardware } from '../../adaptive-ai/detect';
 import { modelMemoryBudgetGb, tierOf } from '../../adaptive-ai/hardware';
 import { recommendLocal } from '../../adaptive-ai/select';
 import { AdaptiveCheckPage } from '../pages/adaptive-ai';
-import { getAdaptiveAi, setAdaptiveAi } from '../../settings';
+import { getAdaptiveAi, getTelemetryConsent, setAdaptiveAi } from '../../settings';
+import { TELEMETRY_PURPOSES, type TelemetryPurpose } from '../../telemetry/consent';
+import { grantTelemetryPurpose, requestTelemetryPurposeDeletion, revokeTelemetryPurpose } from '../../telemetry/runtime';
+function safeReturnPath(raw: unknown, fallback: string): string {
+  return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : fallback;
+}
 
 /*
  * A flash that refuses says what it refused, what is safe and what to do next.
@@ -525,6 +533,7 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
     ),
     sourceKeyRows: sourceKeyRows(keys),
     fetchingEnabled: settings.fetchingEnabled,
+    autoScoring: settings.autoScoring,
     schedule: scheduleView,
     aiEngines: aiEngines.map((e) => ({ ...e, trial: trials.get(e.id) ?? null, misfits: e.enabled ? misfitsOf(e) : [] })),
     aiStatus,
@@ -582,7 +591,10 @@ async function loadSettingsProps(here: string, tab: SettingsTab) {
 settingsRoute.get('/settings', async (c) => {
   const tabParam = c.req.query('tab');
   const activeTab = isSettingsTab(tabParam) ? tabParam : 'profile';
-  const props = await loadSettingsProps(new URL(c.req.url).origin, activeTab);
+  const [props, telemetryConsent] = await Promise.all([
+    loadSettingsProps(new URL(c.req.url).origin, activeTab),
+    getTelemetryConsent(),
+  ]);
   // ?profile= points the editor at a specific (possibly inactive) profile.
   // "+ New profile" lands here: new profiles are born inactive (issue #50)
   // and must be editable before activation.
@@ -598,19 +610,31 @@ settingsRoute.get('/settings', async (c) => {
   const scanned = Number.isFinite(draftFrom) ? await getResume(draftFrom) : null;
   const draft = scanned?.scannedAt && props.activeProfile ? fillDraft(props.activeProfile, scanned) : null;
   const flash = parseFlashCookie(c.req.header('cookie'));
+  // "Test a job title": the production filter over a typed title, with every search's saved settings. Reads only.
+  const titleTest = c.req.query('titleTest');
+  const titlePreview = titleTest && titleTest.trim() && props.activeProfile ? await titlePreviewFor(titleTest, props.activeProfile.id) : null;
   return c.html(
     <SettingsPage
       {...props}
+      titlePreview={titlePreview}
       {...(draft && !draft.empty ? { activeProfile: draft.activeProfile, profileDraft: draft.notice } : {})}
       fillResumeId={Number.isFinite(fill) ? fill : undefined}
       openSourceKeys={isKeyedSource(keys) ? keys : undefined}
       activeTab={activeTab}
+      telemetryConsent={telemetryConsent}
       flash={flash}
     />,
     200,
     { 'Set-Cookie': clearFlashCookie() },
   );
 });
+
+/** The editor's search first, then the other searches, each with its saved settings. */
+async function titlePreviewFor(title: string, editorId: number): Promise<TitlePreview> {
+  const searches = await listProfiles();
+  const ordered = [...searches.filter((s) => s.id === editorId), ...searches.filter((s) => s.id !== editorId && s.active)];
+  return previewTitle(title, ordered.map((s) => ({ id: s.id, name: s.name, active: s.active, profile: s })));
+}
 
 /** The Gmail settings page. `invalid` re-renders it with the typed sender list kept; only a visit (not a refused save) marks the review list seen. */
 async function gmailSettingsPage(c: Context, invalid?: { text: string; badLines: number[] }) {
@@ -896,6 +920,14 @@ async function settingsAgain(
   const flash = { kind: 'err' as const, text, ...(field ? { field: { form: c.req.path, name: field } } : {}) };
   return c.html(<SettingsPage {...props} {...page} flash={flash} />, 422);
 }
+
+// --- Automatic AI scoring (ADR 1079) ----------------------------------------
+
+settingsRoute.post('/settings/auto-scoring-toggle', async (c) => {
+  const enabling = !(await getSettings()).autoScoring;
+  await setAutoScoring(enabling);
+  return flashRedirect('/settings?tab=profile#auto-scoring', enabling ? 'ok' : 'warn', t(enabling ? 'settingsRoute.autoScoring.on' : 'settingsRoute.autoScoring.off'));
+});
 
 // --- Fetching pause / resume -----------------------------------------------
 
@@ -2022,10 +2054,12 @@ settingsRoute.post('/settings/profiles/:id/save', async (c) => {
     return refuse(t('settingsRoute.search.countryUnknown', { list: countries.unknown.join(', ') }), 'countries');
   }
 
+  // The target roles, the catalog titles picked and their variations, and the matching mode (job-titles/form.ts).
+  const titles = readTitleForm(form, before);
   const input = {
     name: f.name,
     stackRequired: parseTagList(f.stackRequired),
-    roleTypes: parseTagList(f.roleTypes),
+    ...titles,
     stackNiceToHave: parseTagList(f.stackNiceToHave),
     stackExclude: parseTagList(f.stackExclude),
     notes: f.notes && f.notes.trim().length > 0 ? f.notes.trim() : null,
@@ -2215,3 +2249,35 @@ function triggerReclassifyAsync(): boolean {
   })();
   return true;
 }
+
+
+function isTelemetryPurpose(v: unknown): v is TelemetryPurpose {
+  return typeof v === 'string' && (TELEMETRY_PURPOSES as readonly string[]).includes(v);
+}
+
+settingsRoute.post('/settings/telemetry/grant', async (c) => {
+  const form = await c.req.parseBody();
+  const returnTo = safeReturnPath(typeof form.returnTo === 'string' ? form.returnTo : '/settings?tab=general#privacy', '/settings?tab=general#privacy');
+  if (isTelemetryPurpose(form.purpose)) {
+    await grantTelemetryPurpose(form.purpose);
+  }
+  return c.redirect(returnTo, 303);
+});
+
+settingsRoute.post('/settings/telemetry/revoke', async (c) => {
+  const form = await c.req.parseBody();
+  const returnTo = safeReturnPath(typeof form.returnTo === 'string' ? form.returnTo : '/settings?tab=general#privacy', '/settings?tab=general#privacy');
+  if (isTelemetryPurpose(form.purpose)) {
+    await revokeTelemetryPurpose(form.purpose);
+  }
+  return c.redirect(returnTo, 303);
+});
+
+settingsRoute.post('/settings/telemetry/delete', async (c) => {
+  const form = await c.req.parseBody();
+  const returnTo = safeReturnPath(typeof form.returnTo === 'string' ? form.returnTo : '/settings?tab=general#privacy', '/settings?tab=general#privacy');
+  if (isTelemetryPurpose(form.purpose)) {
+    await requestTelemetryPurposeDeletion(form.purpose);
+  }
+  return c.redirect(returnTo, 303);
+});

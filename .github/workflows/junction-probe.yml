@@ -1,0 +1,28 @@
+name: Windows junction probe
+
+# A one-off feasibility check for ADR 1076 (proposed): Postgres reached through
+# per-user directory junctions, run as STANDARD Windows accounts on a throwaway
+# runner. No npm install, no build, no installer. By hand only: its evidence
+# (run 51737544347, 2026-12-25) is reused, never re-run on a push.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: junction-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/windows-junction-probe
+      - name: Junctions as standard users
+        shell: pwsh
+        run: ./scripts/windows-junction-probe/admin-setup.ps1

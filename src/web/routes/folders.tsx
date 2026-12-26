@@ -1,4 +1,5 @@
 /** @jsxImportSource hono/jsx */
+import { mayScoreAutomatically } from '../../jobs/scoring-decision';
 import os from 'node:os';
 import path from 'node:path';
 import { AtsType, type Prisma } from '../../generated/prisma/client';
@@ -124,10 +125,10 @@ const isHolds = (value: unknown): value is FolderHolds => value === 'rows' || va
 const isAlerts = (value: unknown): value is FolderAlerts => FOLDER_ALERTS.some((a) => a === value);
 
 /** Running searches, how many can score, and whether scoring runs at all: what both previews say. */
-async function searchesNow(): Promise<{ scoring: boolean; active: Profile[]; roster: Profile[] }> {
+async function searchesNow(): Promise<{ scoring: boolean; autoScoringOff: boolean; active: Profile[]; roster: Profile[] }> {
   const [settings, active] = await Promise.all([getSettings(), listActiveProfiles()]);
-  const scoring = settings.fetchingEnabled;
-  return { scoring, active, roster: scoring ? active.filter((p) => !isBlankProfile(p)) : active };
+  const scoring = mayScoreAutomatically(settings);
+  return { scoring, autoScoringOff: settings.fetchingEnabled && !settings.autoScoring, active, roster: scoring ? active.filter((p) => !isBlankProfile(p)) : active };
 }
 
 /**
@@ -216,7 +217,7 @@ async function previewRows(
     }
   }
 
-  const [{ scoring, active, roster }, employers, stored] = await Promise.all([
+  const [{ scoring, autoScoringOff, active, roster }, employers, stored] = await Promise.all([
     searchesNow(),
     loadEmployerRules(now),
     // A dismissal the cleanup deleted counts as held, as the tick counts it (#474).
@@ -240,6 +241,7 @@ async function previewRows(
     fileNotes,
     counts,
     scoring,
+    autoScoringOff,
     searches: { running: active.length, usable: roster.length },
     cost: scoring && counts.passing > 0 ? await spendHint('classifier') : '',
   };
@@ -284,7 +286,7 @@ async function previewPostings(
         : { ...sample, why: read.why },
     );
   }
-  const { scoring, active, roster } = await searchesNow();
+  const { scoring, autoScoringOff, active, roster } = await searchesNow();
   const cost = scoring && plan.read.length > 0 ? await spendHint('classifier') : '';
   return {
     ...base,
@@ -294,6 +296,7 @@ async function previewPostings(
     newest,
     plan: { read: plan.read.length, later: plan.later.length, waiting: plan.waiting.length, tooLarge: plan.tooLarge.length, unchanged: plan.unchanged },
     scoring,
+    autoScoringOff,
     searches: { running: active.length, usable: roster.length },
     cost,
   };

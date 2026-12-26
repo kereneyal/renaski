@@ -14,6 +14,11 @@ The x64 image was installed, launched, quit and launched again on physical Intel
 
 You need Node.js 22 or newer. Node.js 24 LTS is recommended. You do not need to install PostgreSQL, Docker, or an AI provider for the first start.
 
+## Desktop packages
+
+- **macOS:** Install the published signed and notarized desktop release with `brew install --cask kereneyal/tap/renaski` or download a DMG from [GitHub Releases](https://github.com/kereneyal/renaski/releases).
+- **Windows:** WinGet is not available yet. See [package managers](package-managers.md) for distribution status.
+
 ## Install from source
 
 1. Install Node.js from [nodejs.org](https://nodejs.org/en/download).

@@ -20,6 +20,8 @@ export const SECRET_ACCOUNTS = {
   compCredentials: 'comp-credentials',
   /** Levels.fyi REST API key (ADR 1053). */
   levelsFyiKey: 'levels-fyi-key',
+  /** High-entropy telemetry deletion capability tokens (ADR 1075). */
+  telemetryDeletionTokens: 'telemetry-deletion-tokens',
 } as const;
 
 export type SecretAccount = (typeof SECRET_ACCOUNTS)[keyof typeof SECRET_ACCOUNTS];

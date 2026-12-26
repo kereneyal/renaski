@@ -7,6 +7,7 @@ import { debriefLanguage } from './language';
 import { deriveFeedbackItems, deriveFollowUpItems, prioritizeFollowUps, recallFollowUpItems, recallStageItems, feedbackLines, followUpLines, groundFeedbackItems, groundFollowUpItems, parseFeedbackItems, parseFollowUpItems, quoteFound, type FeedbackItem, type FollowUpItem } from './structured';
 import { claimsReaction, groundSection, hasSpeakerLabels, isPersonalLifeInference, normalizeCompanyName, normalizeCurrentEmployer, ungroundedFiguresInContext, unsupportedConcern, type InterviewContext } from './grounding';
 import { diagnosticLogger } from '../logger';
+import { localEmployerAliases, type EmployerAliases } from './employer-aliases';
 import { config } from '../config';
 import { fence, untrustedDirective } from '../prompt-fence';
 import { ceilingsText, outputEfficiency, planCount } from './output-plan';
@@ -454,19 +455,6 @@ function extractNumbers(text: string): Set<string> {
   return new Set(matches);
 }
 
-/** Spellings, Latin and transliterated, that stand for one employer: canonical key → names. */
-export type EmployerAliases = Readonly<Record<string, readonly string[]>>;
-
-/**
- * Hebrew spellings of a few company names. Employers that appear with a name in Career Master are recognised
- * without them (`extractEmployer` reads the names the facts declare), so this table only adds a spelling.
- */
-const EMPLOYER_ALIASES: EmployerAliases = {
-  fiverr: ['fiverr', 'פיברר'],
-  papaya: ['papaya', 'פפאיה', 'papaya global', 'פפאיה גלובל'],
-  pitney: ['pitney', 'bowes', 'פיטני', 'בואוז', 'pitney bowes'],
-  forter: ['forter', 'פורטר'],
-};
 
 const mentions = (haystack: string, name: string): boolean =>
   new RegExp(`(?:^|[^\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(haystack);
@@ -530,7 +518,7 @@ export function matchExistingAchievement(
   factText: string,
   existingFacts: readonly ExistingFactInput[],
   quote?: string,
-  aliases: EmployerAliases = EMPLOYER_ALIASES,
+  aliases: EmployerAliases = {},
 ): AchievementMatchResult {
   if (!existingFacts || existingFacts.length === 0) return { isEnrichment: false, isDuplicate: false };
   const factWords = extractContentWords(factText);
@@ -613,7 +601,7 @@ export function matchExistingAchievement(
 }
 
 /** Every well-formed suggestion; a malformed one is dropped alone, never the whole draft. */
-function factSuggestions(value: unknown, existingFacts?: readonly ExistingFactInput[]): SpeakAppFactSuggestion[] {
+function factSuggestions(value: unknown, existingFacts: readonly ExistingFactInput[] | undefined, aliases: EmployerAliases): SpeakAppFactSuggestion[] {
   if (!Array.isArray(value)) return [];
   const out: SpeakAppFactSuggestion[] = [];
   for (const item of value) {
@@ -624,7 +612,7 @@ function factSuggestions(value: unknown, existingFacts?: readonly ExistingFactIn
     if (!text || !quote || text.length > MAX_FACT_TEXT || quote.length > MAX_FACT_TEXT) continue;
     if (isExcludedCareerFact(text, quote)) continue;
 
-    const matched = existingFacts ? matchExistingAchievement(text, existingFacts, quote) : { isEnrichment: false, isDuplicate: false };
+    const matched = existingFacts ? matchExistingAchievement(text, existingFacts, quote, aliases) : { isEnrichment: false, isDuplicate: false };
     const isDuplicate = Boolean(row.isDuplicate) || matched.isDuplicate;
     const isEnrichment = !isDuplicate && (matched.isEnrichment || (Boolean(row.isEnrichment) && Boolean(matched.existingMatchText)));
     const existingMatchText = matched.existingMatchText || asText(row.existingMatchText)?.trim() || undefined;
@@ -786,6 +774,7 @@ function pick(record: Record<string, unknown>, keys: readonly string[]): unknown
 export function parseSpeakAppDebrief(
   text: string,
   existingFacts?: readonly ExistingFactInput[],
+  aliases: EmployerAliases = {},
 ): ParseResult<SpeakAppDebriefFields> {
   const json = readJsonReply(text);
   if (!json.ok) return json;
@@ -800,7 +789,7 @@ export function parseSpeakAppDebrief(
   }
   if (bad.length > 0) return { ok: false, error: `interview debrief: unreadable ${bad.join(', ')}` };
 
-  const factList = factSuggestions(pick(record, FACT_KEYS), existingFacts);
+  const factList = factSuggestions(pick(record, FACT_KEYS), existingFacts, aliases);
   const intelligence = parseInterviewIntelligence(record.intelligence);
   const followUpItems = parseFollowUpItems(record.followUpItems ?? record.follow_up_items);
   const feedbackItems = parseFeedbackItems(record.feedbackItems ?? record.feedback_items);
@@ -1100,6 +1089,8 @@ export async function draftSpeakAppDebrief(
   subject?: { jobId: number },
   options?: DebriefPromptOptions,
 ): Promise<SpeakAppDebriefResult> {
+  const aliasResult = options?.existingFacts?.length ? localEmployerAliases() : { status: 'missing' as const, aliases: {} };
+  if (aliasResult.status === 'invalid') diagnosticLogger.warn('speakapp: local employer aliases could not be read');
   const run = await runDraft<SpeakAppDebriefFields>({
     label: 'interview-debrief',
     stage: 'core',
@@ -1110,7 +1101,7 @@ export async function draftSpeakAppDebrief(
     budget: debriefBudget(transcript),
     chars: transcript.length,
     parse: (text) => {
-      const parsed = parseSpeakAppDebrief(text, options?.existingFacts);
+      const parsed = parseSpeakAppDebrief(text, options?.existingFacts, aliasResult.aliases);
       // Shape only (no text): which arrays came back, so a missing one is visible next time.
       if (parsed.ok) diagnosticLogger.info(debriefShape(parsed.data), 'speakapp: debrief reply shape');
       return parsed;

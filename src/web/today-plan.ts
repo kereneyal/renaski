@@ -29,7 +29,7 @@ export interface UpcomingRound {
   prepared: boolean;
 }
 
-export type RecommendationKind = 'interview' | 'overdue' | 'approval' | 'dueToday' | 'speakapp' | 'ready' | 'pack' | 'match' | 'stalled' | 'start' | 'clear';
+export type RecommendationKind = 'interview' | 'overdue' | 'approval' | 'dueToday' | 'speakapp' | 'ready' | 'pack' | 'match' | 'review' | 'stalled' | 'start' | 'clear';
 
 export interface Recommendation {
   kind: RecommendationKind;
@@ -52,6 +52,8 @@ export interface TodayFacts {
   packs: readonly ReadyPack[];
   matches: readonly ShortlistEntry[];
   firstSteps: readonly NextThing[] | null;
+  /** New jobs no AI has scored and the person has not looked at yet (Windows acceptance: Today said nothing waited). */
+  unreviewed?: number;
   now: Date;
 }
 
@@ -74,6 +76,7 @@ export function recommend(f: TodayFacts): Recommendation {
   if (ready[0]) return step('ready', `/jobs/${ready[0].id}`, ready[0].title, ready.length);
   if (f.packs[0]) return step('pack', jobHref(f.packs[0].jobId, 'pack'), `${f.packs[0].title} · ${f.packs[0].company}`, f.packs.length);
   if (f.matches[0]) return step('match', f.matches[0].action.href, f.matches[0].title, f.matches.length);
+  if ((f.unreviewed ?? 0) > 0) return step('review', '/jobs?view=unreviewed', null, f.unreviewed);
   if (stalled[0]) return step('stalled', `/jobs/${stalled[0].id}`, stalled[0].title, stalled.length);
   const first = f.firstSteps?.[0];
   if (first?.href) return step('start', first.href, first.title, 1, first.body);

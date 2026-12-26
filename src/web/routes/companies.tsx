@@ -17,7 +17,6 @@ import {
   findCompany,
   segments as packSegments,
 } from '../../starter-packs/catalog';
-import { resolvePack } from '../../starter-packs/probe';
 import { activeWatchlistRun } from '../watchlist-runs';
 import { installAiTokens } from '../../watchlist/resolve';
 import { currentSuggestions, waitingSuggestions } from '../source-suggestions';
@@ -26,6 +25,7 @@ import {
   boardUrl,
   buildPreview,
   allowedAttempt,
+  catalogEntries,
   keyOf,
 } from '../../starter-packs/resolve';
 import { CompanyAddPage, CompanyDeletePage } from '../pages/companies';
@@ -77,6 +77,7 @@ import { findMute, listMutes, muteEmployer, unmuteEmployer } from '../../jobs/em
 import { roleLines, titleWordsOf, type TitleWords } from '../../watchlist/paste';
 import { listActiveProfiles } from '../../profiles';
 import { packOffers } from '../pack-offers';
+import { boardOffers } from '../board-offers';
 import { isBlankProfile } from '../../profile-guards';
 import { t } from '../../i18n/t';
 import { config } from '../../config';
@@ -287,12 +288,14 @@ companiesRoute.get('/companies/add', async (c) => {
   const counts = countsBySegment();
   const packs = packSegments().map((s) => ({ ...s, count: counts.get(s.id) ?? 0 }));
   const flash = parseFlashCookie(c.req.header('cookie'));
+  const fitPacks = await packOffers();
   return c.html(
     <CompanyAddPage
       watchlistRun={activeWatchlistRun()}
       packs={packs}
       suggestions={await currentSuggestions()}
-      fitPacks={await packOffers()}
+      fitPacks={fitPacks}
+      fitBoards={await boardOffers(fitPacks.map((p) => p.id))}
       keyedUnlocked={unlockedSources(await getSourceKeys())}
       flash={flash}
       folderHost={{ launcher: localInstall(), roots: inboxRoots(config.APPLYPACK_INBOX_ROOTS) }}
@@ -542,14 +545,14 @@ companiesRoute.post('/companies/starter-pack', async (c) => {
     return flashRedirect(`${ADD_HREF}#packs`, 'err', t('packs.flash.pickSegment'));
   }
 
-  const { resolved, unresolved } = await resolvePack(targets);
-  const preview = buildPreview(resolved, unresolved, await trackedBoardKeys());
+  // No request is made: every pinned board was verified when it joined the
+  // catalog, so a pack of thousands previews as fast as a pack of ten.
+  const preview = buildPreview(catalogEntries(targets), await trackedBoardKeys());
   logger.info(
     {
       segments: chosen,
       toAdd: preview.toAdd.length,
       alreadyAdded: preview.alreadyAdded.length,
-      unresolved: preview.unresolved.length,
     },
     'starter-pack: previewed',
   );

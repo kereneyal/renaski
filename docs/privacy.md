@@ -38,6 +38,14 @@ AI is optional and is not enabled automatically on a new installation. Renaski s
 
 AI output remains a draft or analysis. It cannot turn a target, proposal, or unsupported statement into verified career evidence. Review generated content before using it in an application or interview.
 
+## Product-health measurement
+
+This source includes consent-gated local product-health measurement and feedback. External telemetry delivery is disabled; the current transport is synthetic only. No external analytics service receives these events from this snapshot.
+
+## Local employer spellings
+
+Interview debriefs can use alternative employer spellings from an optional `employer-aliases.json` file in the local Renaski data folder. The format is an object mapping employer keys to arrays of alternative spellings. New installations start without aliases; the file is not part of the public source. Keep it private.
+
 ## Secrets
 
 API keys and tokens can come from environment variables or the configured secret-storage path. macOS can use Keychain. The current Windows and Linux fallback is an owner-only local file, not an operating-system credential vault. Some settings may also be stored locally in the database, depending on configuration. The interface should display only a masked value, but a database, secret file, or unencrypted export may still be sensitive.

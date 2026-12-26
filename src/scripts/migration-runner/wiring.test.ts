@@ -33,7 +33,10 @@ const code = (rel: string) => read(rel).replace(/^\s*(?:\/\/|\*|#).*$/gm, '').re
 
 test('only the start module, the desktop step, the payload list and the drill name the runner', () => {
   const naming = FILES.filter((f) => !f.startsWith(RUNNER_DIR) && /migration-runner/.test(read(f))).sort();
-  assert.deepEqual(naming, [DRILL, START, 'src/packaging/allowlist.ts', STEP].sort());
+  // The drill's CI scope names the runner's folder as a path to watch, never as code to run.
+  const scope = ['src/migration-drill-scope.ts', 'src/migration-drill-scope.test.ts'];
+  assert.deepEqual(naming, [DRILL, START, 'src/packaging/allowlist.ts', STEP, ...scope].sort());
+  for (const f of scope) assert.doesNotMatch(code(f), /(?:from|import\(|require\()\s*['"][^'"]*migration-runner/, f);
 });
 
 test('init.ts reaches the runner only through the start module, and never at its top', () => {
@@ -89,11 +92,12 @@ test('the runner reads no application module: it stands on its own (cli.ts is th
   }
 });
 
-test('only the runner, the drill and the adapter settings import pg in this repository', () => {
+test('only the runner, the drill, the test-isolation probes and the adapter settings import pg in this repository', () => {
   // Since Prisma 7 (ADR 1071) the app reaches pg through @prisma/adapter-pg;
   // db-adapter.ts imports only pg's PoolConfig type, to shape that pool.
   const importers = FILES.filter((f) => !f.endsWith('wiring.test.ts') && /from 'pg'|require\('pg'\)|from "pg"/.test(read(f))).sort();
-  assert.deepEqual(importers, [`${RUNNER_DIR}runner.ts`, DRILL, 'src/db-adapter.ts'].sort());
+  // src/isolation/ asks a throwaway database what it is before a test writes to it (ADR 1077); never in a payload.
+  assert.deepEqual(importers, [`${RUNNER_DIR}runner.ts`, DRILL, 'src/db-adapter.ts', 'src/isolation/admin.ts', 'src/isolation/probe.ts'].sort());
   assert.match(read('src/db-adapter.ts'), /^import type \{ PoolConfig \} from 'pg';$/m);
 });
 

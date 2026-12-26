@@ -1,4 +1,5 @@
 import { AtsType, type Company } from '../generated/prisma/client';
+import { mayScoreAutomatically } from '../jobs/scoring-decision';
 import { prisma } from '../db';
 import { logger } from '../logger';
 import { HttpError, sleep } from '../http';
@@ -188,7 +189,7 @@ export async function runAllFetchers(
     logger.info(places, 'fetchers: geo-filtered sources follow the searches');
   }
   // A model is worth asking only when something will score what it reads (process-jobs.ts drops a blank search).
-  const willScore = opts.classify ?? settings.fetchingEnabled;
+  const willScore = opts.classify ?? mayScoreAutomatically(settings);
   const scoring = willScore && usable.length > 0;
   // The keyed sources' credentials ride in the context (ADR 0034); the
   // context is never logged whole from here on.

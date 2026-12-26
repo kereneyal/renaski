@@ -144,7 +144,7 @@ describe('Comeet adapter & feature-flag kill switch', () => {
   });
 
   it('enforces Comeet pilot allowlist and rejects non-pilot boards even when comeetEnabled is true', async () => {
-    assert.equal(COMEET_PILOT_ALLOWLIST.length, 8);
+    assert.equal(COMEET_PILOT_ALLOWLIST.length, 12);
     const pilot = COMEET_PILOT_ALLOWLIST[0]!;
     assert.equal(isComeetPilotBoard(pilot.boardToken), true);
     assert.equal(isComeetAllowed({ comeetEnabled: true }, pilot.boardToken), true);

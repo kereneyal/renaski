@@ -267,7 +267,7 @@ test('rc signing: the release verification accepts one Developer ID team with ti
 
 // --- the command line ------------------------------------------------------------------------------------------------
 
-const TSX = require.resolve('tsx/cli');
+const TSX = require.resolve('tsx');
 const ROOT = path.resolve(__dirname, '..', '..');
 
 function fakeTools(): { root: string; bin: string; log: string } {
@@ -282,7 +282,7 @@ function fakeTools(): { root: string; bin: string; log: string } {
   return { root, bin, log };
 }
 const release = (args: string[], bin: string) =>
-  spawnSync(process.execPath, [TSX, path.join(ROOT, 'src', 'scripts', 'desktop-release.ts'), ...args], { cwd: ROOT, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: os.tmpdir() } });
+  spawnSync(process.execPath, ['--import', TSX, path.join(ROOT, 'src', 'scripts', 'desktop-release.ts'), ...args], { cwd: ROOT, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: os.tmpdir() } });
 
 test('rc signing: without every explicit input the command refuses before the keychain is read, and live flags beside it are still refused', { skip: process.platform !== 'darwin' && 'RC signing runs on macOS only' }, () => {
   const t = fakeTools();

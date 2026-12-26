@@ -1,3 +1,4 @@
+import { loadLocalFeedbackSummary } from '../../telemetry/feedback';
 /** @jsxImportSource hono/jsx */
 import { Hono } from 'hono';
 import { prisma } from '../../db';
@@ -100,7 +101,7 @@ insightsRoute.get('/insights', async (c) => {
   const openTasks: TaskItem[] = tasks.map((r) => ({ id: r.id, title: r.title, dueOn: dayOf(r.dueOn), jobId: r.jobId, jobTitle: r.job?.title ?? null }));
   const today = dayIn(now, displayZone());
   const forgotten = forgottenRows.map((r) => ({ key: r.company.atsType, label: sourceLabel(r.company.atsType) }));
-  const weekly = await loadWeeklySummary(now, today, displayZone(), unmuted);
+  const [weekly, feedbackSummary] = await Promise.all([loadWeeklySummary(now, today, displayZone(), unmuted), loadLocalFeedbackSummary(days)]);
 
   return c.html(
     <InsightsPage
@@ -115,6 +116,7 @@ insightsRoute.get('/insights', async (c) => {
       bySource={breakdown(jobs, (j) => ({ key: j.source, label: sourceLabel(j.source) }), floor, workKeys, forgotten)}
       byCompany={breakdown(jobs, (j) => ({ key: j.companyKey, label: j.company }), floor, workKeys)}
       statuses={statusCounts(jobs, STATUS_ORDER)}
+      feedbackSummary={feedbackSummary}
       stages={stageCounts(
         jobs,
         allStages(work).map((s) => s.key),

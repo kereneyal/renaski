@@ -301,6 +301,11 @@ model Job {
   // swap is dated. NULL = never refreshed; "Restore the original" swaps back.
   descriptionOriginal    String?   @db.Text
   descriptionRefreshedAt DateTime?
+  // ADR 1076: the person's corrections to this posting (jobs/manual-edits.ts):
+  // the value the source gave each corrected field, when it was corrected,
+  // and whether the fit score predates a correction it reads. NULL = none.
+  // The corrected values themselves live in the columns above.
+  manualEdits            Json?
   postedAt               DateTime
   // #458: false when the source gave no date (`NormalizedJob.undated`, a
   // paste), so `postedAt` is when the posting was first seen — the job page
@@ -591,6 +596,12 @@ model AppSettings {
   // (and the existing row, backfilled by the migration) start paused;
   // enable from /settings → "Job fetching" when ready.
   fetchingEnabled                Boolean   @default(false)
+  // ADR 1079: AI scoring of what automatic search, an import or the HN pull
+  // stores, apart from the search itself. FALSE on a new install: neither
+  // switching search on nor connecting an engine spends AI money. An install
+  // set up before this column keeps scoring (the migration sets it TRUE).
+  // Scoring by hand (Score these jobs, Re-classify) does not read it.
+  autoScoring                    Boolean   @default(false)
   // AI engine chain (ADR 0013/0014): { order: [provider ids by priority],
   // models: { <id>: { classifier, resume } } }. The first usable engine
   // serves each call; the rest are automatic fallbacks. NULL = follow .env
@@ -743,6 +754,9 @@ model AppSettings {
   // ADR 1065: Comeet public careers-widget adapter kill switch for Job Discovery.
   // Off by default until pilot provenance and source-policy checks pass.
   discoverComeetEnabled          Boolean   @default(false)
+  // ADR 1075: purpose-separated, default-off telemetry consent state and
+  // deletion capability metadata (src/telemetry/consent.ts). NULL = all off.
+  telemetryConsent               Json?
   updatedAt                      DateTime  @updatedAt
 
   @@map("app_settings")
@@ -855,6 +869,19 @@ model Profile {
   minSalaryPeriod      String              @default("year")
   // ADR 1008: phrases that turn a posting away, title or text, before any AI.
   dealBreakers         String[]            @default([])
+  // Job title matching (src/job-titles/gate.ts): flexible = target roles or
+  // core skills in the title (every search saved before the catalog), strict
+  // = titles only, all = no positive title gate. The catalog titles picked
+  // (their canonical names also stand in roleTypes), the variations turned
+  // off / on against their default, the person's own ("<titleId>:<words>"),
+  // and the catalog version the search was saved against, so an update
+  // never broadens a saved search by itself.
+  titleMatching        String              @default("flexible")
+  titleIds             String[]            @default([])
+  titleVariationsOff   String[]            @default([])
+  titleVariationsOn    String[]            @default([])
+  titleVariationsExtra String[]            @default([])
+  titleCatalogVersion  Int                 @default(0)
   minFitScore          Int                 @default(70)
   // Phase 7.1: opinionated post-Claude overrides — array of
   // { label, techsAny[], regionsAny[], minFitFloor } objects validated
@@ -2701,4 +2728,42 @@ model GmailImportPreview {
 
   @@index([createdAt])
   @@map("gmail_import_preview")
+}
+
+// ADR 1075: bounded, expirable outbox for consented external telemetry events.
+// Empty when consent is off; purged immediately on consent revocation.
+model TelemetryOutbox {
+  id            Int      @id @default(autoincrement())
+  purpose       String
+  eventId       String   @unique
+  eventName     String
+  schemaVersion Int
+  payload       Json
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastError     String?
+
+  @@index([purpose, nextAttemptAt])
+  @@index([expiresAt])
+  @@map("telemetry_outbox")
+}
+
+// ADR 1075 Phase 2A: local contextual service-quality feedback & prompt cooldowns.
+// Free-text `note` is strictly local-only and never transmitted externally.
+model ServiceFeedback {
+  id             Int       @id @default(autoincrement())
+  artifactType   String
+  artifactRefId  Int?
+  rating         Int?
+  reasonCode     String?
+  note           String?
+  providerFamily String?
+  promptVersion  String?
+  dismissedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([artifactType, createdAt])
+  @@map("service_feedback")
 }

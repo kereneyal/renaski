@@ -9,6 +9,7 @@ import { reviewResume } from '../../resume/review';
 import { scanResume } from '../../resume/scan';
 import { matchResumeToJob } from '../../resume/match';
 import { prisma } from '../../db';
+import { prepareFeedbackPrompt } from '../../telemetry/feedback';
 import { postingForPrompt } from '../../employer';
 import {
   createResume,
@@ -180,6 +181,8 @@ resumesRoute.get('/resumes/:id', async (c) => {
   const props: DocxProps | null = docx ? readProps(docx) : null;
   // The run before this one, so the card can say what the edits changed.
   const previous = review ? await getPreviousReview(id, review.id) : null;
+  const feedbackAllowed =
+    review !== null || matches.length > 0 ? await prepareFeedbackPrompt('resume_match') : false;
   return c.html(
     <ResumeDetailPage
       resume={resume}
@@ -200,6 +203,7 @@ resumesRoute.get('/resumes/:id', async (c) => {
         draft: resume.scannedAt && !resume.hidden ? newProfileDraft(resume, profiles.map((p) => p.name)) : null,
       }}
       flash={parseFlashCookie(c.req.header('cookie'))}
+      feedbackAllowed={feedbackAllowed}
     />,
     200,
     { 'Set-Cookie': clearFlashCookie() },

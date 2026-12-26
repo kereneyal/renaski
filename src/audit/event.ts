@@ -30,6 +30,8 @@ const EVENT_ACTIONS = [
   'job.noResponse.snoozed',
   'job.noResponse.muted',
   'job.description.edited',
+  'job.details.edited',
+  'job.details.restored',
   'claim.created',
   'claim.edited',
   'claim.status.changed',

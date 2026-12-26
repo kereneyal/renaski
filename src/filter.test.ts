@@ -7,6 +7,8 @@ import {
   filterChanged,
   passesAnyBaseFilter,
   passesBaseFilter,
+  placeCheck,
+  placeUnverifiedFor,
   placesOverlap,
   titleHasKeyword,
   type FilterableJob,
@@ -191,8 +193,10 @@ describe('passesBaseFilter — location: remote-only profile', () => {
     const usOnly = { ...phpProfile, regions: [] };
     assert.equal(passesBaseFilter(job('Senior PHP Engineer', 'Remote Poland'), usOnly), false);
     assert.equal(passesBaseFilter(job('Senior PHP Engineer', 'Remote · EU only'), usOnly), false);
-    // WORLDWIDE on the search side admits every place.
-    assert.equal(passesBaseFilter(job('Senior PHP Engineer', 'Remote Poland'), phpProfile), true);
+    // Worldwide remote beside named places opens unrestricted remote roles only (ADR 1078):
+    // a remote role locked to another country stays outside.
+    assert.equal(passesBaseFilter(job('Senior PHP Engineer', 'Remote Poland'), phpProfile), false);
+    assert.equal(passesBaseFilter(job('Senior PHP Engineer', 'Remote (Worldwide)'), phpProfile), true);
   });
 });
 
@@ -378,5 +382,80 @@ describe('deal breakers (ADR 1008)', () => {
     assert.equal(filterChanged(phpProfile, strict), true);
     assert.equal(filterChanged(strict, { ...strict, dealBreakers: ['On-Call', 'security clearance'] }), false);
     assert.equal(filterChanged(phpProfile, { ...phpProfile, dealBreakers: [] }), false);
+  });
+});
+
+describe('location: worldwide remote and unverified places (ADR 1078, Windows acceptance JOB-002)', () => {
+  const pmTitles = {
+    titleMatching: 'strict',
+    titleIds: ['senior-product-manager', 'director-of-product'],
+    titleCatalogVersion: 99,
+  };
+  /** The search the acceptance test ran: Israel, worldwide remote, every arrangement. */
+  const israelWorldwide: FilterProfile = {
+    stackRequired: [],
+    roleTypes: [],
+    stackExclude: [],
+    countries: ['IL'],
+    regions: ['WORLDWIDE'],
+    workplace: [],
+    onsiteCities: [],
+    ...pmTitles,
+  };
+  const israelRemote: FilterProfile = { ...israelWorldwide, regions: [], workplace: ['REMOTE'] };
+  const pm = (location: string): FilterableJob => job('Senior Product Manager', location);
+
+  it('Israel + worldwide remote: Israeli roles and worldwide remote roles pass', () => {
+    assert.equal(baseFilterReason(pm('Tel Aviv, Israel'), israelWorldwide), null);
+    assert.equal(baseFilterReason(pm('Remote (Worldwide)'), israelWorldwide), null);
+    assert.equal(baseFilterReason(pm('Remote'), israelWorldwide), null);
+    assert.equal(placeCheck(pm('Remote (Worldwide)'), israelWorldwide), 'inside');
+  });
+
+  it('Remote - USA is not open to someone working from Israel', () => {
+    assert.equal(baseFilterReason(pm('Remote - USA'), israelWorldwide), 'place');
+    assert.equal(baseFilterReason(pm('Remote, US'), israelWorldwide), 'place');
+    assert.equal(baseFilterReason(pm('Remote - USA'), israelRemote), 'place');
+  });
+
+  it('a country-restricted remote role is open when it is the candidate\'s own country', () => {
+    assert.equal(baseFilterReason(pm('Remote - USA'), { ...israelWorldwide, residence: 'US' }), null);
+    assert.equal(baseFilterReason(pm('Remote - USA'), { ...israelWorldwide, residence: 'IL' }), 'place');
+  });
+
+  it('worldwide remote never opens an on-site or hybrid role in a country not picked', () => {
+    assert.equal(baseFilterReason(pm('On-site, New York, NY'), israelWorldwide), 'place');
+    assert.equal(baseFilterReason(pm('Hybrid · Bengaluru, India'), israelWorldwide), 'place');
+    assert.equal(baseFilterReason(pm('On-site, Tel Aviv, Israel'), israelWorldwide), null);
+  });
+
+  it('an unknown arrangement outside the search is kept as unverified, never as a match', () => {
+    for (const location of ['Bengaluru, India', 'New York, NY']) {
+      assert.equal(baseFilterReason(pm(location), israelWorldwide), null, location);
+      assert.equal(placeCheck(pm(location), israelWorldwide), 'unverified', location);
+      assert.equal(placeUnverifiedFor(pm(location), [israelWorldwide]), true, location);
+    }
+    assert.equal(placeUnverifiedFor(pm('Tel Aviv, Israel'), [israelWorldwide]), false);
+    assert.equal(placeUnverifiedFor(pm('Remote (Worldwide)'), [israelWorldwide]), false);
+  });
+
+  it('a posting that names no place stays open, and is not marked unverified', () => {
+    assert.equal(placeCheck(pm(''), israelWorldwide), 'open');
+    assert.equal(placeUnverifiedFor(pm(''), [israelWorldwide]), false);
+  });
+
+  it('one search that verifies the place is enough', () => {
+    const us: FilterProfile = { ...israelWorldwide, countries: ['US'], regions: [] };
+    assert.equal(placeUnverifiedFor(pm('New York, NY'), [israelWorldwide, us]), false);
+  });
+
+  it('a turned-away posting is not "unverified": it is not admitted at all', () => {
+    assert.equal(placeUnverifiedFor(job('Office Manager', 'Bengaluru, India'), [israelWorldwide]), false);
+  });
+
+  it('the Worldwide group alone still means anywhere', () => {
+    const anywhere: FilterProfile = { ...israelWorldwide, countries: [] };
+    assert.equal(baseFilterReason(pm('On-site, New York, NY'), anywhere), null);
+    assert.equal(placeCheck(pm('Remote - USA'), anywhere), 'open');
   });
 });

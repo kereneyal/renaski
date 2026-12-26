@@ -23,6 +23,7 @@ import { InterviewsPage, OffersPage, RoundPage } from '../pages/interviews';
 import { STORY_FILTERS, StoryBankPage, type StoryCardView, type StoryFilter } from '../pages/story-bank';
 import { STORY_STATES, clarifications, displayOf, draftsFromCareer, linkedEvidence, verifyBlockers, type StoryDisplay, type StoryEvidence } from '../../stories/model';
 import { latestPackForRound, storyEvidence } from '../../stories/store';
+import { prepareFeedbackPrompt } from '../../telemetry/feedback';
 import type { StarStory } from '../../generated/prisma/client';
 import type { FactCheckResult } from '../../resume/fact-check';
 import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
@@ -279,7 +280,12 @@ interviewsRoute.get('/interviews/:id', async (c) => {
     feedback: round.feedback,
     followUps: round.followUps,
   });
-  return c.html(<RoundPage round={round} zone={zone} followUp={followUp} prep={prep} rehearsal={rehearsal} actionCenter={actionCenter} storyPack={storyPack ? { version: storyPack.version, stories: storyPack.pack.stories.length, audience: storyPack.audience } : null} verifiedStories={verifiedStories} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, { 'Set-Cookie': clearFlashCookie() });
+  const prepFeedbackAllowed = prep !== null ? await prepareFeedbackPrompt('interview_prep') : false;
+  const debriefFeedbackAllowed =
+    round.feedback || round.questionsAsked || round.followUps
+      ? await prepareFeedbackPrompt('debrief')
+      : false;
+  return c.html(<RoundPage round={round} zone={zone} followUp={followUp} prep={prep} rehearsal={rehearsal} actionCenter={actionCenter} storyPack={storyPack ? { version: storyPack.version, stories: storyPack.pack.stories.length, audience: storyPack.audience } : null} verifiedStories={verifiedStories} flash={parseFlashCookie(c.req.header('cookie'))} prepFeedbackAllowed={prepFeedbackAllowed} debriefFeedbackAllowed={debriefFeedbackAllowed} />, 200, { 'Set-Cookie': clearFlashCookie() });
 });
 
 /** The compose box's starting values: a chosen suggestion (`?q=`), or a past attempt reopened to try again (`?rehearseFrom=`). */

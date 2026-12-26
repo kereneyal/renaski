@@ -1,46 +1,51 @@
 # Code of conduct
 
-## Expected behavior
+Renaski is built around a personal subject: people's careers. Everyone should be able to contribute, ask a question or report a problem without being judged on their background, identity or level of experience.
 
-Project spaces should be useful, respectful, and safe for people with different backgrounds and levels of experience.
+## Our commitment
 
-Participants are expected to:
+We welcome people of all ages, abilities, races, ethnicities, nationalities, religions, genders, sexual orientations, socioeconomic backgrounds and levels of education or experience.
 
-- discuss the work rather than attack the person;
-- give specific, actionable feedback;
-- accept correction and update inaccurate claims;
-- respect privacy and confidentiality;
-- use synthetic data in public examples;
-- avoid pressure to disclose personal career information;
-- follow maintainers' directions when a discussion needs to move, pause, or end.
+In the project's spaces, we expect participants to:
+
+- Discuss ideas and work respectfully, including when they disagree.
+- Give specific, useful feedback and accept corrections in good faith.
+- Acknowledge mistakes and work to address their effects.
+- Respect confidentiality and the boundaries other people set.
+- Use synthetic data in public examples. No one should feel pressured to disclose career information, compensation, resumes or interview notes.
 
 ## Unacceptable behavior
 
-The following behavior is not accepted:
+We do not accept harassment, discrimination, threats, sexualized attention, personal attacks, intimidation, deliberate disruption or sustained bad-faith behavior.
 
-- harassment, threats, discrimination, or sexualized attention;
-- insults, intimidation, deliberate disruption, or sustained bad-faith argument;
-- publishing private information without permission;
-- sharing resumes, transcripts, contact details, credentials, or other sensitive data;
-- impersonation or misleading claims of authority;
-- using project channels to solicit candidates, sell services, or contact users without consent.
+Other unacceptable conduct includes:
+
+- Publishing someone's private information without explicit permission.
+- Sharing real resumes, transcripts, contact information, credentials or other sensitive material in project spaces.
+- Impersonating other people or making misleading claims of authority.
+- Using project channels to solicit candidates, sell services or contact users without their consent.
+- Retaliating against someone who raises a concern or participates in a report.
 
 ## Scope
 
-This policy applies to repository issues, pull requests, reviews, security reports, and other spaces managed for the project. It also applies when someone represents the project in public.
+This policy applies to issues, pull requests, reviews, reports and other project-managed spaces, as well as conduct when someone officially represents Renaski in public.
 
-## Reporting
+## Reporting a concern
 
-Do not report conduct concerns in a public issue when doing so would expose the affected person. Use [GitHub private reporting](https://github.com/kereneyal/renaski/security/advisories/new) instead.
+Contact the maintainer, [@kereneyal](https://github.com/kereneyal), privately. The project's current [private reporting route](https://github.com/kereneyal/renaski/security/advisories/new) is also available for sensitive reports. Do not post a conduct concern in a public issue if doing so could expose anyone involved.
 
-Include links, dates, and a concise description. Do not collect or forward unrelated personal information.
+Include a concise description, relevant links and dates, and any immediate safety concerns. Share only the personal information needed to understand the incident.
+
+Reports will be reviewed fairly and shared only with those who need the information to respond. Absolute confidentiality cannot be guaranteed where disclosure is necessary for safety or required by law.
+
+If a report directly involves a maintainer, that maintainer should step aside from reviewing it and seek a neutral reviewer where practical.
 
 ## Enforcement
 
-Maintainers may edit or remove content, pause a discussion, reject a contribution, limit participation, or ban an account. Responses should consider severity, pattern, context, safety, and the need to protect affected people.
+Maintainers may ask someone to change their behavior, edit or remove content, pause a discussion, decline a contribution, restrict participation or ban an account. The response should consider the severity, pattern and context of the behavior, and the safety of people affected.
 
-Retaliation against someone who reports a concern is not accepted.
+The purpose of enforcement is to protect the community and maintain a space where people can work together.
 
-## Privacy
+## Attribution
 
-Reports will be shared only with the people needed to review and respond. Absolute confidentiality cannot be promised when disclosure is required for safety or law, but unnecessary personal information will not be retained or published.
+This policy is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), [version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct.html), and the project's privacy and community policies.

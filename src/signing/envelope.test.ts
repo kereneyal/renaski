@@ -274,9 +274,9 @@ test('envelope (macOS): inside-out re-signing keeps the envelope; codesign --for
 });
 
 test('signing:envelope command: an identity, a keychain or a live flag is refused with exit 3 before anything is read', () => {
-  const TSX = path.join(ROOT, 'node_modules', '.bin', 'tsx');
+  const TSX = require.resolve('tsx');
   for (const flag of ['--identity', '--keychain', '--team-id', '--developer-id', '--sign', '--execute']) {
-    const r = spawnSync(TSX, ['src/scripts/signing-envelope.ts', 'capture', flag, 'X', '--app', '/nonexistent', '--out', '/nonexistent.json'], { cwd: ROOT, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, ['--import', TSX, 'src/scripts/signing-envelope.ts', 'capture', flag, 'X', '--app', '/nonexistent', '--out', '/nonexistent.json'], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(r.status, 3, `${flag}: ${r.stderr}`);
     assert.doesNotMatch(r.stderr, /\bX\b/, 'the value is never printed');
   }

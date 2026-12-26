@@ -1,0 +1,20 @@
+# WinGet Manifest Templates (In Preparation — Blocked)
+#
+# Status: NOT PUBLISHED and NOT READY for `microsoft/winget-pkgs` submission.
+#
+# Current blockers:
+# 1. No Windows installer artifact is published on https://github.com/kereneyal/renaski/releases
+#    (v2.63.12 contains macOS DMGs only).
+# 2. `desktop/electron-builder.win.config.cjs` currently produces an unsigned internal
+#    installer (`Renaski-Setup-${version}-x64-internal-unsigned.exe`); Authenticode
+#    code signing and clean Windows 11 x64 acceptance are pending.
+# 3. `desktop/nsis/installer.nsh` intentionally aborts silent installs (`/S`) with exit
+#    code 3 when Microsoft Visual C++ Runtime (x64) is missing. The WinGet manifest
+#    declares `Microsoft.VCRedist.2015+.x64` under `Dependencies.PackageDependencies`
+#    so WinGet installs the runtime first, but this end-to-end flow has not yet been
+#    tested on a clean Windows 11 x64 machine.
+PackageIdentifier: kereneyal.Renaski
+PackageVersion: <PENDING_VERSION>
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

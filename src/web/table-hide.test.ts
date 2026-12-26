@@ -5,7 +5,7 @@ import { JOBS_HIDE, JOBS_WIDTHS } from './pages/jobs-list';
 import { RUNS_HIDE, RUNS_WIDTHS } from './pages/runs';
 import { CANDIDATE_HIDE, CANDIDATE_WIDTHS } from './pages/discovery';
 import { AI_PLAN_HIDE, AI_PLAN_WIDTHS } from './pages/ai-plan';
-import { ADDED_WIDTHS, PACK_HIDE, PACK_WIDTHS, UNRESOLVED_WIDTHS } from './pages/starter-pack';
+import { ADDED_WIDTHS, PACK_HIDE, PACK_WIDTHS } from './pages/starter-pack';
 
 test('a column hidden below a breakpoint hides its header and its cells from the same declaration', () => {
   const hide = ['', 'xl', 'lg', '', 'sm', 'sm', ''] as const;
@@ -91,8 +91,6 @@ const TASK_WORD_PX = 87;
 const ATS_TAG_PX = 109;
 /** "Add" over the checkboxes, widest in Ukrainian: "Додати". */
 const ADD_HEADER_PX = 49;
-/** The widest word over the open jobs: the French "ouvertes". */
-const JOBS_HEADER_WORD_PX = 56;
 /** The company column's header, widest in French: "Entreprise". */
 const COMPANY_HEADER_PX = 65;
 
@@ -141,16 +139,13 @@ test('the starter-pack tables fit their card, the board under the name on a phon
   for (const at of BREAKPOINTS) {
     for (const [widths, hide] of [[PACK_WIDTHS, PACK_HIDE], [PACK_WIDTHS.slice(1), PACK_HIDE.slice(1)]] as const) {
       const cols = room(widths, hide, at, CARD_INSET);
-      const [company, board, jobs] = cols.slice(-3);
-      if (cols.length === 4) assert.ok(cols[0]! >= ADD_HEADER_PX, `at ${where(at)} width the checkboxes get ${Math.round(cols[0]!)} px`);
+      const [company, board] = cols.slice(-2);
+      if (cols.length === 3) assert.ok(cols[0]! >= ADD_HEADER_PX, `at ${where(at)} width the checkboxes get ${Math.round(cols[0]!)} px`);
       assert.ok(company! >= COMPANY_HEADER_PX, `at ${where(at)} width the company gets ${Math.round(company!)} px`);
       // Below sm the board rides under the company's name, at the company's width.
       assert.ok((board ?? company!) >= ATS_TAG_PX, `at ${where(at)} width the board gets ${Math.round(board ?? company!)} px`);
-      if (at !== '') assert.ok(board !== null && jobs !== null, `the board and the open jobs have columns from ${at}`);
-      if (jobs != null) assert.ok(jobs >= JOBS_HEADER_WORD_PX, `at ${where(at)} width the open jobs get ${Math.round(jobs)} px`);
+      if (at !== '') assert.ok(board !== null, `the board has a column from ${at}`);
     }
-    const [unresolved] = room(UNRESOLVED_WIDTHS, undefined, at, CARD_INSET);
-    assert.ok(unresolved! >= COMPANY_HEADER_PX, `at ${where(at)} width an unresolved company gets ${Math.round(unresolved!)} px`);
     const [added, addedBoard] = room(ADDED_WIDTHS, undefined, at, CARD_INSET);
     assert.ok(added! >= COMPANY_HEADER_PX && addedBoard! >= ATS_TAG_PX, `at ${where(at)} width an added row gets ${Math.round(added!)} and ${Math.round(addedBoard!)} px`);
   }

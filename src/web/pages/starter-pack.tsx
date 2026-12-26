@@ -2,7 +2,6 @@
 import type { FC } from 'hono/jsx';
 import { Layout } from '../layout';
 import {
-  Badge,
   Button,
   Card,
   Empty,
@@ -16,13 +15,8 @@ import {
   Tr,
 } from '../ui';
 import type { PackSegment } from '../../starter-packs/catalog';
-import type {
-  PackPreview,
-  ResolvedEntry,
-  UnresolvedEntry,
-} from '../../starter-packs/resolve';
+import type { PackPreview, ResolvedEntry } from '../../starter-packs/resolve';
 import { t } from '../../i18n/t';
-import { tRich } from '../rich';
 import { sourceLabel } from '../source-names';
 import type { HideBelow } from '../table-hide';
 
@@ -72,24 +66,17 @@ const BoardCell: FC<{ entry: ResolvedEntry }> = ({ entry }) => (
     >
       {entry.atsToken}
     </a>
-    {!entry.pinned && (
-      <>
-        {' '}
-        <Badge tone="warn">{t('packs.guessed')}</Badge>
-      </>
-    )}
   </>
 );
 
 /**
  * The pack tables' columns (#619): the company takes what is left and
  * truncates; the board keeps its widest vendor tag and joins from `sm`, where
- * a phone shows it under the company's name; the open jobs join from `sm`
- * too. table-hide.test.ts holds them inside the card's padding.
+ * a phone shows it under the company's name. table-hide.test.ts holds them
+ * inside the card's padding.
  */
-export const PACK_WIDTHS = ['w-[5.25rem]', '', 'w-[9rem]', 'w-[5.5rem]'];
-export const PACK_HIDE: HideBelow = ['', '', 'sm', 'sm'];
-export const UNRESOLVED_WIDTHS = ['w-[40%]', ''];
+export const PACK_WIDTHS = ['w-[5.25rem]', '', 'w-[9rem]'];
+export const PACK_HIDE: HideBelow = ['', '', 'sm'];
 export const ADDED_WIDTHS = ['', 'w-[9rem]'];
 
 const ResolvedTable: FC<{
@@ -103,7 +90,6 @@ const ResolvedTable: FC<{
       ...(selectable ? [t('packs.col.add')] : []),
       t('common.company'),
       t('packs.col.board'),
-      <span class="block text-end">{t('packs.openJobs')}</span>,
     ]}
   >
     {entries.map((e) => (
@@ -131,22 +117,6 @@ const ResolvedTable: FC<{
         <Td>
           <BoardCell entry={e} />
         </Td>
-        <Td class="text-end tabular-nums text-ink-muted">{e.jobsCount}</Td>
-      </Tr>
-    ))}
-  </Table>
-);
-
-const UnresolvedList: FC<{ entries: UnresolvedEntry[] }> = ({ entries }) => (
-  <Table widths={UNRESOLVED_WIDTHS} columns={[t('common.company'), t('packs.col.why')]}>
-    {entries.map((e) => (
-      <Tr>
-        <Td class="truncate font-medium text-ink">
-          <span translate="no" title={e.name}>
-            {e.name}
-          </span>
-        </Td>
-        <Td class="break-words text-ink-muted">{e.reason}</Td>
       </Tr>
     ))}
   </Table>
@@ -169,7 +139,7 @@ export const StarterPackPreviewPage: FC<{
   <Layout title={t('packs.starterPack')} active="companies">
     <PageHeader
       title={t('packs.starterPackPreview')}
-      meta={t('packs.preview.meta', { add: preview.toAdd.length, tracked: preview.alreadyAdded.length, unresolved: preview.unresolved.length })}
+      meta={t('packs.preview.counts', { add: preview.toAdd.length, tracked: preview.alreadyAdded.length })}
       back={backFor(next)}
     >
       <span lang="en">{segmentLabels.join(' · ')}</span>
@@ -186,7 +156,7 @@ export const StarterPackPreviewPage: FC<{
         ) : (
           <>
             <Hint class="mb-4">
-              {t('packs.eachOfTheseAnsweredWith')}
+              {t('packs.checkedForTheCatalog')}
             </Hint>
             <ResolvedTable entries={preview.toAdd} selectable />
             <div class="mt-4">
@@ -196,22 +166,6 @@ export const StarterPackPreviewPage: FC<{
         )}
       </Card>
     </form>
-
-    {preview.unresolved.length > 0 && (
-      <Card class="mb-4">
-        <SectionTitle>{t('packs.couldNotResolve')}</SectionTitle>
-        <Hint class="mb-4">
-          {tRich('packs.unresolvedHint', {}, {
-            link: (words) => (
-              <a href="/companies" class="font-medium text-link hover:text-link-hover">
-                {words}
-              </a>
-            ),
-          })}
-        </Hint>
-        <UnresolvedList entries={preview.unresolved} />
-      </Card>
-    )}
 
     {preview.alreadyAdded.length > 0 && (
       <Card>

@@ -1,4 +1,5 @@
-import type { CompBenchmark, Prisma } from '../generated/prisma/client';
+import { Prisma, type CompBenchmark } from '../generated/prisma/client';
+import { keepEdited, readManualEdits } from '../jobs/manual-edits';
 import { recordEvent } from '../audit/store';
 import { prisma } from '../db';
 import { employerKey } from '../employer';
@@ -294,6 +295,9 @@ export async function ingestExternalJobs(
     },
   });
   let upserted = 0;
+  const editsByExternalId = new Map(
+    (await prisma.job.findMany({ where: { companyId: source.id, manualEdits: { not: Prisma.AnyNull } }, select: { externalId: true, manualEdits: true } })).map((r) => [r.externalId, r.manualEdits]),
+  );
   for (const job of jobs) {
     const loc = parseLocation(job.location, job.locationHints);
     const key = employerKeyOverride || (job.employer ? employerKey(job.employer) : null) || null;
@@ -316,18 +320,22 @@ export async function ingestExternalJobs(
         employerKey: key,
         status: 'NEW',
       },
-      update: {
-        title: job.title,
-        location: job.location,
-        workplace: loc.workplace,
-        countries: loc.countries,
-        regions: loc.regions,
-        locationSource: loc.source,
-        url: job.url,
-        description: job.description,
-        employer: job.employer ?? undefined,
-        employerKey: key ?? undefined,
-      },
+      // A correction the person made (ADR 1076) is not written over by the next sync.
+      update: keepEdited(
+        {
+          title: job.title,
+          location: job.location,
+          workplace: loc.workplace,
+          countries: loc.countries,
+          regions: loc.regions,
+          locationSource: loc.source,
+          url: job.url,
+          description: job.description,
+          employer: job.employer ?? undefined,
+          employerKey: key ?? undefined,
+        },
+        readManualEdits(editsByExternalId.get(job.externalId) ?? null),
+      ),
     });
     upserted++;
   }

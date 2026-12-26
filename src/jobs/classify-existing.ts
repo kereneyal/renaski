@@ -13,6 +13,7 @@ import { buildVerdicts, mergeVerdicts, type FitScoring } from './verdict-merge';
 import { saveJobScores } from './score-store';
 import { mergeAiLocation, type StoredPlace } from './location-merge';
 import { handPickedSource, statusAfterRescore } from './rescore-status';
+import { placeLocked, readManualEdits } from './manual-edits';
 
 /** `sourceConfig` rides along because a folder of saved postings is told from a folder of rows by it (rescore-status.ts). */
 export type ClassifiableJob = Job & { company: { name: string; atsType: AtsType; sourceConfig: unknown; watched?: boolean } };
@@ -102,7 +103,7 @@ export async function classifyExistingJob(
   }
   if (outcome.results.size === 0) return { kind: 'failed', reason };
 
-  const place = mergeAiLocation(storedPlace(job), outcome.location);
+  const place = placeAfterScoring(job, outcome.location);
   const { verdicts } = buildVerdicts(outcome.results, profiles, job, place, storedFitScoring(job, await getFitWeights(), new Date(), await loadLinkableClaims()));
   const merged = mergeVerdicts(verdicts);
   if (!merged) return { kind: 'failed', reason };
@@ -115,6 +116,19 @@ export async function classifyExistingJob(
     'classify-existing: scored',
   );
   return { kind: 'scored', status, fitScore: merged.winner.classification.fit_score };
+}
+
+/**
+ * The place a re-score stores: the classifier's reading merged into the
+ * row's (ADR 0032), unless the person corrected the place (ADR 1076) — a
+ * correction is never written over, and the verdict reads it as it is.
+ */
+export function placeAfterScoring(
+  job: Pick<Job, 'workplace' | 'countries' | 'regions' | 'locationSource' | 'manualEdits'>,
+  ai: Parameters<typeof mergeAiLocation>[1],
+): StoredPlace {
+  const stored = storedPlace(job);
+  return placeLocked(readManualEdits(job.manualEdits)) ? stored : mergeAiLocation(stored, ai);
 }
 
 /** The row's own columns as the merge's starting point (ADR 0031 wrote them). */

@@ -5,7 +5,8 @@ import { prisma } from '../../db';
 import { companyForPage, withoutMuted } from '../../employer';
 import { mutedKeys } from '../../jobs/employer-store';
 import { getSettings } from '../../settings';
-import { getActiveProfile } from '../../profiles';
+import { getActiveProfile, listActiveProfiles } from '../../profiles';
+import { placeUnverifiedReason } from '../place-unverified';
 import { recordEvent } from '../../audit/store';
 import { logger } from '../../logger';
 import { t } from '../../i18n/t';
@@ -14,12 +15,13 @@ import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
 import { statusLabel } from '../format';
 import { columnLabel } from '../board-labels';
 import { labelFor, parseStageConfig } from '../stage-config';
-import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardColumns, boardHref, boardWhere, appliedColumnOf as appliedColumnOfJob, canMove, columnStatus, isAppliedColumn, parseBoardFilters, stageForColumn, type BoardColumnKey } from '../jobs-board';
+import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardLanes, boardHref, boardWhere, appliedColumnOf as appliedColumnOfJob, canMove, columnStatus, endedOutcome, isAppliedColumn, parseBoardFilters, stageForColumn, type BoardColumnKey } from '../jobs-board';
 import { columnEntry } from '../board-dates';
 import { lastProgress, snoozeUntil, suggestsNoResponse } from '../no-response';
 import { stageChangeEvent } from '../stage-events';
 import { asPersonsChange, personsChangeMark } from '../../jobs/status-history';
 import { SETTINGS_ID } from '../../settings';
+import { readManualEdits, scorePending } from '../../jobs/manual-edits';
 import { BoardPage, type BoardCard, type BoardColumn } from '../pages/board';
 
 // ADR 1031: every job by its status, with the moves each card may make. A
@@ -27,8 +29,8 @@ import { BoardPage, type BoardCard, type BoardColumn } from '../pages/board';
 export const boardRoute = new Hono();
 
 boardRoute.get('/board', async (c) => {
-  const filters = parseBoardFilters({ q: c.req.query('q'), fit: c.req.query('fit'), dismissed: c.req.query('dismissed'), tracked: c.req.query('tracked'), ended: c.req.query('ended') });
-  const [settings, hidden, activeProfile] = await Promise.all([getSettings(), mutedKeys(), getActiveProfile()]);
+  const filters = parseBoardFilters({ q: c.req.query('q'), fit: c.req.query('fit'), dismissed: c.req.query('dismissed'), tracked: c.req.query('tracked'), hideEnded: c.req.query('hideEnded') });
+  const [settings, hidden, activeProfile, searches] = await Promise.all([getSettings(), mutedKeys(), getActiveProfile(), listActiveProfiles()]);
   const profileId = activeProfile?.id ?? null;
   const minFitScore = filters.minFit ?? activeProfile?.minFitScore ?? 0;
   const work = parseStageConfig(settings.pipelineStages);
@@ -37,8 +39,8 @@ boardRoute.get('/board', async (c) => {
   const now = new Date();
   const historySince = (await prisma.appSettings.findUnique({ where: { id: SETTINGS_ID }, select: { statusHistorySince: true } }))?.statusHistorySince ?? now;
   const columns: BoardColumn[] = await Promise.all(
-    boardColumns(filters, workKeys).map(async (column) => {
-      const where = { AND: [boardWhere(column, filters, profileId, minFitScore, workKeys), ...(unmuted ? [unmuted] : [])] };
+    boardLanes(filters, workKeys).map(async (lane) => {
+      const where = { AND: [boardWhere(lane, filters, profileId, minFitScore, workKeys), ...(unmuted ? [unmuted] : [])] };
       const [rows, total] = await Promise.all([
         prisma.job.findMany({
           where,
@@ -51,6 +53,12 @@ boardRoute.get('/board', async (c) => {
             statusEvents: { select: { toStatus: true, changedAt: true }, orderBy: { changedAt: 'desc' }, take: 20 },
             stageEvents: { select: { fromStage: true, toStage: true, occurredOn: true, recordedAt: true, source: true }, orderBy: { recordedAt: 'desc' }, take: 40 },
             interviewRounds: { select: { createdAt: true, scheduledAt: true } },
+            status: true,
+            manualEdits: true,
+            workplace: true,
+            countries: true,
+            regions: true,
+            offer: { select: { status: true } },
           },
         }),
         prisma.job.count({ where }),
@@ -59,8 +67,11 @@ boardRoute.get('/board', async (c) => {
       const dedupedCards: BoardCard[] = [];
       const seen = new Map<string, BoardCard>();
       for (const r of rows) {
+        // The column the card stands in, which its moves start from; in Ended, what ended it is its badge.
+        const outcome = lane === 'ENDED' ? endedOutcome(r.pipelineStage, r.offer?.status, workKeys) : null;
+        const column: BoardColumnKey = r.status === 'APPLIED' ? appliedColumnOfJob(r.pipelineStage, workKeys) : r.status;
         const companyName = companyForPage(r.employer, r.company);
-        const key = `${companyName.toLowerCase().trim()}|${r.title.toLowerCase().trim()}`;
+        const key = `${companyName.toLowerCase().trim()}|${r.title.toLowerCase().trim()}|${column}|${outcome ?? ''}`;
         const existing = seen.get(key);
         if (existing) {
           existing.copies += 1 + r._count.crossListings;
@@ -69,10 +80,14 @@ boardRoute.get('/board', async (c) => {
         } else {
           const card: BoardCard = {
             id: r.id,
+            from: column,
+            outcome,
             groupedIds: [r.id],
             title: r.title,
             company: companyName,
             fitScore: r.fitScore,
+            scoreStale: scorePending(readManualEdits(r.manualEdits)),
+            placeUnverified: placeUnverifiedReason(r, searches),
             copies: r._count.crossListings,
             stage: r.pipelineStage ? labelFor(work, r.pipelineStage) : null,
             since: columnEntry({ column, fetchedAt: r.fetchedAt, alertedAt: r.alertedAt, appliedAt: r.appliedAt, statusEvents: r.statusEvents, stageEvents: r.stageEvents, historySince, work: workKeys }),
@@ -98,7 +113,7 @@ boardRoute.get('/board', async (c) => {
         }
       }
       return {
-        column,
+        lane,
         total,
         cards: dedupedCards,
       };

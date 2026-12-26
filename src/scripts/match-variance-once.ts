@@ -22,6 +22,7 @@
  * Spends AI and writes one match row per run, so it is a hand-run measurement,
  * never CI. The rows land under the job's "older runs" like any other.
  */
+import './measure-guard'; // writes rows and spends AI: a database proven disposable only (ADR 1077, incident 2026-12-20)
 import { prisma } from '../db';
 import { briefForPosting } from '../resume/brief';
 import { domainLean } from '../resume/domain';

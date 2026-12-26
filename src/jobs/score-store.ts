@@ -3,6 +3,7 @@ import { prisma } from '../db';
 import { withApplyLinkFlags } from '../apply-link';
 import type { MergedVerdict, ProfileVerdict } from './verdict-merge';
 import type { StoredPlace } from './location-merge';
+import { placeLocked, readManualEdits, scoredNow, scorePending } from './manual-edits';
 
 /*
  * The one place a re-score is written (ADR 0028). New postings take the nested
@@ -50,7 +51,7 @@ export function toScoreData(
  * survive, which is exactly the roster that produced this reply.
  */
 export async function saveJobScores(
-  job: Pick<Job, 'id' | 'url'> & { company: { atsType: AtsType } },
+  job: Pick<Job, 'id' | 'url' | 'manualEdits'> & { company: { atsType: AtsType } },
   merged: MergedVerdict,
   verdicts: ProfileVerdict[],
   status: JobStatus,
@@ -58,13 +59,21 @@ export async function saveJobScores(
   place?: StoredPlace,
 ): Promise<void> {
   const c = merged.winner.classification;
-  const link = { url: job.url, pasted: job.company.atsType === AtsType.MANUAL };
-  await prisma.$transaction([
-    prisma.jobScore.deleteMany({ where: { jobId: job.id } }),
-    prisma.job.update({
+  // What the verdict was formed on: a correction saved since (ADR 1076) leaves the score pending.
+  const formedOn = readManualEdits(job.manualEdits).scorePendingSince;
+  await prisma.$transaction(async (tx) => {
+    // The row as it stands now, locked: a correction saved while the classifier ran is read, never overwritten.
+    const [now] = await tx.$queryRaw<{ url: string; manualEdits: unknown }[]>`SELECT "url", "manualEdits" FROM "job" WHERE "id" = ${job.id} FOR UPDATE`;
+    const edits = readManualEdits(now?.manualEdits ?? null);
+    const keepPlace = placeLocked(edits);
+    const current = scorePending(edits) && edits.scorePendingSince === formedOn;
+    const link = { url: now?.url ?? job.url, pasted: job.company.atsType === AtsType.MANUAL };
+    await tx.jobScore.deleteMany({ where: { jobId: job.id } });
+    await tx.job.update({
       where: { id: job.id },
       data: {
-        ...(place && {
+        ...(current && { manualEdits: scoredNow(edits) as unknown as Prisma.InputJsonValue }),
+        ...(place && !keepPlace && {
           workplace: place.workplace,
           countries: place.countries,
           regions: place.regions,
@@ -82,6 +91,6 @@ export async function saveJobScores(
         priorityRulesApplied: merged.winner.priorityRulesApplied,
         scores: { create: verdicts.map((v) => toScoreData(v, link)) },
       },
-    }),
-  ]);
+    });
+  });
 }

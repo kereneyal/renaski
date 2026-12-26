@@ -4,6 +4,7 @@ import { newerRelease, versionFlag } from './update-notice';
 import { RUNNING_BUILD } from '../build-info';
 import { CHANNEL } from '../update-check';
 import { APP_VERSION } from '../app-version';
+import { FAVICON_HREF } from './favicon';
 import type { FC, PropsWithChildren } from 'hono/jsx';
 import { raw } from 'hono/html';
 import { Icon, type IconName } from './icons';
@@ -189,7 +190,8 @@ export const Layout: FC<PropsWithChildren<LayoutProps>> = ({
         </noscript>
       )}
       <title translate={titleIsData ? 'no' : undefined}>{title} · {t('brand.name')}</title>
-      <link rel="icon" type="image/png" href={`/static/renaski-mark.png?v=${APP_VERSION}`} />
+      {/* The Quantum Sphinx symbol (QS-SYM-01), the sidebar's own file; addressed by its digest (favicon.ts). */}
+      <link rel="icon" type="image/svg+xml" href={FAVICON_HREF} />
       {/* The committed Tailwind build and the bundled Inter (npm run css):
           nothing on a dashboard page is fetched from a third party (2.7.0). */}
       {/* Versioned, so a browser that kept the old sheet takes the new one after an upgrade:
@@ -201,7 +203,7 @@ export const Layout: FC<PropsWithChildren<LayoutProps>> = ({
       <style dangerouslySetInnerHTML={{ __html: TOKENS_CSS }} />
       <BrowserMessages />
     </head>
-    <body class="bg-surface font-sans text-sm text-ink antialiased">
+    <body class="max-w-[100vw] overflow-x-hidden bg-surface font-sans text-sm text-ink antialiased">
       {raw(DIRECTION_CONTRACT)}
       <div id="page-progress" aria-hidden="true" hidden></div>
       <a
@@ -210,7 +212,7 @@ export const Layout: FC<PropsWithChildren<LayoutProps>> = ({
       >
         {t('layout.skip')}
       </a>
-      <div class="flex h-dvh overflow-hidden">
+      <div class="flex h-dvh w-full max-w-full overflow-hidden">
         <Sidebar active={active} />
         <div class="flex h-full min-w-0 flex-1 flex-col">
           <MobileBar active={active} />
@@ -219,7 +221,7 @@ export const Layout: FC<PropsWithChildren<LayoutProps>> = ({
               #anchor (#language after a switch, #updates) scrolled the whole frame up past the menu. */}
           <main id="main" class="relative min-w-0 flex-1 overflow-y-auto">
             <div
-              class={`flex w-full flex-col px-4 py-5 sm:px-6 lg:px-8 lg:py-7 ${
+              class={`flex min-w-0 w-full flex-col px-4 py-5 sm:px-6 lg:px-8 lg:py-7 ${
                 fill ? 'h-full' : 'min-h-full'
               }`}
             >
@@ -450,7 +452,7 @@ const MobileBar: FC<{ active?: NavKey }> = ({ active }) => (
 
 /** The five areas at the thumb. Each takes the width its own word needs, so no language's longest one is cut. */
 const MobileNav: FC<{ active?: NavKey }> = ({ active }) => (
-  <nav aria-label={t('layout.primaryNav')} class="app-bottombar flex h-16 shrink-0 border-t border-line bg-surface-raised md:hidden">
+  <nav aria-label={t('layout.primaryNav')} class="app-bottombar flex h-16 min-w-0 shrink-0 overflow-x-auto border-t border-line bg-surface-raised md:hidden">
     {PRIMARY_AREAS.map((area) => {
       const current = areaCurrent(area, active);
       return (

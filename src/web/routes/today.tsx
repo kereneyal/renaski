@@ -1,6 +1,8 @@
 /** @jsxImportSource hono/jsx */
 import { Hono, type Context } from 'hono';
 import { prisma } from '../../db';
+import { JobStatus } from '../../generated/prisma/client';
+import { opportunityViewWhere } from '../opportunity-view';
 import { t } from '../../i18n/t';
 import { companyForPage, hiringName, withoutMuted } from '../../employer';
 import { idParam } from '../params';
@@ -17,7 +19,8 @@ import { loadGreetingNames } from '../greeting-source';
 import { needsWelcome } from '../welcome-steps';
 import { TimelinePage } from '../pages/timeline';
 import { loadBoard } from './applications';
-import { getSettings } from '../../settings';
+import { getSettings, skipWelcomeStep } from '../../settings';
+import { loadSetupChecklist } from '../setup-checklist-store';
 import { speakAppConnectionStatus } from '../../speakapp/connection';
 import { getRefreshedAt, pendingInboxCount } from '../../speakapp/inbox-store';
 import { speakAppRefreshFailed } from '../../speakapp/session';
@@ -101,7 +104,7 @@ async function renderToday(c: Context) {
     if (needsWelcome(settings)) return c.redirect('/welcome', 303);
   }
   const unmuted = withoutMuted(await mutedKeys()) ?? {};
-  const [connection, tasks, board, recordingsWaiting, refreshedAt, approvals, packs, packsTotal, firstSteps] = await Promise.all([
+  const [connection, tasks, board, recordingsWaiting, refreshedAt, approvals, packs, packsTotal, firstSteps, unreviewed] = await Promise.all([
     speakAppConnectionStatus(),
     openTasks(),
     loadBoard(),
@@ -111,6 +114,8 @@ async function renderToday(c: Context) {
     listReadyPacks(PACKS_SHOWN),
     countReadyPacks(),
     loadNextThings(unmuted),
+    // The same count as the Unreviewed tab on /jobs, New ones only: a saved job has been looked at.
+    prisma.job.count({ where: { status: JobStatus.NEW, ...(opportunityViewWhere({ view: 'unreviewed', explicitStatus: false, profileId: null, minFitScore: 0 }) ?? {}), ...unmuted } }),
   ]);
   const cards: CardItem[] = board.settings.applicationTrackingEnabled
     ? board.cards.map(({ job, stage, line }) => ({
@@ -124,10 +129,13 @@ async function renderToday(c: Context) {
   const now = board.now;
   const zone = displayZone();
   const today = dayIn(now, zone);
-  const [rounds, weekly, names] = await Promise.all([
+  const [rounds, weekly, names, setupChecklist, activeSourcesCount, failingSourcesCount] = await Promise.all([
     upcomingRounds(now, new Date(now.getTime() + ROUND_DAYS * DAY_MS), ROUNDS_SHOWN),
     loadWeeklySummary(now, today, zone, unmuted),
     loadGreetingNames(),
+    loadSetupChecklist(settings),
+    prisma.company.count({ where: { active: true } }),
+    prisma.company.count({ where: { active: true, consecutiveFailures: { gte: 3 } } }),
   ]);
   const upcoming: UpcomingRound[] = rounds.flatMap((r) =>
     r.scheduledAt
@@ -141,7 +149,7 @@ async function renderToday(c: Context) {
       attention={sorted}
       today={today}
       trackingOn={board.settings.applicationTrackingEnabled}
-      recommendation={recommend({ attention: sorted, rounds: upcoming, approvals, recordings, packs, matches: weekly.actions, firstSteps, now })}
+      recommendation={recommend({ attention: sorted, rounds: upcoming, approvals, recordings, packs, matches: weekly.actions, firstSteps, unreviewed, now })}
       approvals={approvals}
       rounds={upcoming}
       waiting={waiting(packs, sorted.ready, weekly.actions)}
@@ -149,6 +157,8 @@ async function renderToday(c: Context) {
       weekly={weekly}
       speakApp={{ pending: recordings, refreshedAt, failed: speakAppRefreshFailed() }}
       fetchingEnabled={settings.fetchingEnabled}
+      sourceHealth={{ active: activeSourcesCount, failing: failingSourcesCount }}
+      setupChecklist={setupChecklist}
       greeting={greeting(dayPart(hourIn(now, zone)), greetingName(names.typed, names.fromResume))}
       flash={parseFlashCookie(c.req.header('cookie'))}
     />,
@@ -159,6 +169,11 @@ async function renderToday(c: Context) {
 
 todayRoute.get('/', renderToday);
 todayRoute.get('/today', renderToday);
+
+todayRoute.post('/today/checklist/dismiss', async () => {
+  await skipWelcomeStep('checklist');
+  return flashRedirect('/today', 'ok', t('qs.checklist.dismiss'));
+});
 
 todayRoute.get('/applications/timeline', async (c) => {
   const settings = await getSettings();

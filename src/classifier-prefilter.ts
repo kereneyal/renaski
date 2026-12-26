@@ -6,6 +6,7 @@ import type { ScoringCall } from './classifier';
 import { titleHasKeyword } from './filter';
 import type { ClassifyInput } from './types';
 import { UNTRUSTED_DIRECTIVE_SHORT, fence } from './prompt-fence';
+import { seniorityForPrompt, seniorityPreference } from './seniority-preference';
 
 // Stage 1 uses the same model as stage 2; the saving comes from the much
 // shorter prompt + tiny max_tokens, so when most fetched jobs are off-target
@@ -72,6 +73,12 @@ export function parsePrefilterResponse(text: string): PrefilterResult | null {
   return parsed.data;
 }
 
+/** As before for a ticked level (written `a/b`); otherwise the picked titles' levels or "any" (D5). */
+function prefilterSeniority(p: Profile): string {
+  const pref = seniorityPreference(p);
+  return pref.kind === 'ticked' ? pref.levels.join('/') : seniorityForPrompt(pref, 'any');
+}
+
 /**
  * System + user for the stage-1 gate. Pure.
  *
@@ -94,7 +101,7 @@ export function buildPrefilterPrompt(
           p.stackRequired.length > 0 ? p.stackRequired.join(', ') : '(any stack)'
         }; auto-reject — ${
           p.stackExclude.length > 0 ? p.stackExclude.join(', ') : '(none)'
-        }; seniority — ${p.seniority.length > 0 ? p.seniority.join('/') : 'any'}`,
+        }; seniority — ${prefilterSeniority(p)}`,
     )
     .join('\n');
   const every = profiles.length > 1 ? 'EVERY search listed' : 'the search listed';

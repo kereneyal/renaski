@@ -16,6 +16,7 @@ import {
 } from './ai-spend';
 import type { AiBilling, AiFeature, AiOutcome } from './ai-usage';
 import type { RecentAttempt } from './ai-health';
+import { emitAiTaskTelemetry } from './telemetry/hooks';
 
 /*
  * The AI spend ledger's I/O (ADR 0055): one `ai_call` row per attempt, the
@@ -37,6 +38,16 @@ export async function recordAiCall(input: LedgerInput): Promise<number | null> {
     const row = ledgerRow(input);
     const { id } = await prisma.aiCall.create({ data: row, select: { id: true } });
     if (row.billing === 'billed' && (row.costMicroUsd ?? row.reportedMicroUsd ?? 0) > 0) await warnOnBudget(input.at);
+    void emitAiTaskTelemetry({
+      feature: input.feature,
+      engine: row.engine,
+      model: row.resolvedModel ?? row.model,
+      outcome: row.outcome,
+      durationMs: row.durationMs,
+      billing: row.billing,
+      costMicroUsd: row.costMicroUsd ?? row.reportedMicroUsd,
+      viaFallback: row.viaFallback,
+    });
     return id;
   } catch (err) {
     logger.warn({ err, feature: input.feature }, 'ai: ledger row not written');

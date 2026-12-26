@@ -13,10 +13,13 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { config } from '../config';
 import { logger } from '../logger';
+import { emitErrorTelemetry } from '../telemetry/hooks';
+import { KeyUnavailableError } from '../secrets/store';
 import { originGuard } from './origin-guard';
 import { desktopGuard } from './desktop-guard';
 import { overviewRoute } from './routes/overview';
 import { jobsRoute } from './routes/jobs';
+import { jobEditRoute } from './routes/job-edit';
 import { packRoute } from './routes/pack';
 import { jobsImportRoute } from './routes/jobs-import';
 import { jobsEmailRoute } from './routes/jobs-email';
@@ -26,6 +29,7 @@ import { watchlistRoute } from './routes/watchlist';
 import { runsRoute } from './routes/runs';
 import { aiUsageRoute } from './routes/ai-usage';
 import { settingsRoute } from './routes/settings';
+import { feedbackRoute } from './routes/feedback';
 import { localAiRoute } from './routes/local-ai';
 import { applicationsRoute } from './routes/applications';
 import { todayRoute } from './routes/today';
@@ -237,6 +241,7 @@ app.route('/', jobsEmailRoute);
 app.route('/', casefileRoute);
 app.route('/', tailoringRoute);
 app.route('/', boardRoute);
+app.route('/', jobEditRoute);
 app.route('/', jobsRoute);
 app.route('/', packRoute);
 app.route('/', applicationsRoute);
@@ -286,6 +291,7 @@ app.route('/', aiUsageRoute);
 app.route('/', screenRoute);
 app.route('/', localAiRoute);
 app.route('/', settingsRoute);
+app.route('/', feedbackRoute);
 app.route('/', healthRoute);
 
 app.notFound((c) => c.text(t('http.notFound'), 404));
@@ -310,7 +316,16 @@ app.onError((err, c) => {
     logger.warn({ path: c.req.path }, 'web: malformed request body');
     return c.text(t('http.malformedBody'), 400);
   }
+  if (err instanceof KeyUnavailableError) {
+    if (err.diagnosticCode) {
+      logger.error({ path: c.req.path, code: err.diagnosticCode }, 'web: the launcher did not answer for the protection key');
+      return c.text(`${t('http.keyNoReply')} (${err.diagnosticCode})`, 503);
+    }
+    logger.error({ path: c.req.path }, 'web: protection key not handed over');
+    return c.text(t('http.keyUnavailable'), 503);
+  }
   logger.error({ err, path: c.req.path }, 'web: unhandled error');
+  void emitErrorTelemetry('web', 'route_500');
   return c.text(t('http.serverError'), 500);
 });
 

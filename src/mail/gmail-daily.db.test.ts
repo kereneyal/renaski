@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertDisposableDatabase } from '../scripts/smoke-guard';
+import { assertDisposableTestDatabase, disposableRunUrl } from '../isolation/db-test';
 import { GmailReadError } from './gmail-read';
 
 /*
@@ -10,7 +10,7 @@ import { GmailReadError } from './gmail-read';
  * Without both variables the suite is skipped, so CI and a plain `npm test` are unchanged.
  */
 
-const TEST_URL = process.env.GMAIL_DAILY_TEST_DATABASE_URL;
+const TEST_URL = disposableRunUrl(process.env.GMAIL_DAILY_TEST_DATABASE_URL);
 const ENABLED = Boolean(TEST_URL) && process.env.SMOKE_DISPOSABLE_DATABASE === '1';
 const DAY_MS = 86_400_000;
 // Today at noon UTC. recordCronRun stamps the wall clock, so the beat's clock must be the same day.
@@ -32,7 +32,7 @@ describe('Gmail daily scan on a disposable Postgres', { skip: ENABLED ? false : 
   let daily: Daily;
 
   before(async () => {
-    assertDisposableDatabase({ explicitUrl: TEST_URL, usesBuiltIn: false, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE });
+    await assertDisposableTestDatabase(TEST_URL);
     process.env.DATABASE_URL = TEST_URL;
     // Loaded after DATABASE_URL is set, so the config reads this database and no other.
     db = require('../db') as Db;

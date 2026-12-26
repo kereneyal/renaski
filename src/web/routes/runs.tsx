@@ -4,7 +4,7 @@ import { prisma } from '../../db';
 import { RunsPage } from '../pages/runs';
 import { FetchRunPage } from '../pages/fetch-run';
 import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
-import { FETCH_RUN_STEPS, activeFetchRun, getFetchRun, isSetupSearch } from '../fetch-runs';
+import { FETCH_RUN_STEPS, activeFetchRun, cancelFetchRun, getFetchRun, isSetupSearch } from '../fetch-runs';
 import { beginFetchNow } from '../fetch-now';
 import { pageCheckLine, summarizeFetchRun } from '../fetch-summary';
 import { folderCheckLine } from '../folder-words';
@@ -47,7 +47,7 @@ runsRoute.post('/runs/fetch-now', async (c) => {
 runsRoute.get('/runs/fetch-now/:id/state', (c) => {
   const run = getFetchRun(c.req.param('id'));
   if (!run) return c.json({ gone: true }, 404);
-  const { stage, classify, sourcesDone, sourcesTotal, jobsFetched, lastSource } = run;
+  const { stage, classify, sourcesDone, sourcesTotal, jobsFetched, lastSource, failedSources, cancelled } = run;
   return c.json({
     stage,
     steps: FETCH_RUN_STEPS,
@@ -56,9 +56,19 @@ runsRoute.get('/runs/fetch-now/:id/state', (c) => {
     sourcesTotal,
     jobsFetched,
     lastSource,
+    failedSources,
+    cancelled,
     stageElapsedMs: Date.now() - run.stageAt,
     elapsedMs: Date.now() - run.startedAt,
   });
+});
+
+runsRoute.post('/runs/fetch-now/:id/cancel', (c) => {
+  const id = c.req.param('id');
+  cancelFetchRun(id);
+  const run = getFetchRun(id);
+  if (run?.backUrl === '/welcome') return c.redirect('/welcome?step=search', 303);
+  return c.redirect(`/runs/fetch-now/${id}`, 303);
 });
 
 runsRoute.get('/runs/fetch-now/:id', (c) => {
@@ -72,7 +82,7 @@ runsRoute.get('/runs/fetch-now/:id', (c) => {
   }
   if (run.stage === 'done') {
     const setup = isSetupSearch(run);
-    const scope = typeof run.scope === 'object' ? run.scope : null;
+    const scope = typeof run.scope === 'object' && 'companyId' in run.scope ? run.scope : null;
     const checked = scope ? t('runs.checked', { name: scope.name }) : null;
     const label = checked ?? (setup ? t('fetch.testSearch') : undefined);
     // A folder that brought nothing, and a change watch, have their own sentences: no job was the point.

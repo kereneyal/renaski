@@ -6,6 +6,7 @@
  * grouped keyword frame, every action with its wording, every removal with its
  * quote. It spends AI and writes rows, so it is run by hand, never in CI.
  */
+import './measure-guard'; // writes rows and spends AI: a database proven disposable only (ADR 1077, incident 2026-12-20)
 import { prisma } from '../db';
 import { briefForPosting, briefLine } from '../resume/brief';
 import { matchResumeToJob } from '../resume/match';

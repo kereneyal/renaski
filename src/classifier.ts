@@ -13,6 +13,7 @@ import { arrangementOnly } from './location';
 import { INJECTION_FLAG, fence, untrustedDirective } from './prompt-fence';
 import type { ClassifyInput, ClaudeClassification } from './types';
 import { ModelDimensionsSchema } from './fit/weighted';
+import { seniorityForPrompt, seniorityPreference } from './seniority-preference';
 
 export type ClassifierMode = 'single' | 'two_stage';
 
@@ -29,7 +30,8 @@ const MAX_DESC_CHARS = 4000;
 // v5: a bare "Remote" is decided in code — unknown, not a mismatch (#386).
 // v6: each search names the groups that hold its countries (#530).
 // v7: four graded dimensions with quotes; the code sums the score (ADR 1012).
-const CLASSIFIER_PROMPT_VERSION = 7;
+// v8: with no level ticked, the search's seniority is its titles' levels or none, never "mid-to-senior" (D5).
+const CLASSIFIER_PROMPT_VERSION = 8;
 // The parsed line's words for a bare "Remote"; the location rules quote them.
 const NO_PLACE_NAMED = 'no country named';
 // #386: left to the rules, one posting scored 92 nine times and 45 once on a
@@ -369,8 +371,8 @@ function statedFloor(profile: Pick<Profile, 'minSalaryAmount' | 'minSalaryCurren
 
 /** One block per search — the only part of the prompt that repeats. */
 function describeProfile(profile: Profile): string {
-  const seniority =
-    profile.seniority.length > 0 ? profile.seniority.join(' / ') : 'mid-to-senior';
+  // D5: the person's ticked levels, else their picked titles' levels, else no preference.
+  const seniority = seniorityForPrompt(seniorityPreference(profile), 'any level (no preference given)');
   const list = (values: string[], empty: string) =>
     values.length > 0 ? values.join(', ') : empty;
   const salaryLine =

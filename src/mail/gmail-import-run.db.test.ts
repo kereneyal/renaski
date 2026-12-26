@@ -1,6 +1,6 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertDisposableDatabase } from '../scripts/smoke-guard';
+import { assertDisposableTestDatabase, disposableRunUrl } from '../isolation/db-test';
 import type { GmailFetch } from './gmail-read';
 import type { RelevanceContext } from './gmail-import-plan';
 import { buildConsent, type GmailImportSettings } from './gmail-import-policy';
@@ -11,7 +11,7 @@ import { buildConsent, type GmailImportSettings } from './gmail-import-policy';
  * No live Gmail, no Keychain, no AI, no scheduler. Without both variables the suite is skipped.
  */
 
-const TEST_URL = process.env.GMAIL_IMPORT_TEST_DATABASE_URL;
+const TEST_URL = disposableRunUrl(process.env.GMAIL_IMPORT_TEST_DATABASE_URL);
 const ENABLED = Boolean(TEST_URL) && process.env.SMOKE_DISPOSABLE_DATABASE === '1';
 const HOUR = 3_600_000;
 const NOW = new Date('2026-12-22T09:00:00.000Z');
@@ -81,7 +81,7 @@ describe('Gmail automatic import, end to end, on a disposable Postgres', { skip:
   let ack: typeof import('./gmail-import-ack');
 
   before(async () => {
-    assertDisposableDatabase({ explicitUrl: TEST_URL, usesBuiltIn: false, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE });
+    await assertDisposableTestDatabase(TEST_URL);
     process.env.DATABASE_URL = TEST_URL;
     db = require('../db') as Db;
     store = require('./gmail-import-store') as Store;

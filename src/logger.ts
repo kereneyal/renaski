@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { build as prettyStream } from 'pino-pretty';
 import { config } from './config';
 
 /**
@@ -27,7 +28,29 @@ const REDACT_PATHS = [
   'resumeText',
 ];
 
-export const logger = pino({
+/** How log lines are written: JSON in production (Docker), readable lines for a person at a terminal. */
+export type LogOutput = 'json' | 'pretty-worker' | 'pretty-inline';
+
+/**
+ * Under the test runner the readable lines are written on the test's own thread, never through
+ * pino's worker transport. A test file is a child process the runner waits on, and a line still on
+ * its way through the worker when the last test ends could hold that process open for ever: CI run
+ * #1354 sat 22 minutes after `gmail-import-beat.test.ts` had passed every test, and locally 32 of
+ * 72 parallel runs of that file never exited while 0 of 72 did with the transport out of the way.
+ */
+export function logOutput(nodeEnv: string, underTestRunner: boolean): LogOutput {
+  if (nodeEnv === 'production') return 'json';
+  return underTestRunner ? 'pretty-inline' : 'pretty-worker';
+}
+
+const PRETTY_OPTIONS = {
+  colorize: true,
+  translateTime: 'HH:MM:ss.l',
+  ignore: 'pid,hostname',
+  singleLine: false,
+};
+
+const LOGGER_OPTIONS: pino.LoggerOptions = {
   level: config.LOG_LEVEL,
   base: undefined,
   redact: {
@@ -35,20 +58,16 @@ export const logger = pino({
     censor: '[redacted]',
   },
   timestamp: pino.stdTimeFunctions.isoTime,
-  // JSON in production (Docker); readable lines for a person at a terminal.
-  transport:
-    config.NODE_ENV === 'production'
-      ? undefined
-      : {
-          target: 'pino-pretty',
-          options: {
-            colorize: true,
-            translateTime: 'HH:MM:ss.l',
-            ignore: 'pid,hostname',
-            singleLine: false,
-          },
-        },
-});
+};
+
+function makeLogger(output: LogOutput): pino.Logger {
+  if (output === 'json') return pino(LOGGER_OPTIONS);
+  // Synchronous: every line is out before the call returns, so nothing is left to flush at exit.
+  if (output === 'pretty-inline') return pino(LOGGER_OPTIONS, prettyStream({ ...PRETTY_OPTIONS, sync: true }));
+  return pino({ ...LOGGER_OPTIONS, transport: { target: 'pino-pretty', options: PRETTY_OPTIONS } });
+}
+
+export const logger = makeLogger(logOutput(config.NODE_ENV, Boolean(process.env.NODE_TEST_CONTEXT)));
 
 /**
  * For metadata that must be visible under `npm start`, whose default level is warn: field names,

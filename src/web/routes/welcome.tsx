@@ -1,144 +1,204 @@
+import { stepNumber } from '../welcome-steps';
+import { emitOnboardingTelemetry } from '../../telemetry/hooks';
+import { resolveInstallCohort } from '../../telemetry/runtime';
+import { getTelemetryConsent } from '../../settings';
 /** @jsxImportSource hono/jsx */
 import { Hono } from 'hono';
 import { idParam } from '../params';
 import { onceGuard } from '../once-guard';
 import { isRelocation, parseResidence } from '../../eligibility';
+import { readTitleForm } from '../../job-titles/form';
+import { catalogTitle, nameIn } from '../../job-titles/catalog';
+import { titleMatchingOf, workableTitleMatching } from '../../job-titles/gate';
 import { AtsType, CronRunStatus, JobStatus, type Profile } from '../../generated/prisma/client';
-import { prisma } from '../../db';
+import { isUniqueViolation, prisma } from '../../db';
 import { config } from '../../config';
 import {
+  SETTINGS_ID,
   getAiKeys,
   getSettings,
   setAiEngineConfig,
   setAiKey,
+  setAutoScoring,
   setFetchingEnabled,
   setLocalAiUrl,
   setOpenAiBaseUrl,
+  setPreferredName,
   setSchedule,
   setSetupCompleted,
   skipWelcomeStep,
 } from '../../settings';
-import { CareerError, confirmItem, createSource, listItems, listSources, rejectItem } from '../../career/store';
-import { compareItems, isAchievedResult } from '../../career/model';
-import { ALERT_MODES, ScheduleSchema, describeSchedule, parseSchedule } from '../../user-schedule';
-import { readZone, timeZoneChoices } from '../time-zones';
-import { getActiveProfile, listProfiles, updateProfile, type ProfileInput } from '../../profiles';
-import { afterSearchChange, loadMarkets } from '../../source-catalog/store';
+import { parseSchedule, ScheduleSchema } from '../../user-schedule';
+import { getActiveProfile, updateProfile, type ProfileInput } from '../../profiles';
+import { deriveUserMarkets } from '../../source-catalog/markets';
+import { planReconcile } from '../../source-catalog/reconcile';
+import { definitionFor } from '../../source-catalog/registry';
+import { parseRolloutStage } from '../../source-catalog/rollout';
+import { CATALOG_ROW } from '../../source-catalog/store';
 import { isCountryCode, resolveCountries } from '../../countries';
 import { currencyOf, periodOf, salaryFloorUsd } from '../../currency';
 import { isProfileWorkplace } from '../../location';
 import { searchPlaces } from '../../fetchers/fetch-context';
-import { isAggregator } from '../source-groups';
 import { beginFetchNow } from '../fetch-now';
 import { passesBaseFilter } from '../../filter';
 import { parsePriorityRules } from '../../priority-rules';
 import { hashShortId, parseLineList, parseTagList, toStringArray } from '../../text-utils';
-import { forgetAiProbe, getAiEngineEnv, localAiBase } from '../../ai-runtime';
+import { forgetAiProbe, getAiEngineEnv } from '../../ai-runtime';
 import {
   AI_PROVIDER_IDS,
   AI_PROVIDER_LABELS,
-  adoptFoundEngine,
-  aiEngineOrder,
   firstForEveryTask,
   isAiProviderId,
   parseAiEngineConfig,
   resolveAiEngine,
   withEngineFirst,
-  type AiProviderId,
 } from '../../ai-engine';
 import { checkLocalAiUrl, checkOpenAiBaseUrl, isLocalUrl } from '../../ai-usage';
-import { findLocalServers, listOllamaModels, listServerModels, preferredModel } from '../../server-models';
+import { listOllamaModels, listServerModels } from '../../server-models';
 import { AI_KEY_ENV_VARS, MAX_AI_KEY_LENGTH, providerTakesKey } from '../../ai-keys';
 import { createResume, getResume, listResumes, type ResumeSummary } from '../../resume/store';
 import { scanResume } from '../../resume/scan';
 import {
   buildProfileDraft,
-  SENIORITY_LEVELS,
   type ProfileForDraft,
 } from '../../resume/profile-draft';
-import { createProfileFromResume, newProfileDraft, scanFields } from '../profile-from-resume';
-import { SCORE_BATCH } from '../../jobs/reclassify-job';
-import { beginScoreUnscored, liveScoreRun } from '../score-run';
-import { activeFetchRun } from '../fetch-runs';
+import { scanFields } from '../profile-from-resume';
+import { activeFetchRun, getFetchRun } from '../fetch-runs';
 import { claimRun, startRun, updateRun } from '../target-runs';
-import { testAiEngine } from '../ai-test';
-import { clearFlashCookie, firstIssue, flashRedirect, parseFlashCookie } from '../flash';
+import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
 import { nameFromFilename, readResumeUpload, resumeUploadLimit } from '../upload';
-import { WelcomePage, type CareerOffer, type LastSearch, type ProfileDraftCard } from '../pages/welcome';
+import { WelcomePage, type LastSearch, type ProfileDraftCard, type SearchResultJob } from '../pages/welcome';
 import { packOffers } from '../pack-offers';
 import { loadWelcomeContext } from '../welcome-facts';
+import { boardOffers } from '../board-offers';
+import { firstSearchFunnel } from '../welcome-funnel';
+import { boardPick, boardReasonText } from '../pages/board-offers';
+import { searchFamilies } from '../../starter-packs/board-suggest';
+import { findCompany } from '../../starter-packs/catalog';
+import { allowedAttempt, boardUrl } from '../../starter-packs/resolve';
+import { formatList } from '../../i18n/format';
+import type { CatalogRow } from '../../source-catalog/reconcile';
+import type { RecommendedSource } from '../welcome-sources';
 import {
   WELCOME_STEPS,
-  CAREER_STEP_KINDS,
   currentStep,
   isSkippable,
   isWelcomeStep,
   nextStep,
   stepDone,
 } from '../welcome-steps';
+import { buildRecommendedSources, filterApprovedSources } from '../welcome-sources';
+import { cleanTypedName } from '../greeting';
 import { spendHint } from '../cost-hint';
 import { currentLocale } from '../../i18n/locale';
-import { countryChip } from '../../i18n/places';
-import type { NextThing } from '../next-things';
+import { countryChip, placeName } from '../../i18n/places';
+import { companyForPage } from '../../employer';
+import { loadLocalSetup } from '../../local-ai/store';
 import { t } from '../../i18n/t';
-import { companyForPage, withoutMuted } from '../../employer';
-import { mutedKeys } from '../../jobs/employer-store';
-import { placeName, workplaceName } from '../../i18n/places';
-import { readyRows } from '../welcome-ready';
-import { loadNextThings } from './overview';
 
-const TOP_MATCHES = 5;
-const AI_STEP = '/welcome?step=ai';
 const PROFILE_STEP = '/welcome?step=profile';
 const PLACE_STEP = '/welcome?step=place';
-const CAREER_STEP = '/welcome?step=career';
-const ROUTINE_STEP = '/welcome?step=routine';
-/** How many achievements the career step lists at once: a short list to answer, the rest on /career. */
-const CAREER_OFFERED = 5;
-/** The shortest paste Career Master reads (routes/career.tsx). */
-const CAREER_PASTE_MIN = 50;
-/** The largest salary floor the form takes — the Settings editor's bound. */
+const SOURCES_STEP = '/welcome?step=sources';
+const SEARCH_STEP = '/welcome?step=search';
+const AI_STEP = '/welcome?step=ai';
 const MAX_SALARY_AMOUNT = 100_000_000;
-const MATCHES_STEP = '/welcome?step=matches';
+const RESULTS_SHOWN = 12;
 
 export const welcomeRoute = new Hono();
 
 welcomeRoute.get('/welcome', async (c) => {
   const { facts, settings, statuses, profile, suggestions } = await loadWelcomeContext();
   const requested = c.req.query('step');
-  const current = isWelcomeStep(requested) ? requested : currentStep(facts);
+  const current = requested === 'ai' ? 'ai' : isWelcomeStep(requested) ? requested : currentStep(facts);
+  const cohort = resolveInstallCohort(facts.setupCompletedAt, current ?? 'done');
+  if (current === 'profile') {
+    void emitOnboardingTelemetry('onboarding.started', { is_resumed: cohort === 'resumed_onboarding' }, cohort);
+  }
+  void emitOnboardingTelemetry('onboarding.step_viewed', {
+    step: current ?? 'profile',
+    step_number: !current || current === 'ai' ? 4 : stepNumber(current),
+  }, cohort);
+  const runIdParam = c.req.query('run') ?? null;
 
-  const [resumes, lastSearch, aggregators, packs, matchCount, top, waiting, localServers] = await Promise.all([
+  const selectedProviderParam = c.req.query('provider');
+  const selectedProvider = isAiProviderId(selectedProviderParam) ? selectedProviderParam : null;
+
+  const [resumes, lastSearch, packs, catalogRows, localSetup, settingsRow, telemetryConsent] = await Promise.all([
     listResumes(),
-    findLastSearch(),
-    countAggregators(),
+    current === 'search' ? findLastSearch(runIdParam) : Promise.resolve(null),
     packOffers(),
-    profile
-      ? prisma.job.count({
-          where: { fitScore: { gte: profile.minFitScore }, status: { not: JobStatus.DISMISSED } },
-        })
-      : 0,
-    prisma.job.findMany({
-      where: { fitScore: { not: null }, status: { not: JobStatus.DISMISSED } },
-      orderBy: [{ fitScore: 'desc' }, { fetchedAt: 'desc' }],
-      take: TOP_MATCHES,
-      select: { id: true, title: true, employer: true, fitScore: true, company: { select: { name: true, atsType: true } } },
-    }),
-    profile && facts.profileReady ? countWaitingUnscored(profile) : 0,
-    // One local request per default address, on step 1 only — no other step asks.
-    current === 'ai' ? findLocalServers() : [],
+    current === 'sources' ? prisma.company.findMany({ select: CATALOG_ROW, orderBy: { id: 'asc' } }) : Promise.resolve([]),
+    current === 'ai' ? loadLocalSetup() : Promise.resolve(null),
+    prisma.appSettings.findUnique({ where: { id: SETTINGS_ID }, select: { preferredName: true } }),
+    getTelemetryConsent(),
   ]);
-  const first = aiEngineOrder(parseAiEngineConfig(settings.aiEngine), getAiEngineEnv().provider)[0];
-  // The found server the engine at the top of the list already talks to, if any.
-  const inUse = first === 'local_api' ? localAiBase(settings.localAiUrl) : first === 'openai_api' ? settings.openAiBaseUrl : null;
+
+  const recentJobs =
+    current === 'search' && lastSearch
+      ? await prisma.job.findMany({
+          where: {
+            status: { not: JobStatus.DISMISSED },
+            fetchedAt: {
+              gte: lastSearch.startedAt,
+              ...(lastSearch.finishedAt ? { lte: lastSearch.finishedAt } : {}),
+            },
+            ...(lastSearch.companyIds.length > 0 ? { companyId: { in: lastSearch.companyIds } } : {}),
+          },
+          orderBy: [{ fitScore: { sort: 'desc', nulls: 'last' } }, { fetchedAt: 'desc' }],
+          select: {
+            id: true,
+            title: true,
+            location: true,
+            workplace: true,
+            countries: true,
+            regions: true,
+            employer: true,
+            fitScore: true,
+            company: { select: { name: true, atsType: true } },
+          },
+        })
+      : [];
 
   const resumeId = idParam(c.req.query('resume'));
-  const asNew = c.req.query('mode') === 'new';
   const draftResume = Number.isFinite(resumeId) && profile ? await getResume(resumeId) : null;
-  const draft = draftResume && profile ? draftCard(profile, draftResume, asNew, asNew ? (await listProfiles()).map((p) => p.name) : []) : null;
+  const draft = draftResume && profile ? draftCard(profile, draftResume) : null;
 
-  const career = current === 'career' ? await loadCareerStep() : { sourceId: null, offered: [] };
-  const ready = current === null ? await loadReady(facts, settings.fetchingEnabled, statuses, first, profile, resumes.length, matchCount) : null;
+  const markets = profile ? deriveUserMarkets([profile]) : deriveUserMarkets([]);
+  const plan =
+    current === 'sources'
+      ? planReconcile(catalogRows, markets, parseRolloutStage(settings.sourceRollout), { declined: settings.sourceDeclined })
+      : { create: [], enable: [], disable: [] };
+  const recommended = current === 'sources' && profile ? await recommendedSources(catalogRows, plan, suggestions, profile, settings.disabledSources) : [];
+
+  const locale = currentLocale();
+  const summaryRoles = profile
+    ? [
+        ...profile.titleIds.map((id) => {
+          const cat = catalogTitle(id);
+          return cat ? nameIn(cat.names, locale) : id;
+        }),
+        ...profile.roleTypes,
+      ]
+    : [];
+  const summaryPlaces = profile ? [...profile.countries, ...profile.regions.filter((r) => r !== 'WORLDWIDE')].map(placeName) : [];
+
+  const filteredJobs = recentJobs.filter((j) => (profile ? passesBaseFilter(j, profile) : true));
+  const jobsRelevantCount = filteredJobs.length;
+  const matchingJobs: SearchResultJob[] = filteredJobs.slice(0, RESULTS_SHOWN).map((j) => ({
+    id: j.id,
+    title: j.title,
+    companyName: companyForPage(j.employer, j.company),
+    location: j.location,
+    fitScore: j.fitScore,
+  }));
+
+  const schedule = parseSchedule(settings.schedule, config.TZ);
+  const existingCadence: 'daily' | 'hourly' | 'manual' = !settings.fetchingEnabled
+    ? 'manual'
+    : schedule.fetch.every === 'day'
+      ? 'daily'
+      : 'hourly';
+  const runningRun = runIdParam ? getFetchRun(runIdParam) : activeFetchRun();
 
   return c.html(
     <WelcomePage
@@ -146,7 +206,9 @@ welcomeRoute.get('/welcome', async (c) => {
       current={current}
       setupCompleted={settings.setupCompletedAt !== null}
       fetchingEnabled={settings.fetchingEnabled}
-      telegramEnabled={settings.telegramEnabled}
+      aiReady={facts.aiReady}
+      preferredName={settingsRow?.preferredName ?? ''}
+      telemetryConsent={telemetryConsent}
       ai={{
         engines: AI_PROVIDER_IDS.map((id) => ({
           id,
@@ -154,19 +216,39 @@ welcomeRoute.get('/welcome', async (c) => {
           keyEnvVar: providerTakesKey(id) ? AI_KEY_ENV_VARS[id] : null,
           ...statuses[id],
         })),
-        local: {
-          servers: localServers.map((s) => ({ ...s, host: new URL(s.base).host, preferred: preferredModel(s.models) })),
-          inUse,
+        selectedProvider,
+        localSetup: localSetup ?? {
+          state: 'absent',
+          downloadPage: 'https://ollama.com/download',
+          existing: null,
+          ramGb: 16,
+          freeDiskBytes: 50_000_000_000,
+          preflight: { model: 'qwen3:4b', downloadBytes: 2_500_000_000, neededBytes: 4_500_000_000, blockers: [], warnings: [] },
+          run: null,
         },
       }}
-      search={{
-        jobCount: facts.jobCount,
-        last: lastSearch,
-        runningRunId: activeFetchRun()?.id ?? null,
-        aggregators,
+      profile={{
+        id: profile?.id ?? 0,
+        name: profile?.name ?? '',
+        titleSettings: {
+          titleMatching: profile?.titleMatching ?? 'strict',
+          titleIds: profile?.titleIds ?? [],
+          titleVariationsOff: profile?.titleVariationsOff ?? [],
+          titleVariationsOn: profile?.titleVariationsOn ?? [],
+          titleVariationsExtra: profile?.titleVariationsExtra ?? [],
+          titleCatalogVersion: profile?.titleCatalogVersion ?? 1,
+          roleTypes: profile?.roleTypes ?? [],
+          stackRequired: profile?.stackRequired ?? [],
+        },
+        stackRequired: profile?.stackRequired ?? [],
+        roleTypes: profile?.roleTypes ?? [],
+        resumes: resumes.map((r) => ({ id: r.id, name: r.name })),
+        draft,
+        scanCost: await spendHint('resume-scan'),
       }}
       place={{
         countries: profile?.countries.map(countryChip) ?? [],
+        worldwideRemote: profile?.regions.includes('WORLDWIDE') ?? false,
         workplace: profile?.workplace.filter(isProfileWorkplace) ?? [],
         residence: profile?.residence ?? null,
         relocation: profile && isRelocation(profile.relocation) ? profile.relocation : 'no',
@@ -175,29 +257,23 @@ welcomeRoute.get('/welcome', async (c) => {
         minSalaryPeriod: profile?.minSalaryPeriod ?? 'year',
         dealBreakers: profile?.dealBreakers ?? [],
       }}
-      profile={{
-        id: profile?.id ?? 0,
-        name: profile?.name ?? '',
-        stackRequired: profile?.stackRequired ?? [],
-        roleTypes: profile?.roleTypes ?? [],
-        seniority: profile?.seniority ?? [],
-        resumes: resumes.map((r) => ({ id: r.id, name: r.name })),
-        draft,
-        scanCost: await spendHint('resume-scan'),
+      sources={{
+        recommended,
+        packs,
+        summaryRoles: [...new Set(summaryRoles)],
+        summaryPlaces,
       }}
-      career={{ ...career, confirmed: facts.confirmedAchievements }}
-      routine={{ schedule: parseSchedule(settings.schedule, config.TZ), zones: current === 'routine' ? timeZoneChoices() : [] }}
-      sources={{ suggestions, packs }}
-      matches={{
-        scoredCount: facts.scoredCount,
-        matchCount,
-        minFitScore: profile?.minFitScore ?? 0,
-        top: top.map((j) => ({ id: j.id, title: j.title, companyName: companyForPage(j.employer, j.company), fitScore: j.fitScore })),
-        waiting,
-        runningRunId: liveScoreRun()?.id ?? null,
-        scoreCost: await spendHint('classifier'),
+      search={{
+        jobCount: facts.jobCount,
+        searchAttempted: facts.searchAttempted,
+        last: lastSearch,
+        runningRun,
+        matchingJobs,
+        jobsRelevantCount,
+        existingCadence,
+        autoScoring: settings.autoScoring,
+        defaultHour: schedule.fetch.from,
       }}
-      ready={ready ?? { rows: [], next: null }}
       flash={parseFlashCookie(c.req.header('cookie'))}
     />,
     200,
@@ -205,50 +281,100 @@ welcomeRoute.get('/welcome', async (c) => {
   );
 });
 
+/** Finish later / skip setup: preserves saved data, does NOT enable automatic searching or AI. */
 welcomeRoute.post('/welcome/skip', async () => {
-  await keepFoundEngine();
+  void emitOnboardingTelemetry('onboarding.skipped', { last_step: 'profile' }, 'first_use');
   await setSetupCompleted(currentLocale());
-  return flashRedirect('/', 'ok', t('welcome.flash.skipped'));
+  return flashRedirect('/', 'ok', t('qs.navigation.saved'));
 });
 
-/** Step 5's closing action: the hourly watch starts and the wizard stops greeting. */
-welcomeRoute.post('/welcome/finish', async () => {
-  await keepFoundEngine();
-  await setFetchingEnabled(true);
-  await setSetupCompleted(currentLocale());
-  return flashRedirect('/', 'ok', t('welcome.flash.finished'));
-});
-
-/**
- * Step 1's paste-a-key path (ADR 0027): the credential lands in the database,
- * the probe cache is dropped so the page shows the engine as connected right
- * away, and the Test button next to it proves the connection for real.
- */
-welcomeRoute.post('/welcome/ai/key', async (c) => {
+/** Screen 4 completion: saves explicit schedule choice, preserves existing schedule if unchanged, opens /jobs. */
+welcomeRoute.post('/welcome/finish', async (c) => {
   const form = await c.req.parseBody();
-  const provider = typeof form.provider === 'string' ? form.provider : '';
-  if (!isAiProviderId(provider) || !providerTakesKey(provider)) {
-    return flashRedirect('/welcome?step=ai', 'err', t('welcome.flash.noKeyEngine'));
+  const cadence = typeof form.cadence === 'string' ? form.cadence : null;
+  const hourRaw = Number(form.dailyHour);
+  const dailyHour = Number.isInteger(hourRaw) && hourRaw >= 0 && hourRaw <= 23 ? hourRaw : 9;
+
+  const [settings, resumeCount, lastSearch, firstProfile] = await Promise.all([
+    getSettings(),
+    prisma.resume.count(),
+    findLastSearch(null),
+    prisma.profile.findFirst({ orderBy: { id: 'asc' }, select: { createdAt: true } }),
+  ]);
+  const current = parseSchedule(settings.schedule, config.TZ);
+
+  // D5: no choice is made for the person. Without one the routine stays as it is and setup stays open.
+  if (cadence !== 'daily' && cadence !== 'hourly' && cadence !== 'manual' && cadence !== 'custom') {
+    return flashRedirect(SEARCH_STEP, 'err', t('qs.routine.required'));
   }
-  const key = typeof form.key === 'string' ? form.key.trim() : '';
-  if (key.length === 0) {
-    return flashRedirect('/welcome?step=ai', 'err', t('welcome.flash.keyEmpty'));
+  // ADR 1079: automatic AI scoring is the box the page showed, as the person left it; a page that did not
+  // show it (no engine set up) changes nothing.
+  if (form.autoScoringShown === '1') {
+    const wanted = form.autoScoring === 'on';
+    if (wanted !== settings.autoScoring) await setAutoScoring(wanted);
   }
-  if (key.length > MAX_AI_KEY_LENGTH) {
-    return flashRedirect('/welcome?step=ai', 'err', t('welcome.flash.keyTooLong', { n: key.length }));
+  // Reported once, after setup is saved: never for a refused form, a failed save or a second press.
+  const firstCompletion = settings.setupCompletedAt === null;
+  const firstValueAt = firstCompletion ? await firstSetupValueAt() : null;
+  const reportCompleted = (): void => {
+    if (!firstCompletion) return;
+    // TTFV: from onboarding start (profile creation) to the first value, the end of the first setup search
+    // that stored jobs; not the press of Finish, which can come long after (distinct from `search.durationMs`).
+    const zeroResults = firstValueAt === null;
+    const startedAtMs = firstProfile?.createdAt.getTime() ?? lastSearch?.startedAt.getTime() ?? Date.now();
+    const elapsedMs = Math.max(0, (firstValueAt?.getTime() ?? Date.now()) - startedAtMs);
+    const ttfvBucket = zeroResults
+      ? 'none'
+      : elapsedMs < 120_000
+        ? '<2m'
+        : elapsedMs < 300_000
+          ? '2-5m'
+          : elapsedMs < 900_000
+            ? '5-15m'
+            : '>15m';
+    void emitOnboardingTelemetry(
+      'onboarding.completed',
+      {
+        schedule_choice: cadence,
+        has_ai: Boolean(settings.aiEngine),
+        has_resume: resumeCount > 0,
+        ttfv_bucket: ttfvBucket,
+        zero_results: zeroResults,
+      },
+      'first_use',
+    );
+  };
+  if (cadence === 'custom') {
+    // The Settings scheduler holds the hours and the days; automatic search stays off until the person switches it on there.
+    await setSetupCompleted(currentLocale());
+    reportCompleted();
+    return flashRedirect('/settings?tab=profile#schedule', 'ok', t('qs.routine.customFlash'));
   }
-  await setAiKey(provider, key);
-  forgetAiProbe();
-  return flashRedirect('/welcome?step=ai', 'ok', t('welcome.flash.keySaved', { engine: AI_PROVIDER_LABELS[provider] }));
+  if (cadence === 'daily' || cadence === 'hourly') {
+    const candidate = {
+      ...current,
+      fetch: {
+        ...current.fetch,
+        every: cadence === 'daily' ? ('day' as const) : ('hour' as const),
+        from: cadence === 'daily' ? dailyHour : 0,
+        to: cadence === 'daily' ? dailyHour : 23,
+      },
+    };
+    const parsed = ScheduleSchema.safeParse(candidate);
+    if (parsed.success) {
+      await setSchedule(parsed.data);
+    }
+    await setFetchingEnabled(true);
+  } else if (cadence === 'manual') {
+    await setFetchingEnabled(false);
+  }
+
+  await setSetupCompleted(currentLocale());
+  reportCompleted();
+  return flashRedirect('/jobs', 'ok', t('qs.completion.title'));
 });
 
-/**
- * Step 1's "Use it" on a model found on this computer (TASKS S1): the address
- * is stored for the engine that server is used through — Ollama's own API
- * (ADR 0057), or the OpenAI-compatible one for LM Studio — that engine goes
- * first with the model in every slot and scoring postings its one task (#411),
- * and whatever was in the list stays behind it as the fallback.
- */
+/** Local AI endpoint configuration (reused by optional AI step and route smoke). */
 welcomeRoute.post('/welcome/ai/local', async (c) => {
   const form = await c.req.parseBody();
   const engine = form.engine === 'local_api' ? 'local_api' : 'openai_api';
@@ -270,46 +396,40 @@ welcomeRoute.post('/welcome/ai/local', async (c) => {
   return flashRedirect(AI_STEP, 'ok', t(alone ? 'welcome.flash.localAlone' : 'welcome.flash.localFirst', { model }));
 });
 
-/**
- * Leaving step 1 by Continue, or setup by Skip or Finish (#559): an engine found on this machine becomes the chosen
- * one when nothing in the list can run (`adoptFoundEngine`), so the AI tab shows the engine that answers as the one
- * picked. Calls go where they went.
- */
-async function keepFoundEngine(): Promise<void> {
-  const { statuses, settings } = await loadWelcomeContext();
-  const env = getAiEngineEnv(await getAiKeys(), settings.openAiBaseUrl);
-  const adopted = adoptFoundEngine(parseAiEngineConfig(settings.aiEngine), env, AI_PROVIDER_IDS.filter((id) => statuses[id].ok));
-  if (adopted) {
-    await setAiEngineConfig(adopted);
-    forgetAiProbe();
+/** Optional AI key save. */
+welcomeRoute.post('/welcome/ai/key', async (c) => {
+  const form = await c.req.parseBody();
+  const provider = typeof form.provider === 'string' ? form.provider : '';
+  if (!isAiProviderId(provider) || !providerTakesKey(provider)) {
+    return flashRedirect(AI_STEP, 'err', t('welcome.flash.noKeyEngine'));
   }
-}
-
-welcomeRoute.post('/welcome/ai/continue', async (c) => {
-  await keepFoundEngine();
-  return c.redirect(`/welcome?step=${nextStep('ai') ?? 'search'}`, 303);
+  const key = typeof form.key === 'string' ? form.key.trim() : '';
+  if (key.length === 0) {
+    return flashRedirect(`${AI_STEP}&provider=${provider}`, 'err', t('welcome.flash.keyEmpty'));
+  }
+  if (key.length > MAX_AI_KEY_LENGTH) {
+    return flashRedirect(`${AI_STEP}&provider=${provider}`, 'err', t('welcome.flash.keyTooLong', { n: key.length }));
+  }
+  await setAiKey(provider, key);
+  forgetAiProbe();
+  return flashRedirect(AI_STEP, 'ok', t('welcome.flash.keySaved', { engine: AI_PROVIDER_LABELS[provider] }));
 });
 
-/** Step 1's optional proof: one tiny live call through the engine that would serve the pipeline. */
-welcomeRoute.post('/welcome/ai/test', async () => {
-  const { statuses, settings } = await loadWelcomeContext();
-  const chain = resolveAiEngine(settings.aiEngine, getAiEngineEnv(await getAiKeys(), settings.openAiBaseUrl)).chain;
-  const provider = chain.find((id) => statuses[id].ok) ?? AI_PROVIDER_IDS.find((id) => statuses[id].ok);
-  if (!provider) return flashRedirect('/welcome?step=ai', 'err', t('welcome.flash.noEngine'));
-  const result = await testAiEngine(provider);
-  return flashRedirect('/welcome?step=ai', result.ok ? 'ok' : 'err', result.text);
+/** Save resume locally without AI (never transmits externally). */
+welcomeRoute.post('/welcome/resume/save', resumeUploadLimit(PROFILE_STEP), async (c) => {
+  const form = await c.req.parseBody();
+  if (!(form.file instanceof File) || form.file.size === 0) {
+    return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.pickResume'));
+  }
+  const upload = await readResumeUpload(form);
+  if ('error' in upload) return flashRedirect(PROFILE_STEP, 'err', upload.error);
+  await createResume({ name: nameFromFilename(upload.sourceFilename), ...upload });
+  return flashRedirect(PROFILE_STEP, 'ok', t('qs.resume.savedLocally'));
 });
 
-/**
- * Step 3, resume path: a new upload becomes a Resume row (first one turns
- * default), then the scan runs on the progress page and lands back here
- * with the draft. An already-scanned resume skips straight to the draft.
- */
+/** Analyze resume with AI when available, showing suggestions for review before applying. */
 welcomeRoute.post('/welcome/resume', resumeUploadLimit(PROFILE_STEP), onceGuard(() => 'welcome:resume', () => PROFILE_STEP), async (c) => {
   const form = await c.req.parseBody();
-  // "A second search" (§4 stage A) drafts a new profile instead of filling
-  // the active one; the flag rides through the scan run in the result URL.
-  const back = form.mode === 'new' ? `${PROFILE_STEP}&mode=new` : PROFILE_STEP;
   let resume: ResumeSummary | null = null;
   if (form.file instanceof File && form.file.size > 0) {
     const upload = await readResumeUpload(form);
@@ -321,7 +441,7 @@ welcomeRoute.post('/welcome/resume', resumeUploadLimit(PROFILE_STEP), onceGuard(
   }
   if (!resume || resume.hidden) return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.pickResume'));
   if (resume.scannedAt && resume.primarySkills.length > 0) {
-    return c.redirect(`${back}&resume=${resume.id}`, 303);
+    return c.redirect(`${PROFILE_STEP}&resume=${resume.id}`, 303);
   }
 
   const { id, name, text } = resume;
@@ -346,14 +466,14 @@ welcomeRoute.post('/welcome/resume', resumeUploadLimit(PROFILE_STEP), onceGuard(
     }
     updateRun(run.id, {
       stage: 'done',
-      resultUrl: `${back}&resume=${id}`,
+      resultUrl: `${PROFILE_STEP}&resume=${id}`,
       flash: t('welcome.scanRun.done', { name }),
     });
   });
   return c.redirect(`/target/runs/${run.id}`, 303);
 });
 
-/** "Yes, that's me": the draft the summary card showed becomes the profile. */
+/** Apply reviewed AI resume suggestions to the search profile. */
 welcomeRoute.post('/welcome/profile/apply', async (c) => {
   const form = await c.req.parseBody();
   const { profile } = await loadWelcomeContext();
@@ -361,81 +481,79 @@ welcomeRoute.post('/welcome/profile/apply', async (c) => {
   if (!profile) return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.noPrimary'));
   if (!resume || !resume.scannedAt) return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.notScanned'));
   const draft = buildProfileDraft(profile, scanFields(resume));
-  // The search is built from this resume, so it hunts with it (#158) — the
-  // same link the settings route proposes when it fills from a resume.
   await updateProfile(profile.id, { ...profileInput(profile), ...draft.changes, resumeId: resume.id });
-  await afterSearchChange('welcome-draft');
-  const changed = profile.resumeId === resume.id ? draft.changed : [...draft.changed, t('welcome.flash.changedResume')];
-  // No step named: the wizard lands on the first undone one — the sources
-  // step when the new countries call for boards, the matches otherwise.
-  return flashRedirect(
-    '/welcome',
-    'ok',
-    changed.length > 0
-      ? t('welcome.flash.profileFilled', { name: resume.name, changed: changed.join(', ') })
-      : t('welcome.flash.profileSame', { name: resume.name }),
-  );
+  return flashRedirect(PLACE_STEP, 'ok', t('welcome.flash.profileSaved'));
 });
 
-/**
- * Step 3's second-resume action: the card above it showed the whole draft,
- * so one press creates the search (ADR 0015). It is born inactive — the
- * search the wizard just set up keeps running.
- */
-welcomeRoute.post('/welcome/profile/create', async (c) => {
-  const form = await c.req.parseBody();
-  const resume = await getResume(idParam(form.resumeId));
-  if (!resume || resume.hidden || !resume.scannedAt) {
-    return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.notScanned'));
-  }
-  const profile = await createProfileFromResume(resume);
-  return flashRedirect(PROFILE_STEP, 'ok', t('welcome.flash.secondCreated', { profile: profile.name, resume: resume.name }));
-});
-
-/** Step 3, no-resume path: three answers write the same fields. */
+/** Screen 1 save: preferred name (optional), Job Title Catalog + custom titles, skills. Seniority lives in Settings (ONB-003). */
 welcomeRoute.post('/welcome/profile', async (c) => {
   const form = await c.req.parseBody({ all: true });
   const { profile } = await loadWelcomeContext();
   if (!profile) return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.noPrimary'));
-  const stackRequired = parseTagList(String(form.stackRequired ?? ''));
-  const roleTypes = parseTagList(String(form.roleTypes ?? ''));
-  const seniority = toStringArray(form.seniority).filter((s) =>
-    (SENIORITY_LEVELS as readonly string[]).includes(s),
-  );
-  if (stackRequired.length === 0 && roleTypes.length === 0) {
-    return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.profileEmpty'));
+
+  if (typeof form.preferredName === 'string') {
+    await setPreferredName(cleanTypedName(form.preferredName));
   }
-  await updateProfile(profile.id, { ...profileInput(profile), stackRequired, roleTypes, seniority });
-  return flashRedirect('/welcome', 'ok', t('welcome.flash.profileSaved'));
+
+  const stored = profileInput(profile);
+  const titles = readTitleForm(form as Readonly<Record<string, unknown>>, profile);
+  const stackRequired = parseTagList(toStringArray(form.stackRequired).join('\n'));
+
+  if (titles.titleIds.length === 0 && titles.roleTypes.length === 0 && stackRequired.length === 0) {
+    void emitOnboardingTelemetry('onboarding.validation_failed', { step: 'profile', field_group: 'roles' }, 'first_use');
+    return flashRedirect(PROFILE_STEP, 'err', t('qs.profile.rolesRequired'));
+  }
+
+  const titleMatching = workableTitleMatching(titles.titleMatching, {
+    roleTypes: titles.roleTypes,
+    titleIds: titles.titleIds,
+  });
+
+  await updateProfile(profile.id, {
+    ...stored,
+    ...titles,
+    titleMatching,
+    stackRequired,
+    // ONB-003: the first screen asks no seniority, and keeps whatever the search holds.
+    seniority: stored.seniority,
+  });
+  void emitOnboardingTelemetry('onboarding.step_completed', {
+    step: 'profile',
+    used_catalog_picker: titles.titleIds.length > 0,
+    used_custom_title: titles.roleTypes.length > 0,
+    sources_selected_bucket: '0',
+    duration_bucket: '30-120s',
+  }, 'first_use');
+  return c.redirect(PLACE_STEP, 303);
 });
 
-/** Step 5: score the stored-unscored jobs on the progress page; one pass at a time. */
-/**
- * Where and on what terms: where the candidate lives and would move (ADR 0033),
- * where the search looks (ADR 0032), the salary floor in their own money and
- * the phrases that turn a posting away (ADR 1008) — the same columns the
- * Settings editor writes, parsed the same way. The residence is the one
- * answer the step needs: it is what makes the step done.
- */
+/** Screen 2 save: residence, target markets, workplace, worldwide remote, and additional preferences. */
 welcomeRoute.post('/welcome/place', async (c) => {
   const form = await c.req.parseBody({ all: true });
   const profile = await getActiveProfile();
   if (!profile) return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.noPrimary'));
+
   const typed = resolveCountries(toStringArray(form.countries).flatMap(parseTagList));
   if (typed.unknown.length > 0) {
     return flashRedirect(PLACE_STEP, 'err', t('welcome.flash.countryUnknown', { names: typed.unknown.join(', ') }));
   }
+
   const residence = parseResidence(form.residence, isCountryCode);
-  if (residence === null) return flashRedirect(PLACE_STEP, 'err', t('welcome.flash.residenceMissing'));
+  const worldwideRemote = form.worldwideRemote === '1' || form.worldwideRemote === 'on';
+  const regions = profile.regions.filter((r) => r !== 'WORLDWIDE');
+  if (worldwideRemote) regions.push('WORLDWIDE');
+
   const amount = Math.trunc(Number(form.minSalaryAmount));
   const minSalaryAmount = Number.isFinite(amount) ? Math.min(Math.max(amount, 0), MAX_SALARY_AMOUNT) : 0;
   const currency = currencyOf(String(form.minSalaryCurrency ?? ''));
   const period = periodOf(String(form.minSalaryPeriod ?? ''));
+
   await updateProfile(profile.id, {
     ...profileInput(profile),
     residence,
     relocation: isRelocation(form.relocation) ? form.relocation : 'no',
     countries: typed.codes,
+    regions,
     workplace: toStringArray(form.workplace).filter(isProfileWorkplace),
     minSalaryUsd: salaryFloorUsd(minSalaryAmount, currency, period),
     minSalaryAmount,
@@ -443,237 +561,231 @@ welcomeRoute.post('/welcome/place', async (c) => {
     minSalaryPeriod: period,
     dealBreakers: parseLineList(toStringArray(form.dealBreakers).join('\n')),
   });
-  await afterSearchChange('welcome-place');
-  return flashRedirect(`/welcome?step=${nextStep('place') ?? 'search'}`, 'ok', t('welcome.flash.placeSaved'));
+  return c.redirect(SOURCES_STEP, 303);
 });
 
-/** Skips a step for good (SKIPPABLE_STEPS only): stored, so setup does not keep returning to it. */
+/** Skips a step for good (SKIPPABLE_STEPS only). */
 welcomeRoute.post('/welcome/step/skip', async (c) => {
   const form = await c.req.parseBody();
   const step = form.step;
   if (!isSkippable(step)) return c.text(t('http.badId'), 400);
   await skipWelcomeStep(step);
   const next = nextStep(step);
-  return flashRedirect(next ? `/welcome?step=${next}` : '/welcome', 'ok', t('welcome.flash.stepSkipped'));
-});
-
-/*
- * The career step (ADR 1039): Career Master's own writes, landing back on the
- * wizard. An import is a new version whose items are all drafts; only the
- * person's press confirms one. No AI, nothing sent, the file's bytes not kept.
- */
-welcomeRoute.post('/welcome/career/import', resumeUploadLimit(CAREER_STEP), async (c) => {
-  const form = await c.req.parseBody();
-  const upload = await readResumeUpload(form);
-  if ('error' in upload) return flashRedirect(CAREER_STEP, 'err', upload.error);
-  await createSource(upload.text, upload.sourceFilename);
-  return flashRedirect(CAREER_STEP, 'ok', t('welcome.flash.careerImported'));
-});
-
-welcomeRoute.post('/welcome/career/paste', async (c) => {
-  const form = await c.req.parseBody();
-  const text = typeof form.text === 'string' ? form.text.trim() : '';
-  if (text.length < CAREER_PASTE_MIN) return flashRedirect(CAREER_STEP, 'err', t('career.flash.pasteTooShort', { n: CAREER_PASTE_MIN }));
-  await createSource(text, null);
-  return flashRedirect(CAREER_STEP, 'ok', t('welcome.flash.careerImported'));
-});
-
-welcomeRoute.post('/welcome/career/items/:id/:move{confirm|reject}', async (c) => {
-  const id = idParam(c.req.param('id'));
-  if (Number.isNaN(id)) return c.text(t('http.badId'), 400);
-  const confirm = c.req.param('move') === 'confirm';
-  const form = await c.req.parseBody();
-  const version = Number(form.version);
-  try {
-    await (confirm ? confirmItem : rejectItem)(id, Number.isInteger(version) ? version : -1);
-  } catch (err) {
-    if (!(err instanceof CareerError)) throw err;
-    return flashRedirect(CAREER_STEP, 'err', t(err.code === 'not_found' ? 'career.refused.gone' : 'career.refused.stale'));
-  }
-  return flashRedirect(CAREER_STEP, 'ok', t(confirm ? 'welcome.flash.careerConfirmed' : 'welcome.flash.careerSetAside'));
+  return c.redirect(next ? `/welcome?step=${next}` : '/welcome', 303);
 });
 
 /**
- * The routine: the zone, when the search runs and how matches arrive — the
- * same AppSettings.schedule the Settings forms write, checked by the same
- * schema. What the step does not ask (the days, the alert window, the other
- * recap hours) keeps its stored value. Nothing here sends anything: a match
- * leaves this computer only through a chat the person connects in Settings.
- */
-welcomeRoute.post('/welcome/routine', async (c) => {
-  const form = await c.req.parseBody({ all: true });
-  const current = parseSchedule((await getSettings()).schedule, config.TZ);
-  const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
-  const hourOf = (v: unknown, fallback: number): number => {
-    const n = Number(text(v));
-    return text(v) !== '' && Number.isInteger(n) ? n : fallback;
-  };
-  const mode = text(form.alertMode);
-  const digest = hourOf(form.digestAt, current.alerts.digestAt[0] ?? 9);
-  const days = toStringArray(form.fetchDays).map(Number);
-  const candidate = {
-    timezone: readZone(text(form.timezone)) || current.timezone,
-    fetch: {
-      every: text(form.fetchEvery),
-      from: hourOf(form.fetchFrom, current.fetch.from),
-      to: hourOf(form.fetchTo, current.fetch.to),
-      days: days.length > 0 ? days : current.fetch.days,
-    },
-    alerts: {
-      ...current.alerts,
-      mode: (ALERT_MODES as readonly string[]).includes(mode) ? mode : current.alerts.mode,
-      digestAt: [digest, ...current.alerts.digestAt.slice(1)],
-    },
-  };
-  const parsed = ScheduleSchema.safeParse(candidate);
-  if (!parsed.success) {
-    return flashRedirect(ROUTINE_STEP, 'err', t('settingsRoute.schedule.notSaved', { issue: firstIssue(parsed.error.issues) }));
-  }
-  await setSchedule(parsed.data);
-  return flashRedirect('/welcome', 'ok', t('welcome.flash.routineSaved', { schedule: describeSchedule(parsed.data) }));
-});
-
-/**
- * The test search: the aggregators alone — they need no company row and
- * answer with hundreds of postings each, while the company boards cost most
- * of the requests and add little to a first impression (measured in
- * docs/onboarding-sources.md; Decision B). It asks where the primary search
- * looks, which the step before it set, so the boards that narrow by place do.
+ * Screen 3 -> Screen 4: activates ONLY the user-approved sources (preserving
+ * manually configured, pinned, disabled, and declined sources) and starts a
+ * bounded background search on those approved sources.
  */
 welcomeRoute.post('/welcome/search', async (c) => {
-  const profile = await getActiveProfile();
-  // A first run has no sources until a place is said (ADR 1056): a search with nothing to read would only look broken.
-  if (!(await prisma.company.count({ where: { active: true } })) && !(await loadMarkets()).hasLocation) {
-    return flashRedirect(PLACE_STEP, 'err', t('welcome.flash.placeFirst'));
+  const inFlight = activeFetchRun();
+  if (inFlight) {
+    return c.redirect(`${SEARCH_STEP}&run=${inFlight.id}`, 303);
   }
+
+  const form = await c.req.parseBody({ all: true });
+  const { settings, profile, suggestions } = await loadWelcomeContext();
+  if (!profile) return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.noPrimary'));
+
+  const selectedKeys = toStringArray(form.sourceKey);
+  if (selectedKeys.length === 0) {
+    return flashRedirect(SOURCES_STEP, 'err', t('qs.sources.noneSelected'));
+  }
+
+  const catalogRows = await prisma.company.findMany({ select: CATALOG_ROW, orderBy: { id: 'asc' } });
+  const markets = deriveUserMarkets([profile]);
+  const plan = planReconcile(catalogRows, markets, parseRolloutStage(settings.sourceRollout), {
+    declined: settings.sourceDeclined,
+  });
+  const eligible = await recommendedSources(catalogRows, plan, suggestions, profile, settings.disabledSources);
+  const { approved, rejectedKeys } = filterApprovedSources(selectedKeys, eligible);
+  if (rejectedKeys.length > 0 || approved.length === 0) {
+    return flashRedirect(SOURCES_STEP, 'err', t('qs.sources.noneSelected'));
+  }
+
+  const approvedCompanyIds: number[] = [];
+  // D2: a source the screen showed switched on and the person unticked is switched off now, as their own choice.
+  const unticked = eligible.filter((e) => e.wasActive && e.companyId !== null && !approved.some((a) => a.key === e.key));
+  const pinned = new Set(catalogRows.filter((r) => r.pinned).map((r) => r.id));
+  const offIds = unticked.map((e) => e.companyId!).filter((id) => !pinned.has(id));
+  if (offIds.length > 0) await prisma.company.updateMany({ where: { id: { in: offIds } }, data: { active: false, manualOverride: true } });
+  for (const item of approved) {
+    if (item.boardPick !== null) {
+      const id = await addCatalogBoard(item.boardPick);
+      if (id !== null) approvedCompanyIds.push(id);
+    } else if (item.companyId !== null) {
+      await prisma.company.updateMany({ where: { id: item.companyId }, data: { active: true } });
+      approvedCompanyIds.push(item.companyId);
+    } else if (item.catalogKey) {
+      const split = item.catalogKey.indexOf(':');
+      if (split > 0) {
+        const atsType = item.catalogKey.slice(0, split) as AtsType;
+        const atsToken = item.catalogKey.slice(split + 1);
+        const def = definitionFor(atsType, atsToken);
+        const existing = await prisma.company.findFirst({
+          where: { atsType, atsToken },
+          select: { id: true },
+        });
+        if (existing) {
+          await prisma.company.update({ where: { id: existing.id }, data: { active: true } });
+          approvedCompanyIds.push(existing.id);
+        } else if (def.install) {
+          const created = await prisma.company.create({
+            data: {
+              name: def.install.name,
+              atsType,
+              atsToken,
+              careerUrl: def.install.careerUrl,
+              active: true,
+              catalogKey: def.catalogKey,
+              sourceOrigin: 'system',
+              locationManaged: true,
+            },
+            select: { id: true },
+          });
+          approvedCompanyIds.push(created.id);
+        }
+      }
+    }
+  }
+
+  if (approvedCompanyIds.length === 0) {
+    return flashRedirect(SOURCES_STEP, 'err', t('qs.sources.noneSelected'));
+  }
+
   const run = await beginFetchNow({
     backUrl: '/welcome',
-    scope: 'aggregators',
-    places: profile ? searchPlaces([profile]) : undefined,
+    scope: { companyIds: approvedCompanyIds },
+    places: searchPlaces([profile]),
   });
-  return c.redirect(`/runs/fetch-now/${run.id}`, 303);
-});
-
-welcomeRoute.post('/welcome/score', async (c) => {
-  const { facts } = await loadWelcomeContext();
-  if (!facts.profileReady) {
-    return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.profileFirst'));
-  }
-  // Step 1 can be skipped, and then every call in this pass fails one by one:
-  // a minute of watching a progress bar to be told nothing could be scored.
-  // The wizard already knows whether an engine answers — ask it first.
-  if (!facts.aiReady) {
-    return flashRedirect(AI_STEP, 'err', t('welcome.flash.noAi'));
-  }
-  const { run } = beginScoreUnscored({
-    limit: SCORE_BATCH,
-    heading: { running: t('welcome.scoreRun.running'), failed: t('welcome.scoreRun.failed') },
-    subtitle: t('welcome.scoreRun.subtitle', { n: SCORE_BATCH }),
-    backUrl: MATCHES_STEP,
-    backLabel: t('fetch.backToSetup'),
-    resultUrl: MATCHES_STEP,
-  });
-  return c.redirect(`/target/runs/${run.id}`, 303);
+  return c.redirect(`${SEARCH_STEP}&run=${run.id}`, 303);
 });
 
 /* ---------- helpers ---------- */
 
-/** Kinds that are rows the user brought, not sources the tick reads (source-groups.ts:NOT_FETCHED). */
-const NOT_A_SOURCE = [AtsType.MANUAL, AtsType.BROWSER_PAGE, AtsType.IMPORT];
-
-/** The last screen's facts (welcome-ready.ts): read only once every step is done. */
-async function loadReady(
-  facts: Awaited<ReturnType<typeof loadWelcomeContext>>['facts'],
-  watchOn: boolean,
-  statuses: Awaited<ReturnType<typeof loadWelcomeContext>>['statuses'],
-  first: AiProviderId | undefined,
-  profile: Profile | null,
-  resumes: number,
-  matches: number,
-): Promise<{ rows: ReturnType<typeof readyRows>; next: NextThing[] | null }> {
-  const usable = AI_PROVIDER_IDS.filter((id) => statuses[id].ok);
-  const engine = first && statuses[first].ok ? first : usable[0];
-  const [sourcesOn, next] = await Promise.all([
-    prisma.company.count({ where: { active: true, atsType: { notIn: NOT_A_SOURCE } } }),
-    loadNextThings(withoutMuted(await mutedKeys()) ?? {}),
-  ]);
-  const rows = readyRows({
-    engine: engine ? AI_PROVIDER_LABELS[engine] : null,
-    profile: profile
-      ? { name: profile.name, roles: profile.roleTypes, stack: profile.stackRequired, ready: facts.profileReady }
-      : null,
-    places: [...profile?.countries ?? [], ...profile?.regions ?? []].map(placeName),
-    workplace: (profile?.workplace ?? []).filter(isProfileWorkplace).map(workplaceName),
-    resumes,
-    achievements: facts.confirmedAchievements,
-    sourcesOn,
-    scored: facts.scoredCount,
-    matches,
-    watchOn,
+/**
+ * Screen 3's list, the same on the page and on Find jobs: the geography
+ * engine's rows and suggestions, then the single catalog boards the Companies
+ * page offers, each with what was measured (ADR 1078, Windows acceptance ONB-001).
+ */
+async function recommendedSources(
+  rows: CatalogRow[],
+  plan: ReturnType<typeof planReconcile>,
+  suggestions: Awaited<ReturnType<typeof loadWelcomeContext>>['suggestions'],
+  profile: Profile,
+  disabledSources: readonly string[],
+): Promise<RecommendedSource[]> {
+  const boards = (await boardOffers([])).map((suggestion) => ({
+    suggestion,
+    pick: boardPick(suggestion),
+    reason: formatList(suggestion.reasons.map(boardReasonText)),
+  }));
+  return buildRecommendedSources({
+    rows,
+    plan,
+    suggestions,
+    markets: deriveUserMarkets([profile]),
+    disabledSources,
+    boards,
+    families: searchFamilies(profile),
   });
-  return { rows, next };
 }
 
-/** The latest Career Master version and the achieved-result drafts the step offers, best first. */
-async function loadCareerStep(): Promise<{ sourceId: number | null; offered: CareerOffer[] }> {
-  const [latest] = await listSources();
-  if (!latest) return { sourceId: null, offered: [] };
-  const kinds: readonly string[] = CAREER_STEP_KINDS;
-  const offered = (await listItems(latest.id))
-    .filter((i) => i.status === 'draft' && kinds.includes(i.kind) && isAchievedResult(i.evidenceLevel))
-    .sort(compareItems)
-    .slice(0, CAREER_OFFERED)
-    .map((i) => ({ id: i.id, version: i.version, kind: i.kind, evidenceLevel: i.evidenceLevel, text: i.text }));
-  return { sourceId: latest.id, offered };
+/** A catalog board picked on Screen 3, held to the catalog's own pair and added switched on; null when refused. */
+async function addCatalogBoard(pick: string): Promise<number | null> {
+  const [segment, name, atsType, atsToken] = pick.split('|');
+  if (!segment || !name || !atsType || !atsToken) return null;
+  const entry = findCompany(segment, name);
+  const attempt = entry && allowedAttempt(entry, atsType, atsToken);
+  if (!attempt) return null;
+  const existing = await prisma.company.findFirst({ where: { atsType: attempt.atsType, atsToken: attempt.atsToken }, select: { id: true } });
+  if (existing) {
+    await prisma.company.update({ where: { id: existing.id }, data: { active: true, manualOverride: true } });
+    return existing.id;
+  }
+  try {
+    const created = await prisma.company.create({
+      data: {
+        name,
+        atsType: attempt.atsType,
+        atsToken: attempt.atsToken,
+        careerUrl: boardUrl(attempt.atsType, attempt.atsToken),
+        active: true,
+        manualOverride: true,
+        sourceOrigin: 'starter_pack',
+      },
+      select: { id: true },
+    });
+    return created.id;
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    return null;
+  }
 }
 
-/** The aggregators switched on — what step 2 asks. */
-async function countAggregators(): Promise<number> {
-  const rows = await prisma.company.findMany({ where: { active: true }, select: { atsType: true } });
-  return rows.filter(isAggregator).length;
-}
-
-/** The last search that actually ran — a paused-skip row carries no counts. */
-async function findLastSearch(): Promise<LastSearch | null> {
+/** When the first setup search that stored a job ended: the person's first value (TTFV). */
+async function firstSetupValueAt(): Promise<Date | null> {
   const rows = await prisma.cronRun.findMany({
-    where: { name: { in: ['fetch-now', 'fetch'] }, status: CronRunStatus.OK },
-    orderBy: { startedAt: 'desc' },
-    take: 5,
-    select: { stats: true },
+    where: { name: 'fetch-now', status: CronRunStatus.OK },
+    orderBy: { startedAt: 'asc' },
+    take: 50,
+    select: { finishedAt: true, stats: true },
   });
   for (const row of rows) {
     const s = row.stats as Record<string, unknown> | null;
-    if (s && typeof s.fetched === 'number') {
+    if (s?.onboarding === true && typeof s.persisted === 'number' && s.persisted > 0 && row.finishedAt) return row.finishedAt;
+  }
+  return null;
+}
+
+async function findLastSearch(
+  runId: string | null,
+): Promise<(LastSearch & { startedAt: Date; finishedAt: Date | null; companyIds: number[] }) | null> {
+  const rows = await prisma.cronRun.findMany({
+    where: { name: 'fetch-now', status: { in: [CronRunStatus.OK, CronRunStatus.FAILED] } },
+    orderBy: { startedAt: 'desc' },
+    take: 20,
+    select: { startedAt: true, finishedAt: true, stats: true },
+  });
+  for (const row of rows) {
+    const s = row.stats as Record<string, unknown> | null;
+    if (!s || s.onboarding !== true) continue;
+    if (runId && s.runId !== runId) continue;
+    if (typeof s.fetched === 'number' || typeof s.reason === 'string') {
       const n = (key: string): number => (typeof s[key] === 'number' ? (s[key] as number) : 0);
-      return { fetched: n('fetched'), sources: n('sources'), failed: n('sourcesFailed'), stored: n('persisted'), durationMs: n('durationMs') };
+      const bySource = Array.isArray(s.bySource) ? (s.bySource as { name?: string; status?: string }[]) : [];
+      const failedSources = bySource
+        .filter((x) => x.status && x.status !== 'ok' && x.status !== 'not_modified' && x.name)
+        .map((x) => x.name!);
+      const companyIds =
+        typeof s.companyIdsCsv === 'string' && s.companyIdsCsv.length > 0
+          ? s.companyIdsCsv.split(',').map(Number).filter((id) => Number.isInteger(id) && id > 0)
+          : [];
+      return {
+        startedAt: row.startedAt,
+        finishedAt: row.finishedAt,
+        companyIds,
+        fetched: n('fetched'),
+        sources: n('sources'),
+        failed: n('sourcesFailed'),
+        stored: n('persisted'),
+        durationMs: n('durationMs'),
+        abortedReason: typeof s.reason === 'string' ? s.reason : null,
+        failedSources,
+        funnel: firstSearchFunnel(s),
+      };
     }
   }
   return null;
 }
 
-/** Stored-unscored jobs that pass the profile's words — what one "Score" press would read. */
-async function countWaitingUnscored(profile: Profile): Promise<number> {
-  const rows = await prisma.job.findMany({
-    where: { fitScore: null, status: JobStatus.NEW },
-    select: { title: true, location: true, workplace: true, countries: true, regions: true },
-  });
-  return rows.filter((j) => passesBaseFilter(j, profile)).length;
-}
-
-/** asNew drafts a second search off a blank base; otherwise it fills `profile`. */
-function draftCard(
-  profile: ProfileForDraft,
-  resume: ResumeSummary,
-  asNew: boolean,
-  /** The searches' names, which a new one's must not repeat. */
-  taken: readonly string[],
-): ProfileDraftCard | null {
+function draftCard(profile: ProfileForDraft, resume: ResumeSummary): ProfileDraftCard | null {
   if (!resume.scannedAt || resume.hidden) return null;
-  const draft = asNew ? newProfileDraft(resume, taken) : buildProfileDraft(profile, scanFields(resume));
+  const draft = buildProfileDraft(profile, scanFields(resume));
   const primary = draft.changes.stackRequired ?? resume.primarySkills;
   return {
-    asNew,
-    profileName: draft.changes.name ?? profile.name,
     resumeId: resume.id,
     resumeName: resume.name,
     title: resume.title,
@@ -686,7 +798,6 @@ function draftCard(
   };
 }
 
-/** A stored Profile row as the input shape updateProfile takes. */
 function profileInput(p: Profile): ProfileInput {
   return {
     residence: p.residence,
@@ -707,6 +818,12 @@ function profileInput(p: Profile): ProfileInput {
     minSalaryCurrency: p.minSalaryCurrency,
     minSalaryPeriod: p.minSalaryPeriod,
     dealBreakers: p.dealBreakers,
+    titleMatching: titleMatchingOf(p.titleMatching),
+    titleIds: p.titleIds,
+    titleVariationsOff: p.titleVariationsOff,
+    titleVariationsOn: p.titleVariationsOn,
+    titleVariationsExtra: p.titleVariationsExtra,
+    titleCatalogVersion: p.titleCatalogVersion,
     minFitScore: p.minFitScore,
     notificationTargetId: p.notificationTargetId,
     resumeId: p.resumeId,

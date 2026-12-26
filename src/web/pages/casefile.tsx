@@ -28,9 +28,14 @@ export const CaseFilePage: FC<{ view: CaseView; stageName: StageName }> = ({ vie
         titleIsData
         back={{ href: `/jobs/${job.id}`, label: t('casefile.backToJob') }}
         actions={
-          <Button href={`/jobs/${job.id}/file.md`} variant="secondary">
-            {t('casefile.download')}
-          </Button>
+          <>
+            <Button href={`/jobs/${job.id}/edit`} variant="secondary">
+              {t('jobEdit.button')}
+            </Button>
+            <Button href={`/jobs/${job.id}/file.md`} variant="secondary">
+              {t('casefile.download')}
+            </Button>
+          </>
         }
       >
         {t('casefile.intro')}

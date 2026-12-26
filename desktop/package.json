@@ -10,12 +10,26 @@
     "build": "tsc -p .",
     "typecheck": "tsc -p . --noEmit",
     "start": "npm run build && electron .",
-    "drill": "npm run build && node scripts/shell-drill.mjs"
+    "drill": "npm run build && node scripts/shell-drill.mjs",
+    "test:dependency-compat": "node --test scripts/dependency-compat.test.cjs"
   },
   "devDependencies": {
     "electron": "45.6.1",
     "electron-builder": "26.18.1",
     "playwright-core": "1.65.0",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "tar": "8.0.2",
+      "minimatch": "11.0.10",
+      "semver": "7.8.6"
+    },
+    "node-gyp": {
+      "tar": "8.0.2"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.10"
+    }
   }
 }

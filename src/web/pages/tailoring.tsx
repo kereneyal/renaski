@@ -1,3 +1,4 @@
+import { FeedbackWidget } from './feedback-widget';
 /** @jsxImportSource hono/jsx */
 import type { FC } from 'hono/jsx';
 import { Layout } from '../layout';
@@ -58,7 +59,8 @@ export const TailoringPage: FC<{
   career: readonly CareerLine[];
   claimText: Map<number, string>;
   verifiedCount: number;
-}> = ({ job, choices, matchId, view, career, claimText, verifiedCount }) => {
+  feedbackAllowed?: boolean;
+}> = ({ job, choices, matchId, view, career, claimText, verifiedCount, feedbackAllowed = true }) => {
   const chosen = choices.find((m) => m.id === matchId) ?? null;
   return (
     <Layout title={job.title} titleIsData active="jobs">
@@ -188,6 +190,15 @@ export const TailoringPage: FC<{
         </div>
       )}
       <script type="module" dangerouslySetInnerHTML={{ __html: "import { wireCopy } from '/static/copy.mjs'; wireCopy(document);" }} />
-    </Layout>
+    
+      {view && (
+        <FeedbackWidget
+          artifactType="tailoring"
+          artifactRefId={matchId}
+          returnTo={`/jobs/${job.id}/tailoring`}
+          promptAllowed={feedbackAllowed}
+        />
+      )}
+  </Layout>
   );
 };

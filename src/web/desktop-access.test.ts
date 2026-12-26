@@ -118,7 +118,7 @@ describe('the guard as middleware', () => {
     for (const [path, method] of [['/static/app.css', 'GET'], ['/health', 'GET'], ['/settings/x', 'POST']] as const) {
       const ok = await app.request(path, { method, headers: headers(token) });
       assert.equal(ok.status, 200, path);
-      assert.equal(ok.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal(ok.headers.get('referrer-policy'), 'same-origin');
       const none = await app.request(path, { method, headers: headers(null) });
       assert.equal(none.status, 401, path);
       assert.equal(await none.text(), '', 'a refusal says nothing');
@@ -128,6 +128,18 @@ describe('the guard as middleware', () => {
     }
     // A token in the URL authenticates nothing.
     assert.equal((await app.request(`/health?${DESKTOP_COOKIE}=${token}&token=${token}`, { headers: headers(null) })).status, 401);
+  });
+
+  it('the window\'s own form POST carries its exact origin and the session token: allowed; a foreign or null origin is refused', async () => {
+    const token = newDesktopToken();
+    armDesktopAccess(token);
+    desktopAccessBound(PORT);
+    const app = mini();
+    const own = { ...headers(token), origin: `http://127.0.0.1:${PORT}`, 'sec-fetch-site': 'same-origin' };
+    assert.equal((await app.request('/settings/x', { method: 'POST', headers: own })).status, 200);
+    assert.equal((await app.request('/settings/x', { method: 'POST', headers: { ...own, origin: 'http://evil.example' } })).status, 403);
+    assert.equal((await app.request('/settings/x', { method: 'POST', headers: { ...own, origin: 'null' } })).status, 403);
+    assert.equal((await app.request('/settings/x', { method: 'POST', headers: { ...own, origin: `http://127.0.0.1:${PORT + 1}` } })).status, 403);
   });
 
   it('armed but not yet bound — the moment before the socket opens — it refuses everything', async () => {

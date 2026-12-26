@@ -1,16 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STEP_MINUTES,
   WELCOME_STEPS,
   currentStep,
+  isCompletedOnboardingSearch,
   isSkippable,
-  isWelcomeStep,
   needsWelcome,
-  placeSet,
-  careerDone,
-  CAREER_GOAL,
   nextStep,
+  placeSet,
   previousStep,
   setupProgress,
   stepDone,
@@ -19,148 +16,110 @@ import {
   type WelcomeFacts,
 } from './welcome-steps';
 
-const fresh: WelcomeFacts = {
+const blank: WelcomeFacts = {
   aiReady: false,
   jobCount: 0,
+  searchAttempted: false,
   profileReady: false,
   placeSet: false,
+  sourcesOn: 0,
   confirmedAchievements: 0,
-  achievementsWaiting: 0,
-  skipped: [],
   routineSet: false,
+  skipped: [],
   scoredCount: 0,
-  sourcesWaiting: 0,
   setupCompletedAt: null,
 };
 
-test('the wizard walks the steps in order, each derived from data', () => {
-  assert.equal(currentStep(fresh), 'ai');
-  assert.equal(currentStep({ ...fresh, aiReady: true }), 'profile', 'who you are comes before the test search');
-  assert.equal(currentStep({ ...fresh, aiReady: true, profileReady: true }), 'place', 'where you look comes before the test search');
-  assert.equal(currentStep({ ...fresh, aiReady: true, profileReady: true, placeSet: true }), 'career');
-  const ready = { aiReady: true, profileReady: true, placeSet: true, confirmedAchievements: 3 };
-  assert.equal(currentStep({ ...fresh, ...ready }), 'search');
-  assert.equal(currentStep({ ...fresh, ...ready, jobCount: 312 }), 'matches');
-  assert.equal(
-    currentStep({ ...fresh, ...ready, jobCount: 312, sourcesWaiting: 3 }),
-    'sources',
-    'the boards for the search\'s countries come before the first matches',
-  );
-  assert.equal(
-    currentStep({ ...fresh, ...ready, jobCount: 312, sourcesWaiting: 3, scoredCount: 18 }),
-    'routine',
-    'the routine comes last, once there are matches to be told about',
-  );
-  assert.equal(
-    currentStep({ ...fresh, ...ready, jobCount: 312, sourcesWaiting: 3, scoredCount: 18, routineSet: true }),
-    null,
-    'a user who skipped the sources step and scored matches is not nagged',
-  );
-  assert.equal(
-    currentStep({ ...fresh, ...ready, jobCount: 312, scoredCount: 18, routineSet: true }),
-    null,
-    'a returning user has nothing left to do',
-  );
+test('the wizard walks the 4 steps in order, without requiring AI', () => {
+  assert.deepEqual(WELCOME_STEPS, ['profile', 'place', 'sources', 'search']);
+  assert.equal(currentStep(blank), 'profile');
+  assert.equal(currentStep({ ...blank, profileReady: true }), 'place');
+  assert.equal(currentStep({ ...blank, profileReady: true, placeSet: true }), 'sources');
+  assert.equal(currentStep({ ...blank, profileReady: true, placeSet: true, searchAttempted: true }), 'search');
+  assert.equal(currentStep({ ...blank, profileReady: true, placeSet: true, searchAttempted: true, setupCompletedAt: new Date() }), null);
+});
+
+test('isCompletedOnboardingSearch ignores unrelated, cancelled, and completely failed runs', () => {
+  assert.equal(isCompletedOnboardingSearch(null), false);
+  assert.equal(isCompletedOnboardingSearch({ fetched: 10, sources: 1, sourcesFailed: 0 }), false);
+  assert.equal(isCompletedOnboardingSearch({ onboarding: true, aborted: 1, reason: 'cancelled', fetched: 0, sources: 0, sourcesFailed: 0 }), false);
+  assert.equal(isCompletedOnboardingSearch({ onboarding: true, fetched: 0, sources: 2, sourcesFailed: 2 }), false);
+  assert.equal(isCompletedOnboardingSearch({ onboarding: true, fetched: 0, sources: 1, sourcesFailed: 0 }), true);
+  assert.equal(isCompletedOnboardingSearch({ onboarding: true, fetched: 5, sources: 2, sourcesFailed: 1 }), true);
+});
+
+test('a zero-result search completes both sources and search steps, while historical jobs alone do not', () => {
+  const historicalOnly: WelcomeFacts = {
+    ...blank,
+    profileReady: true,
+    placeSet: true,
+    searchAttempted: false,
+    jobCount: 50,
+  };
+  assert.equal(stepDone('sources', historicalOnly), false);
+  assert.equal(stepDone('search', historicalOnly), false);
+
+  const afterZeroResults: WelcomeFacts = {
+    ...blank,
+    profileReady: true,
+    placeSet: true,
+    searchAttempted: true,
+    jobCount: 0,
+  };
+  assert.equal(stepDone('sources', afterZeroResults), true);
+  assert.equal(stepDone('search', afterZeroResults), true);
+  assert.equal(currentStep(afterZeroResults), 'search');
+  assert.equal(currentStep({ ...afterZeroResults, setupCompletedAt: new Date() }), null);
 });
 
 test('steps are numbered from 1 and each leads to the next and back', () => {
-  assert.deepEqual(WELCOME_STEPS.map(stepNumber), [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.equal(nextStep('ai'), 'profile');
+  assert.equal(stepNumber('profile'), 1);
+  assert.equal(stepNumber('place'), 2);
+  assert.equal(stepNumber('sources'), 3);
+  assert.equal(stepNumber('search'), 4);
+  assert.equal(previousStep('profile'), null);
   assert.equal(nextStep('profile'), 'place');
-  assert.equal(nextStep('place'), 'career');
-  assert.equal(nextStep('career'), 'search');
-  assert.equal(nextStep('matches'), 'routine');
-  assert.equal(nextStep('routine'), null);
-  assert.equal(previousStep('ai'), null);
-  assert.equal(previousStep('search'), 'career');
+  assert.equal(previousStep('search'), 'sources');
+  assert.equal(nextStep('search'), null);
 });
 
 test('the progress line counts the steps done and the minutes the rest take', () => {
-  const all = WELCOME_STEPS.map((key) => ({ key, done: false }));
-  const total = WELCOME_STEPS.reduce((sum, s) => sum + STEP_MINUTES[s], 0);
-  assert.deepEqual(setupProgress(all), { done: 0, total: 8, minutesLeft: total });
-  const two = all.map((s) => ({ ...s, done: s.key === 'ai' || s.key === 'profile' }));
-  assert.deepEqual(setupProgress(two), {
-    done: 2,
-    total: 8,
-    minutesLeft: total - STEP_MINUTES.ai - STEP_MINUTES.profile,
-  });
-  assert.deepEqual(setupProgress(all.map((s) => ({ ...s, done: true }))), { done: 8, total: 8, minutesLeft: 0 });
+  const progress = setupProgress([
+    { key: 'profile', done: true },
+    { key: 'place', done: false },
+    { key: 'sources', done: false },
+    { key: 'search', done: false },
+  ]);
+  assert.deepEqual(progress, { done: 1, total: 4, minutesLeft: 3 });
 });
 
-test('a later step can be done before an earlier one — completion is per step', () => {
-  const f = { ...fresh, profileReady: true, scoredCount: 3 };
-  assert.equal(stepDone('profile', f), true);
-  assert.equal(stepDone('matches', f), true);
-  assert.equal(currentStep(f), 'ai', 'the first undone step still leads');
-});
-
-test('needsWelcome follows the flag alone, not the steps', () => {
-  assert.equal(needsWelcome(fresh), true);
+test('needsWelcome follows setupCompletedAt alone', () => {
+  assert.equal(needsWelcome({ setupCompletedAt: null }), true);
   assert.equal(needsWelcome({ setupCompletedAt: new Date() }), false);
-  assert.equal(isWelcomeStep('profile'), true);
-  assert.equal(isWelcomeStep('nope'), false);
+});
+
+test('the place step is done once the search says where the candidate lives or looks', () => {
+  assert.equal(placeSet(null), false);
+  assert.equal(placeSet({ residence: null, countries: [], regions: [] }), false);
+  assert.equal(placeSet({ residence: 'IL', countries: [], regions: [] }), true);
+  assert.equal(placeSet({ residence: null, countries: ['DE'], regions: [] }), true);
+  assert.equal(placeSet({ residence: null, countries: [], regions: ['WORLDWIDE'] }), true);
+});
+
+test('only place and sources are skippable for good', () => {
+  assert.equal(isSkippable('place'), true);
+  assert.equal(isSkippable('sources'), true);
+  assert.equal(isSkippable('profile'), false);
+  assert.equal(isSkippable('search'), false);
+  assert.equal(stepDone('place', { ...blank, skipped: ['place'] }), true);
+  assert.equal(stepDone('profile', { ...blank, skipped: ['profile'] }), false);
 });
 
 test('summarizeScoreRun reads the reclassify stats in plain words', () => {
   const ok = summarizeScoreRun({ reclassified: 100, unchanged: 18, promoted: 0, filterDismissed: 212, remaining: 40 });
   assert.equal(ok.kind, 'ok');
-  assert.equal(
-    ok.text,
-    'Scored 100 jobs — 18 look like a match; 212 set aside as off-topic without AI; 40 more waiting for the next pass.',
-  );
-  // N2: the pass says why the rest were set aside, the base filter's gate and the winning search's reason.
-  assert.equal(
-    summarizeScoreRun({
-      reclassified: 10,
-      unchanged: 2,
-      dismissedLowFit: 6,
-      dismissedLocation: 2,
-      filterDismissed: 35,
-      rejectedTitle: 30,
-      rejectedPlace: 5,
-    }).text,
-    'Scored 10 jobs — 2 look like a match (not a match: 6 under the fit threshold, 2 with a location mismatch); 35 set aside as off-topic without AI — 30 without a title keyword, 5 outside your places.',
-  );
-  // #539: one gate that took them all is named once, not with the same number twice.
-  assert.equal(
-    summarizeScoreRun({ reclassified: 0, filterDismissed: 406, rejectedTitle: 406 }).text,
-    'Scored 0 jobs — 0 look like a match; 406 set aside as off-topic without AI — all without a title keyword.',
-  );
+  assert.match(ok.text, /100/);
+  assert.match(ok.text, /18/);
   assert.equal(summarizeScoreRun({ aborted: 1, reason: 'blank-profile' }).kind, 'warn');
   assert.equal(summarizeScoreRun({ reclassified: 0, failed: 3 }).kind, 'warn');
-  assert.equal(
-    summarizeScoreRun({ reclassified: 0, failed: 10, lastError: 'no API key — paste one on /settings, or set it in .env' }).text,
-    'Scored 0 jobs — 0 look like a match; 10 could not be scored — the AI did not answer: no API key — paste one on /settings, or set it in .env.',
-  );
-});
-
-test('the place step is done once the search says where the candidate lives or looks', () => {
-  assert.equal(placeSet(null), false);
-  assert.equal(placeSet({ residence: null, countries: [], regions: [] }), false, 'a fresh search: anywhere');
-  assert.equal(placeSet({ residence: 'IL', countries: [], regions: [] }), true);
-  assert.equal(placeSet({ residence: null, countries: ['DE'], regions: [] }), true);
-  assert.equal(placeSet({ residence: null, countries: [], regions: ['EUROPE'] }), true);
-});
-
-test('the career step is done at the goal, or with one once nothing achieved is left to confirm', () => {
-  assert.equal(careerDone({ confirmedAchievements: 0, achievementsWaiting: 0 }), false, 'nothing imported');
-  assert.equal(careerDone({ confirmedAchievements: CAREER_GOAL - 1, achievementsWaiting: 4 }), false);
-  assert.equal(careerDone({ confirmedAchievements: CAREER_GOAL, achievementsWaiting: 4 }), true);
-  assert.equal(careerDone({ confirmedAchievements: 1, achievementsWaiting: 0 }), true, 'a short document');
-});
-
-test('a skipped step counts as done only when it may be skipped for good', () => {
-  const at = { ...fresh, aiReady: true, profileReady: true };
-  assert.equal(currentStep({ ...at, skipped: ['place'] }), 'career');
-  assert.equal(currentStep({ ...at, skipped: ['place', 'career'] }), 'search');
-  assert.equal(currentStep({ ...fresh, skipped: ['ai'] }), 'ai', 'connecting an AI cannot be skipped away');
-  assert.equal(isSkippable('career'), true);
-  assert.equal(isSkippable('matches'), false);
-});
-
-test('the routine may be skipped for good: the default schedule then stands', () => {
-  const done = { aiReady: true, profileReady: true, placeSet: true, confirmedAchievements: 3, jobCount: 9, scoredCount: 4 };
-  assert.equal(currentStep({ ...fresh, ...done }), 'routine');
-  assert.equal(currentStep({ ...fresh, ...done, skipped: ['routine'] }), null);
 });

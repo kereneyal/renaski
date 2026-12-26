@@ -1,12 +1,14 @@
-# Weekly dependency updates. Minor and patch versions arrive together as one
-# pull request; a major version gets its own, because it is the one that can
-# break. Security updates are a repository setting, not this file.
+# Monthly dependency updates (CI cost policy, CLAUDE.md): routine minor and
+# patch versions arrive together as one pull request a month; a major version
+# gets its own, because it is the one that can break. Security updates are a
+# repository setting, not this file: they open when an advisory is published,
+# whatever this schedule says.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -24,7 +26,17 @@ updates:
       # major would let the code call APIs a Node 22 install lacks.
       - dependency-name: '@types/node'
         update-types: ["version-update:semver-major"]
+  # An action bump edits the Windows workflows, and each such PR runs them on
+  # Windows runners (billed double): minor and patch updates arrive as one pull
+  # request, and the majors as one more, apart from them.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ['*']
+        update-types: [minor, patch]
+      github-actions-major:
+        patterns: ['*']
+        update-types: [major]

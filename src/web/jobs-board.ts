@@ -23,8 +23,34 @@ export type BoardColumnKey = (typeof BOARD_COLUMNS)[number];
 /** The columns of an applied job: its status is APPLIED, its stage says which. */
 export const APPLIED_COLUMNS = ['APPLIED', 'FINAL', 'OFFER', 'NO_RESPONSE', 'REJECTED', 'WITHDRAWN'] as const satisfies readonly BoardColumnKey[];
 export type AppliedColumn = (typeof APPLIED_COLUMNS)[number];
-/** Ended applications: shown when asked for, like Dismissed. */
-const ENDED_COLUMNS: readonly BoardColumnKey[] = ['NO_RESPONSE', 'REJECTED', 'WITHDRAWN'];
+/** The applied columns whose stage is an end: drawn together as one Ended lane. */
+const ENDED_COLUMNS = ['NO_RESPONSE', 'REJECTED', 'WITHDRAWN'] as const satisfies readonly AppliedColumn[];
+type EndedColumn = (typeof ENDED_COLUMNS)[number];
+
+/**
+ * The lanes the board draws. Every column a card can stand in is a lane of its
+ * own, except the three ends, which share one: Ended. A card in Ended still
+ * stands in its own column (`laneOf`), so its moves and the "it moved since"
+ * check read the real status, never the lane.
+ */
+const BOARD_LANES = ['NEW', 'ALERTED', 'SAVED', 'APPLIED', 'FINAL', 'OFFER', 'ENDED', 'DISMISSED'] as const;
+export type BoardLaneKey = (typeof BOARD_LANES)[number];
+
+/**
+ * An offer the person has decided, or that lapsed (`Offer.status`), ends the
+ * process as surely as a rejection: the card leaves Offer for Ended. Nothing
+ * is written for it — the offer record already says so.
+ */
+const ENDED_OFFER_STATUSES = ['accepted', 'declined', 'expired'] as const;
+type EndedOfferStatus = (typeof ENDED_OFFER_STATUSES)[number];
+
+/** What ended a process, as the badge on its card in Ended says it. */
+export type EndedOutcome = EndedColumn | 'OFFER_ACCEPTED' | 'OFFER_DECLINED' | 'OFFER_EXPIRED';
+const OFFER_OUTCOME: Record<EndedOfferStatus, EndedOutcome> = { accepted: 'OFFER_ACCEPTED', declined: 'OFFER_DECLINED', expired: 'OFFER_EXPIRED' };
+
+function isEndedOffer(status: string | null | undefined): status is EndedOfferStatus {
+  return status != null && (ENDED_OFFER_STATUSES as readonly string[]).includes(status);
+}
 /** The fixed exits of the applications board (stage-config.ts), one column each. "Closed / ghosted" is No response. */
 const END_STAGE: Record<'NO_RESPONSE' | 'REJECTED' | 'WITHDRAWN', string> = { NO_RESPONSE: 'ghosted', REJECTED: 'rejected', WITHDRAWN: 'withdrawn' };
 const OFFER_KEY = 'offer';
@@ -69,6 +95,23 @@ export function appliedColumnOf(stage: string | null, work: readonly string[]): 
   return 'APPLIED';
 }
 
+/**
+ * The outcome of an applied job whose process ended, or null while it runs:
+ * a closing stage (No response, Rejected, Withdrawn), or an offer accepted,
+ * declined or expired while the card stands at Offer.
+ */
+export function endedOutcome(stage: string | null, offerStatus: string | null | undefined, work: readonly string[]): EndedOutcome | null {
+  const column = appliedColumnOf(stage, work);
+  if ((ENDED_COLUMNS as readonly string[]).includes(column)) return column as EndedColumn;
+  if (column === 'OFFER' && isEndedOffer(offerStatus)) return OFFER_OUTCOME[offerStatus];
+  return null;
+}
+
+/** The lane a card is drawn in: the column it stands in, with every end folded into Ended. */
+export function laneOf(column: BoardColumnKey, outcome: EndedOutcome | null): BoardLaneKey {
+  return outcome !== null ? 'ENDED' : (column as Exclude<BoardColumnKey, EndedColumn>);
+}
+
 /** The stage a move into an applied column writes; null when the person's stages have no such step. */
 export function stageForColumn(column: AppliedColumn, work: readonly string[]): string | null {
   if (column === 'APPLIED') return 'applied';
@@ -111,30 +154,34 @@ export interface BoardFilters {
   dismissed: boolean;
   /** Only jobs on the applications board (a stage set). */
   tracked: boolean;
-  /** Show the ended applications: No response, Rejected, Withdrawn. */
+  /** Show the Ended lane (on by default; `hideEnded=1` hides it). */
   ended: boolean;
 }
 
 type Raw = string | undefined;
 
-/** The query string as filters; anything out of shape is dropped. */
-export function parseBoardFilters(query: { q?: Raw; fit?: Raw; dismissed?: Raw; tracked?: Raw; ended?: Raw }): BoardFilters {
+/**
+ * The query string as filters; anything out of shape is dropped. Ended
+ * processes are shown unless the link hides them, so an old `ended=1` link
+ * still reads as it did.
+ */
+export function parseBoardFilters(query: { q?: Raw; fit?: Raw; dismissed?: Raw; tracked?: Raw; hideEnded?: Raw }): BoardFilters {
   const fit = query.fit !== undefined && /^\d{1,3}$/.test(query.fit) ? Number(query.fit) : null;
   return {
     q: (query.q ?? '').trim().slice(0, MAX_QUERY_CHARS),
     minFit: fit !== null && fit > 0 && fit <= 100 ? fit : null,
     dismissed: query.dismissed === '1',
     tracked: query.tracked === '1',
-    ended: query.ended === '1',
+    ended: query.hideEnded !== '1',
   };
 }
 
-/** The columns drawn: Dismissed and the ends only when asked for, and no column the person's stages lack. */
-export function boardColumns(filters: BoardFilters, work: readonly string[] = DEFAULT_WORK_KEYS): BoardColumnKey[] {
-  return BOARD_COLUMNS.filter((c) => {
-    if (c === 'DISMISSED') return filters.dismissed;
-    if (ENDED_COLUMNS.includes(c)) return filters.ended;
-    return !isAppliedColumn(c) || stageForColumn(c, work) !== null;
+/** The lanes drawn: Dismissed only when asked for, Ended unless hidden, and no column the person's stages lack. */
+export function boardLanes(filters: BoardFilters, work: readonly string[] = DEFAULT_WORK_KEYS): BoardLaneKey[] {
+  return BOARD_LANES.filter((lane) => {
+    if (lane === 'DISMISSED') return filters.dismissed;
+    if (lane === 'ENDED') return filters.ended;
+    return !isAppliedColumn(lane) || stageForColumn(lane, work) !== null;
   });
 }
 
@@ -145,33 +192,48 @@ export function boardHref(filters: BoardFilters): string {
   if (filters.minFit !== null) params.set('fit', String(filters.minFit));
   if (filters.dismissed) params.set('dismissed', '1');
   if (filters.tracked) params.set('tracked', '1');
-  if (filters.ended) params.set('ended', '1');
+  if (!filters.ended) params.set('hideEnded', '1');
   const s = params.toString();
   return s ? `/board?${s}` : '/board';
 }
 
-/** The Prisma filter for one column (a plain object, so it stays testable). */
+/** The stage filter of an applied lane: Ended is the closing stages and the decided offers, Offer the rest of the offers. */
+function laneStages(lane: BoardLaneKey | BoardColumnKey, work: readonly string[]): Prisma.JobWhereInput[] {
+  if (lane === 'ENDED') {
+    return [
+      {
+        OR: [
+          { pipelineStage: { in: ENDED_COLUMNS.flatMap((c) => stagesOf(c, work)) } },
+          { AND: [{ pipelineStage: { in: stagesOf('OFFER', work) } }, { offer: { is: { status: { in: [...ENDED_OFFER_STATUSES] } } } }] },
+        ],
+      },
+    ];
+  }
+  if (!isAppliedColumn(lane)) return [];
+  if (lane === 'APPLIED') return [{ OR: [{ pipelineStage: null }, { pipelineStage: { notIn: (['FINAL', 'OFFER', 'NO_RESPONSE', 'REJECTED', 'WITHDRAWN'] as const).flatMap((c) => stagesOf(c, work)) } }] }];
+  if (lane === 'OFFER') return [{ pipelineStage: { in: stagesOf('OFFER', work) } }, { NOT: { offer: { is: { status: { in: [...ENDED_OFFER_STATUSES] } } } } }];
+  return [{ pipelineStage: { in: stagesOf(lane, work) } }];
+}
+
+/** The Prisma filter for one lane, or one column (a plain object, so it stays testable). */
 export function boardWhere(
-  column: BoardColumnKey,
+  lane: BoardLaneKey | BoardColumnKey,
   filters: BoardFilters,
   profileId: number | null = null,
   minFitScore = 0,
   work: readonly string[] = DEFAULT_WORK_KEYS,
 ) {
-  const status = columnStatus(column);
-  const stageFilter: Prisma.JobWhereInput[] = !isAppliedColumn(column)
-    ? []
-    : column === 'APPLIED'
-      ? [{ OR: [{ pipelineStage: null }, { pipelineStage: { notIn: (['FINAL', 'OFFER', 'NO_RESPONSE', 'REJECTED', 'WITHDRAWN'] as const).flatMap((c) => stagesOf(c, work)) } }] }]
-      : [{ pipelineStage: { in: stagesOf(column, work) } }];
+  const status = lane === 'ENDED' ? 'APPLIED' : columnStatus(lane);
+  const stageFilter = laneStages(lane, work);
   const marketComp = { company: MARKET_COMP_SOURCE } satisfies Prisma.JobWhereInput;
   const newRelevance: Prisma.JobWhereInput[] = status === 'NEW'
     ? [
         { NOT: marketComp },
-        ...(filters.minFit === null
-          ? profileId !== null
-            ? [{ scores: { some: { profileId, fitScore: { gte: minFitScore > 0 ? minFitScore : 1 } } } }]
-            : [{ fitScore: { not: null } }]
+        // Windows acceptance JOB-001: a posting no AI has scored yet is a stored job the person must see and
+        // manage, so it stands in New beside the matches (marked "Not scored", never 0). A scored posting under
+        // the search's floor stays out; a fit filter the person sets keeps only scored ones (below).
+        ...(filters.minFit === null && profileId !== null
+          ? [{ OR: [{ scores: { some: { profileId, fitScore: { gte: minFitScore > 0 ? minFitScore : 1 } } } }, { fitScore: null }] }]
           : []),
       ]
     : [];

@@ -18,7 +18,7 @@ The following are reserved by the project owner:
 | `src/web/public/brand/Renaski-Quantum-Minimal-NB3-Recovery-Candidate-01.svg` | Quantum Sphinx symbol |
 | `src/web/public/brand/W2-A-balanced-quantum-purple-on-white.svg` | Wordmark |
 | `src/web/public/brand/W2-A-balanced-white-on-quantum-black.svg` | Wordmark |
-| `src/web/public/renaski-mark.png` | Browser icon |
+| `src/web/public/renaski-mark.png` | Legacy mark (no longer the browser icon) |
 | `desktop/icon/quantum-sphinx-mark.png` | Application icon source |
 | `desktop/icon/Renaski-1024.png` | Application icon |
 | `desktop/icon/Renaski.icns` | Application icon |

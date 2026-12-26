@@ -16,10 +16,15 @@
  * 145 handlers had zero automated requests before this (audit 2026-09-10,
  * TEST-1); the unit tests cover the pure modules, this covers the wiring.
  */
+import '../isolation/guard-now'; // first: nothing this run does leaves the machine (ADR 1077)
 import { SMOKE_INBOX } from './route-smoke-env';
 import { assertDisposableDatabase } from './smoke-guard';
-import { explicitDatabaseUrl, usesBuiltInDatabase } from '../config';
+import { config, explicitDatabaseUrl, usesBuiltInDatabase } from '../config';
+import { assertDisposableIdentity } from '../isolation/probe';
+import { networkGuardInstalled } from '../isolation/network-guard';
+import { smokeIdentityMode } from '../isolation/identity';
 import { isolatedRunFacts } from './isolated-run';
+import { installPorts } from './install-facts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { app } from '../web/app';
@@ -148,13 +153,10 @@ const PSEUDO_VARIANTS = [
   '/settings?tab=general',
   '/settings?tab=screening',
   '/welcome?step=ai',
-  '/welcome?step=search',
   '/welcome?step=profile',
   '/welcome?step=place',
-  '/welcome?step=career',
   '/welcome?step=sources',
-  '/welcome?step=matches',
-  '/welcome?step=routine',
+  '/welcome?step=search',
 ];
 /** The words a page holds that are nobody's to translate: the product's name. */
 const NOT_INTERFACE = /\bRenaski\b/g;
@@ -629,7 +631,10 @@ function form(fields: Record<string, string>): RequestInit {
 
 async function main(): Promise<void> {
   // Before any fixture is written: a live or built-in database stops the run here (smoke-guard.ts).
-  assertDisposableDatabase({ explicitUrl: explicitDatabaseUrl, usesBuiltIn: usesBuiltInDatabase, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE, isolated: isolatedRunFacts(process.env, { explicitDatabaseUrl: explicitDatabaseUrl !== undefined }) });
+  assertDisposableDatabase({ explicitUrl: explicitDatabaseUrl, usesBuiltIn: usesBuiltInDatabase, disposableFlag: process.env.SMOKE_DISPOSABLE_DATABASE, isolated: isolatedRunFacts(process.env, { explicitDatabaseUrl: explicitDatabaseUrl !== undefined }), installPorts: installPorts() });
+  // The server's own answers, not the URL (ADR 1077): this run's marker, or this run's own cluster, and no install's server.
+  await assertDisposableIdentity(config.DATABASE_URL, smokeIdentityMode(process.env), process.env);
+  if (!networkGuardInstalled()) throw new Error('smoke: the network guard is not installed');
   const f = await fixtures();
   const gets = [...new Set(app.routes.filter((r) => r.method === 'GET' && !r.path.includes('*')).map((r) => r.path))].sort();
 

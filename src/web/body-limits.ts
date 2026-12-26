@@ -19,6 +19,7 @@ const OWN_LIMIT = [
   /^\/career\/import$/,
   /^\/settings\/profiles\/\d+\/fill-from-resume$/,
   /^\/welcome\/resume$/,
+  /^\/welcome\/resume\/save$/,
   /^\/welcome\/career\/import$/,
   /^\/screen$/,
   /^\/screen\/\d+\/applicants$/,

@@ -47,6 +47,7 @@ import type { Coverage, CoverageKind } from '../../resume/coverage';
 import type { MessageKey } from '../../i18n/catalog';
 import { t } from '../../i18n/t';
 import { tRich } from '../rich';
+import { FeedbackWidget } from './feedback-widget';
 
 export interface ResumeDetailProps {
   resume: ResumeSummary;
@@ -75,6 +76,7 @@ export interface ResumeDetailProps {
     draft: ProfileDraft | null;
   };
   flash?: FlashMessage | null;
+  feedbackAllowed?: boolean;
 }
 
 export const ResumeDetailPage: FC<ResumeDetailProps> = ({
@@ -91,6 +93,7 @@ export const ResumeDetailPage: FC<ResumeDetailProps> = ({
   scanRunId,
   search,
   flash,
+  feedbackAllowed = true,
 }) => {
   const issues = readIssues(resume.issues);
   // One advice surface, never two (resumes-plan §B.2): once a review has read
@@ -408,6 +411,14 @@ export const ResumeDetailPage: FC<ResumeDetailProps> = ({
           </pre>
         </details>
       </Card>
+      {(review !== null || matches.length > 0) && (
+        <FeedbackWidget
+          artifactType="resume_match"
+          artifactRefId={resume.id}
+          returnTo={`/resumes/${resume.id}`}
+          promptAllowed={feedbackAllowed}
+        />
+      )}
     </Layout>
   );
 };

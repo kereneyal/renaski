@@ -43,6 +43,10 @@ export function summarizeFetchRun(stats: CronStats, label = t('fetch.fetchNow'),
   if (stats.classify === false && stats.noAiEngine === 1) {
     return { kind: 'ok', text: `${t('fetchSummary.doneNoEngine', said)}${filteredClause(stats)} ${t('fetchSummary.scoreOnceEngine')}` };
   }
+  // ADR 1079: search ran with automatic scoring off; the person scores by hand, or switches it on.
+  if (stats.classify === false && stats.autoScoringOff === 1 && !setup) {
+    return { kind: 'ok', text: `${t('fetchSummary.doneAutoScoringOff', said)}${filteredClause(stats)} ${t('fetchSummary.scoreLater')}` };
+  }
   if (stats.classify === false) {
     return setup
       ? { kind: 'ok', text: `${t('fetchSummary.doneSetup', said)}${filteredClause(stats)} ${t('fetchSummary.scoreInSetup')}` }

@@ -1,12 +1,12 @@
 /**
- * Pure resolution logic for starter packs: which (atsType, atsToken) pairs to
- * try for a catalog entry, in what order, and how to split probe results into
- * "insert / already here / could not resolve". No DB, no HTTP.
+ * Pure logic for starter packs: the one pair a catalog entry may write, its
+ * board URL, and how a pack splits into "insert / already here". No DB, no
+ * HTTP: a preview makes no request (`catalogEntries`).
  */
 
 import type { DiscoverableAtsType } from '../text-utils';
 
-/** Vendor order for the fallback probe. */
+/** The per-company vendors a pack may pin. */
 export const RESOLVE_ORDER = [
   'GREENHOUSE',
   'ASHBY',
@@ -43,59 +43,22 @@ export interface ResolveTarget {
 export interface ResolveAttempt {
   atsType: DiscoverableAtsType;
   atsToken: string;
-  /** True for the catalog's hand-verified board, false for a guessed slug. */
-  pinned: boolean;
 }
 
 /**
- * Company name → the slug a vendor most likely uses. Lower-cased and stripped
- * of everything but letters and digits ("Rocket.Chat" → "rocketchat").
- * SmartRecruiters slugs are case-sensitive, so a derived slug can miss there —
- * acceptable for a fallback that only runs when the pinned board is gone.
- */
-export function deriveSlug(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-/**
- * Attempts for one entry: the pinned board first, then every vendor in
- * `RESOLVE_ORDER` against the derived slug. Duplicates are dropped, so the
- * pinned pair is never probed twice.
- */
-export function buildResolvePlan(target: ResolveTarget): ResolveAttempt[] {
-  const plan: ResolveAttempt[] = [
-    { atsType: target.atsType, atsToken: target.atsToken, pinned: true },
-  ];
-  const seen = new Set([keyOf(target.atsType, target.atsToken)]);
-
-  const slug = deriveSlug(target.name);
-  if (slug.length >= 2) {
-    for (const atsType of RESOLVE_ORDER) {
-      const key = keyOf(atsType, slug);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      plan.push({ atsType, atsToken: slug, pinned: false });
-    }
-  }
-  return plan;
-}
-
-/**
- * Guard for the confirm step: the browser round-trips the pair it saw in the
- * preview, and we only insert one the plan actually allows. Keeps a
- * hand-crafted POST from writing arbitrary rows, and hands back the matching
- * attempt so the caller gets the vendor narrowed instead of casting.
+ * The one pair a pick may write: the catalog's own board for that entry
+ * (ADR 0017). The browser round-trips the pair it saw in the preview, so it is
+ * not trusted input; a slug guessed from the company's name is never written,
+ * because a board that answers under a guessed slug may be someone else's.
  */
 export function allowedAttempt(
   target: ResolveTarget,
   atsType: string,
   atsToken: string,
 ): ResolveAttempt | null {
-  return (
-    buildResolvePlan(target).find(
-      (a) => a.atsType === atsType && a.atsToken === atsToken,
-    ) ?? null
-  );
+  return target.atsType === atsType && target.atsToken === atsToken
+    ? { atsType: target.atsType, atsToken: target.atsToken }
+    : null;
 }
 
 export function keyOf(atsType: string, atsToken: string): string {
@@ -134,32 +97,28 @@ export function boardUrl(atsType: DiscoverableAtsType, atsToken: string): string
 }
 
 export interface ResolvedEntry extends ResolveTarget {
-  jobsCount: number;
-  /** False when the pinned board was gone and a guessed slug answered. */
-  pinned: boolean;
   boardUrl: string;
-}
-
-export interface UnresolvedEntry {
-  name: string;
-  segment: string;
-  reason: string;
 }
 
 export interface PackPreview {
   toAdd: ResolvedEntry[];
   alreadyAdded: ResolvedEntry[];
-  unresolved: UnresolvedEntry[];
 }
 
 /**
- * Splits resolved entries against the boards already in the database. Entries
- * that resolved to nothing stay in `unresolved` so the user can chase them by
- * hand — a name is never dropped silently.
+ * A pack's boards as the catalog pins them, with no request made. Every one
+ * was verified before it joined the catalog (`board-check.ts`), so the
+ * preview costs nothing however large the pack; whether a board still answers
+ * is the first fetch's question, and source health (ADR 0019) reports one
+ * that stopped.
  */
+export function catalogEntries(targets: readonly ResolveTarget[]): ResolvedEntry[] {
+  return targets.map((t) => ({ ...t, boardUrl: boardUrl(t.atsType, t.atsToken) }));
+}
+
+/** Splits a pack's boards against the boards already in the database. */
 export function buildPreview(
   resolved: readonly ResolvedEntry[],
-  unresolved: readonly UnresolvedEntry[],
   existingKeys: ReadonlySet<string>,
 ): PackPreview {
   const toAdd: ResolvedEntry[] = [];
@@ -178,5 +137,5 @@ export function buildPreview(
     }
   }
 
-  return { toAdd, alreadyAdded, unresolved: [...unresolved] };
+  return { toAdd, alreadyAdded };
 }

@@ -18,6 +18,14 @@ nothing when it is given: on Windows it would remove `%APPDATA%\Renaski`, the
 folder of Renaski run from source. A source install
 (`npm start`) keeps its own data in `%APPDATA%\Renaski`; the two never meet.
 
+When the account's folder name is not plain English and the disk keeps no
+short (8.3) names, Renaski makes a hidden folder
+`C:\ProgramData\Renaski-<your account's SID>` holding two links, `pkg` and
+`data`, so the built-in database can be reached by a plain path. Only your
+account can open it, it holds no data, and the uninstaller removes it. If such
+a folder exists and was not made by your account, Renaski does not use or
+change it and stops with a message naming it (ADR 1076).
+
 Keep the folder whole. `secret-key.json` is protected by Windows for the
 account that made it, with part of what it needs in `shell\Local State`.
 Without either, on another computer or under another account, Renaski refuses
@@ -57,8 +65,8 @@ can read that; it is not on disk.
 | --- | --- | --- |
 | `npm run test:changed` | Type checks and the tests a change can affect | anywhere |
 | `npm run drill:sealed` | The built launcher and the real Postgres in a sealed profile | anywhere, after `npm run build` |
-| `npm run desktop:build:win -- --out <new folder> --unpacked-only` | Everything but the installer | anywhere |
-| `npm run desktop:build:win -- --out <new folder> --msvc-runtime <folder>` | The unsigned internal installer | Windows x64 |
+| `npm run desktop:build:win -- --out <new folder> --unpacked-only --gnu-libraries <folder>` | Everything but the installer; the folder holds libiconv-2.dll and libintl-9.dll from the "Windows GNU libraries from source" workflow, and only the digests `record.json` records are accepted | anywhere |
+| `npm run desktop:build:win -- --out <new folder> --prerequisite <vc_redist.x64.exe> --gnu-libraries <folder> --internal-test` | The unsigned internal installer | Windows x64 |
 | `npm run desktop:verify:win -- --app <folder> [--public-release]` | DLL imports, FFmpeg, SBOM, privacy gate; with the flag, also what publishing waits for | anywhere |
 | `npm run desktop:smoke:win -- --app <folder>` | Starts, checks and stops the real app | Windows x64 |
 
@@ -82,3 +90,17 @@ A release that carries only a Windows installer must not be marked as the
 repository's latest release: the update check asks for that one, and other
 systems would then not see their own newer release. They are never offered the
 Windows one.
+
+## The GNU libraries
+
+EDB's Postgres bundle carries `libiconv-2.dll` and `libintl-9.dll` (LGPL), whose
+builder and source were never stated. The package replaces them with GNU
+libiconv 1.19.1 and `gettext-runtime/intl` of gettext 1.0, built by
+`desktop/scripts/build-gnu-dlls.sh`: GNU's release tarballs, held to their
+SHA-256 and to the signer's key, built unmodified with mingw-w64 UCRT in a
+Debian image named by digest, with the toolchain at exact versions from a dated
+snapshot (`third-party/windows/record.json` → `gnuLibraries`). The build is
+byte-for-byte reproducible: the workflow builds twice on separate runners and
+compares. `desktop:build:win` takes the result with `--gnu-libraries` and
+refuses any other bytes. A new build that differs (a new release, another
+toolchain) is a reviewed change to the recorded digests, never an automatic one.

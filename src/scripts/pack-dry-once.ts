@@ -22,6 +22,7 @@
  * Spends AI and writes rows (briefs, comparisons, verifications): run it on a
  * COPY of the database. Hand-run, never CI.
  */
+import './measure-guard'; // writes rows and spends AI: a database proven disposable only (ADR 1077, incident 2026-12-20)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

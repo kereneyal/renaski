@@ -1,0 +1,24 @@
+# WinGet Installer Manifest Template (In Preparation — Blocked)
+# Replace <PENDING_*> placeholders only after an accepted, published Windows release exists.
+PackageIdentifier: kereneyal.Renaski
+PackageVersion: <PENDING_VERSION>
+InstallerLocale: en-US
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.17763.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Dependencies:
+  PackageDependencies:
+    - PackageIdentifier: Microsoft.VCRedist.2015+.x64
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/kereneyal/renaski/releases/download/v<PENDING_VERSION>/Renaski-Setup-<PENDING_VERSION>-x64.exe
+    InstallerSha256: <PENDING_SHA256>
+    ProductCode: io.github.kereneyal.renaski
+ManifestType: installer
+ManifestVersion: 1.6.0

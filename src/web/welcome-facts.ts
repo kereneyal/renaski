@@ -1,4 +1,4 @@
-import type { Profile } from '../generated/prisma/client';
+import { CronRunStatus, type Profile } from '../generated/prisma/client';
 import { prisma } from '../db';
 import { getAiEngineEnv, probeAiProviders, type AiProviderStatus } from '../ai-runtime';
 import { aiEngineOrder, parseAiEngineConfig, type AiProviderId } from '../ai-engine';
@@ -6,9 +6,8 @@ import { getSettings, type AppSettingsView } from '../settings';
 import { getActiveProfile } from '../profiles';
 import { isBlankProfile } from '../profile-guards';
 import type { SourceSuggestion } from '../starter-packs/suggest';
-import { currentSuggestions, waitingSuggestions } from './source-suggestions';
-import { CAREER_STEP_KINDS, placeSet, type WelcomeFacts } from './welcome-steps';
-import { EVIDENCE_LEVELS, isAchievedResult } from '../career/model';
+import { currentSuggestions } from './source-suggestions';
+import { isCompletedOnboardingSearch, placeSet, type WelcomeFacts } from './welcome-steps';
 import { t } from '../i18n/t';
 
 /*
@@ -28,18 +27,25 @@ export interface WelcomeContext {
 }
 
 export async function loadWelcomeContext(): Promise<WelcomeContext> {
-  const [settings, probed, profile, jobCount, scoredCount, suggestions, career] = await Promise.all([
+  const [settings, probed, profile, jobCount, scoredCount, recentRuns, sourcesOn, suggestions] = await Promise.all([
     getSettings(),
     probeAiProviders(),
     getActiveProfile(),
     prisma.job.count(),
     prisma.job.count({ where: { fitScore: { not: null } } }),
+    prisma.cronRun.findMany({
+      where: { name: 'fetch-now', status: CronRunStatus.OK },
+      orderBy: { startedAt: 'desc' },
+      take: 20,
+      select: { stats: true },
+    }),
+    prisma.company.count({ where: { active: true } }),
     currentSuggestions(),
-    careerCounts(),
   ]);
+  const searchAttempted = recentRuns.some((r) => isCompletedOnboardingSearch(r.stats));
   // Ollama answering on its default address is an offer — the "A model on
   // this computer" card — until the local engine is in the list: counted as
-  // connected, setup would call step 1 done while nothing would call it.
+  // connected, setup would call AI ready while nothing would call it.
   const order = aiEngineOrder(parseAiEngineConfig(settings.aiEngine), getAiEngineEnv().provider);
   const statuses =
     probed.local_api.ok && !order.includes('local_api')
@@ -53,33 +59,15 @@ export async function loadWelcomeContext(): Promise<WelcomeContext> {
     facts: {
       aiReady: Object.values(statuses).some((s) => s.ok),
       jobCount,
+      searchAttempted,
       profileReady: profile !== null && !isBlankProfile(profile),
       placeSet: placeSet(profile),
-      confirmedAchievements: career.confirmed,
-      achievementsWaiting: career.waiting,
+      sourcesOn,
+      confirmedAchievements: 0,
       skipped: settings.welcomeSkipped,
       routineSet: settings.schedule !== null,
       scoredCount,
-      sourcesWaiting: waitingSuggestions(suggestions).length,
       setupCompletedAt: settings.setupCompletedAt,
     },
   };
-}
-
-
-/** The latest Career Master version's achieved-result items the step offers: confirmed, and still drafts. */
-async function careerCounts(): Promise<{ confirmed: number; waiting: number }> {
-  const latest = await prisma.careerSource.findFirst({ orderBy: { version: 'desc' }, select: { id: true } });
-  if (!latest) return { confirmed: 0, waiting: 0 };
-  const groups = await prisma.careerItem.groupBy({
-    by: ['status'],
-    where: {
-      sourceId: latest.id,
-      kind: { in: [...CAREER_STEP_KINDS] },
-      evidenceLevel: { in: EVIDENCE_LEVELS.filter(isAchievedResult) },
-    },
-    _count: { _all: true },
-  });
-  const count = (status: string): number => groups.find((g) => g.status === status)?._count._all ?? 0;
-  return { confirmed: count('confirmed'), waiting: count('draft') };
 }

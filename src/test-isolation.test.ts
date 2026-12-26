@@ -138,7 +138,8 @@ test('npm test loads the bootstrap, which refuses a production database before a
   const store = child(probe, { HOME: '/nonexistent-home', APPLYPACK_SECRET_STORE: 'keychain' }, boot);
   assert.notEqual(store.status, 0);
   assert.match(store.stderr, /memory store only/);
-  const fine = child(probe, { HOME: '/nonexistent-home', DATABASE_URL: 'postgresql://t:t@127.0.0.1:55432/renaski_test_x', ...declared('127.0.0.1:55432/renaski_test_x') }, boot);
+  // A declared test database that nothing answers at: nothing can be written, so the process starts (ADR 1077).
+  const fine = child(probe, { HOME: '/nonexistent-home', DATABASE_URL: 'postgresql://t:t@127.0.0.1:1/renaski_test_x', ...declared('127.0.0.1:1/renaski_test_x') }, boot);
   assert.equal(fine.status, 0, fine.stderr);
   assert.equal(fine.stdout, 'started:memory');
 });
@@ -218,4 +219,34 @@ test('the launcher under isolation: start and db never run; stop only inside the
   assert.equal(launcherIsolationProblem('stop', `${HOME}/Library/Application Support/Renaski Desktop Dev`, HOME, { [TEST_ISOLATION_ENV]: '1' }, 'darwin', HOME), null);
   // Isolation off: production behaviour is exactly as before.
   for (const cmd of ['start', 'stop', 'db']) assert.equal(launcherIsolationProblem(cmd, `${HOME}/Library/Application Support/Renaski`, tmp, {}, 'darwin', HOME), null, cmd);
+});
+
+test('a declared test database that answers but cannot prove it is disposable stops the test process (ADR 1077)', async () => {
+  // Something listens, as the owner's live server did on 2026-12-20: its name and port pass every rule,
+  // but it carries no marker and will not say what it is, so no test may start against it.
+  const net = await import('node:net');
+  const server = net.createServer((socket) => socket.end());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as import('node:net').AddressInfo).port;
+  try {
+    const url = `postgresql://t:t@127.0.0.1:${port}/renaski_test_x`;
+    const run = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+      const cp = require('node:child_process') as typeof import('node:child_process');
+      const p = cp.spawn(process.execPath, ['--import', 'tsx', '--import', './src/test-isolation-bootstrap.mjs', '-e', "process.stdout.write('started')"], {
+        cwd: path.resolve(__dirname, '..'),
+        env: { PATH: process.env.PATH, HOME: '/nonexistent-home', DATABASE_URL: url, RENASKI_TEST_DATABASE: `127.0.0.1:${port}/renaski_test_x` },
+      });
+      let stdout = '';
+      let stderr = '';
+      p.stdout.on('data', (d) => (stdout += d));
+      p.stderr.on('data', (d) => (stderr += d));
+      p.on('close', (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.notEqual(run.status, 0);
+    assert.doesNotMatch(run.stdout, /started/);
+    assert.match(run.stderr, /not a proven disposable one/);
+    assert.doesNotMatch(run.stderr, /t:t@/, 'never the URL');
+  } finally {
+    server.close();
+  }
 });

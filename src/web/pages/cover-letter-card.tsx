@@ -1,3 +1,4 @@
+import { FeedbackWidget } from './feedback-widget';
 /** @jsxImportSource hono/jsx */
 import type { FC } from 'hono/jsx';
 import { ActionForm, Badge, Button, Card, Hint, HistoryChip, Input, SectionTitle, Select, Tag, Textarea, When } from '../ui';
@@ -44,6 +45,7 @@ export interface CoverLetterCardProps {
   /** The latest independent claim review of the letter on show (ADR 1019). */
   claimReview: ClaimReviewView | null;
   claimReviewCost: string | null;
+  feedbackAllowed?: boolean;
 }
 
 /** The out-of-form "Get suggestions" button posts through this form (a form cannot nest). */
@@ -90,6 +92,7 @@ export const CoverLetterCard: FC<CoverLetterCardProps> = ({
   costHint,
   claimReview,
   claimReviewCost,
+  feedbackAllowed = true,
 }) => (
   <div id="cover-letter">
     <Card>
@@ -238,6 +241,15 @@ export const CoverLetterCard: FC<CoverLetterCardProps> = ({
             })}
           </ul>
         </div>
+      )}
+    
+      {selected && (
+        <FeedbackWidget
+          artifactType="cover_letter"
+          artifactRefId={selected.id}
+          returnTo={jobHref(jobId, 'letter')}
+          promptAllowed={feedbackAllowed}
+        />
       )}
     </Card>
   </div>

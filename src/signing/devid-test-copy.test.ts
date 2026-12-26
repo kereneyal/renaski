@@ -272,7 +272,7 @@ function cli(...args: string[]): { status: number | null; stderr: string; securi
   const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'renaski-devid-shim-'));
   roots.push(shim);
   for (const tool of ['security', 'codesign']) fs.writeFileSync(path.join(shim, tool), `#!/bin/sh\ntouch "${path.join(shim, `${tool}.called`)}"\nexit 1\n`, { mode: 0o755 });
-  const r = spawnSync(path.join(ROOT, 'node_modules', '.bin', 'tsx'), [path.join(ROOT, 'src', 'scripts', 'ffmpeg-replace.ts'), ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${shim}:${process.env.PATH}` } });
+  const r = spawnSync(process.execPath, ['--import', require.resolve('tsx'), path.join(ROOT, 'src', 'scripts', 'ffmpeg-replace.ts'), ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${shim}:${process.env.PATH}` } });
   return { status: r.status, stderr: r.stderr, security: fs.existsSync(path.join(shim, 'security.called')), codesign: fs.existsSync(path.join(shim, 'codesign.called')) };
 }
 const flags = [TEST_COPY_FLAGS.identity, SHA, TEST_COPY_FLAGS.team, TEAM, TEST_COPY_FLAGS.authorized];

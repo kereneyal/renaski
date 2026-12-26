@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client';
+import { postingChangedAt, readManualEdits } from '../jobs/manual-edits';
 import { sameTextAs } from './duplicate';
 import type { CandidateFact, CoverLetter, Resume, ResumeMatch, ResumeReview } from '../generated/prisma/client';
 import { prisma } from '../db';
@@ -705,10 +706,15 @@ export async function listMatchesForText(
   });
 }
 
-/** When the posting's description was last replaced with the company's listing or restored (ADR 0043); null = never. */
+/** When the posting's text last changed: its description replaced or restored (ADR 0043), or its title or text corrected (ADR 1076); null = never. */
 export async function getPostingRefreshedAt(jobId: number): Promise<Date | null> {
-  const row = await prisma.job.findUnique({ where: { id: jobId }, select: { descriptionRefreshedAt: true } });
-  return row?.descriptionRefreshedAt ?? null;
+  const row = await prisma.job.findUnique({ where: { id: jobId }, select: { descriptionRefreshedAt: true, manualEdits: true } });
+  if (!row) return null;
+  // A corrected title is a changed posting too (ADR 1076): the latest of the two dates.
+  const corrected = postingChangedAt(readManualEdits(row.manualEdits));
+  const refreshed = row.descriptionRefreshedAt;
+  if (!corrected) return refreshed;
+  return !refreshed || corrected > refreshed ? corrected : refreshed;
 }
 
 /**

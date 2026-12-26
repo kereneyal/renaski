@@ -130,6 +130,24 @@
       "correspondingSource": []
     },
     {
+      "id": "icu",
+      "name": "ICU",
+      "version": "67.1",
+      "resolution": "exact",
+      "versionEvidence": "the Windows Postgres bundle's icuuc67.dll states FileVersion 67, 1, 0, 0 (@embedded-postgres/windows-x64 16.16.0-beta.19)",
+      "license": "ICU",
+      "files": [
+        "icu-67.txt"
+      ],
+      "fileSha256": {
+        "icu-67.txt": "25e21013a7bc2fad735e28c5278a120e4c7f1c327c8c8b9b4df1751748cddbb2"
+      },
+      "source": "https://raw.githubusercontent.com/unicode-org/icu/release-67-1/icu4c/LICENSE",
+      "sourceRef": "unicode-org/icu tag release-67-1, file icu4c/LICENSE",
+      "fetched": "2026-12-25",
+      "correspondingSource": []
+    },
+    {
       "id": "krb5",
       "name": "MIT Kerberos 5 (krb5, k5crypto, gssapi_krb5, krb5support, com_err)",
       "version": "1.22.3",
@@ -202,6 +220,46 @@
         "libiconv.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
       },
       "fetched": "2026-11-24"
+    },
+    {
+      "id": "libiconv",
+      "name": "GNU libiconv",
+      "version": "1.19.1",
+      "resolution": "exact",
+      "versionEvidence": "the Windows DLL's version resource states 1.19.1; it is built from this tarball by desktop/scripts/build-gnu-dlls.sh, its digest recorded in third-party/windows/record.json",
+      "license": "LGPL-2.1-or-later",
+      "files": [
+        "libiconv.txt"
+      ],
+      "source": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz",
+      "sourceRef": "libiconv-1.19.1.tar.gz (sha256 9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab, signed by E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08), file COPYING.LIB",
+      "correspondingSource": [
+        "https://ftp.gnu.org/gnu/libiconv/libiconv-1.19.1.tar.gz"
+      ],
+      "fileSha256": {
+        "libiconv.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      },
+      "fetched": "2026-12-25"
+    },
+    {
+      "id": "libintl",
+      "name": "GNU gettext (libintl)",
+      "version": "1.0",
+      "resolution": "exact",
+      "versionEvidence": "the Windows DLL's version resource states 1.0; it is gettext-runtime/intl of this tarball built by desktop/scripts/build-gnu-dlls.sh, its digest recorded in third-party/windows/record.json",
+      "license": "LGPL-2.1-or-later",
+      "files": [
+        "libintl.txt"
+      ],
+      "source": "https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz",
+      "sourceRef": "gettext-1.0.tar.gz (sha256 85d99b79c981a404874c02e0342176cf75c7698e2b51fe41031cf6526d974f1a, signed by E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08), file gettext-runtime/intl/COPYING.LIB",
+      "correspondingSource": [
+        "https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz"
+      ],
+      "fileSha256": {
+        "libintl.txt": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
+      },
+      "fetched": "2026-12-25"
     },
     {
       "id": "libuuid",

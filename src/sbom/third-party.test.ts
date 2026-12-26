@@ -28,7 +28,10 @@ test('third-party record: what is derived or unknown is said so, and an unresolv
   const by = (id: string) => entryFor(index, id)!;
   assert.equal(by('openssl').resolution, 'exact');
   assert.equal(by('libxml2').resolution, 'derived');
-  assert.equal(entryFor(index, 'libintl'), undefined, 'libintl is not in the 16.16 bundle');
+  // The macOS 16.16 bundle carries no libintl; the one record is the Windows build from GNU source.
+  assert.deepEqual(index.components.filter((e) => e.id === 'libintl').map((e) => e.version), ['1.0']);
+  assert.ok(entryFor(index, 'libintl', '1.0')!.correspondingSource.length > 0, 'libintl is LGPL: its source has to be named');
+  assert.equal(entryFor(index, 'libiconv', '1.19.1')!.resolution, 'exact');
   assert.equal(by('postgresql').version, '16.16');
   assert.equal(by('libedit').resolution, 'derived');
   assert.equal(by('libuuid').resolution, 'unresolved');

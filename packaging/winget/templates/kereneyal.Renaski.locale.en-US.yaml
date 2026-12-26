@@ -1,0 +1,18 @@
+PackageIdentifier: kereneyal.Renaski
+PackageVersion: <PENDING_VERSION>
+PackageLocale: en-US
+Publisher: kereneyal
+PublisherUrl: https://github.com/kereneyal/renaski
+PublisherSupportUrl: https://github.com/kereneyal/renaski/issues
+PackageName: Renaski
+PackageUrl: https://github.com/kereneyal/renaski
+License: MIT
+LicenseUrl: https://github.com/kereneyal/renaski/blob/main/LICENSE
+ShortDescription: Local-first job search console and application tracker.
+Tags:
+  - job-search
+  - career
+  - local-first
+  - productivity
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

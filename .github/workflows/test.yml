@@ -39,29 +39,15 @@ jobs:
     name: lint:types + tests + prisma validate${{ matrix.node == 24 && ' (Node 24)' || '' }}
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'essential' || inputs.scope == 'full' }}
     runs-on: ubuntu-latest
+    # 25 green runs took 14 minutes on average and 18 at most. A run past 45 is stuck, not slow:
+    # #1354 sat silent after its tests had passed, holding main's queue under GitHub's 6-hour default.
+    # Reaching the limit stops the job, and the check never reads as passed.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # The full gate also runs Node 24, the runtime image's.
         node: ${{ fromJSON((startsWith(github.ref, 'refs/tags/v') || inputs.scope == 'full') && '[22, 24]' || '[22]') }}
-    # The unit tests never touch it; the route smoke at the end migrates it
-    # and sends every GET route one request (src/scripts/route-smoke.ts).
-    services:
-      postgres:
-        # The Docker Official Image from Amazon's public registry: Docker Hub rate-limits anonymous pulls from
-        # GitHub's runners (429), which stopped this job before its first test.
-        image: public.ecr.aws/docker/library/postgres:16-alpine
-        env:
-          POSTGRES_USER: ci
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: smoke
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ci"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       # Dummy values so config.ts zod parse doesn't blow up if a test
       # transitively imports it. Tests themselves never connect to any
@@ -69,23 +55,37 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/smoke
       # The route smoke refuses any database not named as throwaway (src/scripts/smoke-guard.ts).
       SMOKE_DISPOSABLE_DATABASE: '1'
-      # The service container above is the tests' own throwaway database, declared
+      # The throwaway server started below is the tests' own database, declared
       # by name: under test isolation no other is accepted (src/test-isolation.ts).
       RENASKI_TEST_DATABASE: localhost:5432/smoke
       ANTHROPIC_API_KEY: sk-ci-dummy
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Two commits: on a pull request HEAD is the merge commit and HEAD^1
+          # the base, so the drill-scope step below can read what the PR changed.
+          fetch-depth: 2
 
       - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
 
       - name: Install dependencies
         run: npm ci
+
+      # The job's throwaway database server: the bundled PostgreSQL 16.16, the
+      # build a local install runs, started here instead of a service container.
+      # Pulling an image stopped this job before its first test twice: Docker
+      # Hub's 429, then Amazon ECR Public's "Data limit exceeded" (2026-12-26).
+      # A new folder in the runner's temp, loopback only, port 5432, one empty
+      # database `smoke`. ADR 1077 is unchanged: `adopt` below marks it, and the
+      # smoke and every drill ask the server for that marker, its port, data
+      # directory and system identifier before they write.
+      - name: Start the throwaway PostgreSQL server (bundled 16.16)
+        run: npm run -s test:disposable -- serve --port 5432 --dir "$RUNNER_TEMP/ci-postgres" --user ci --database smoke
 
       # The shipped dependencies only: a high or critical advisory fails the
       # build. `overrides` in package.json is where a transitive fix goes when
@@ -103,7 +103,7 @@ jobs:
         run: npm run sbom
 
       - name: Keep the SBOM
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cyclonedx-node${{ matrix.node }}
           path: sbom.cdx.json
@@ -130,8 +130,27 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci --prefix desktop --no-audit --no-fund && npm run --prefix desktop typecheck
 
+      # ADR 1077: the unit tests run with no database, as `npm test` does on a
+      # laptop; a test that asks for one gets a client that fails. The service
+      # database is not given to them: marked disposable, it would switch the
+      # database suites on in a database without tables, all of them at once.
       - name: Run tests (node --test via tsx)
+        env:
+          DATABASE_URL: ''
         run: npm test
+
+      # The database suites (*.db.test.ts), one at a time, in a cluster of their
+      # own that the harness makes, migrates, proves and deletes (npm run test:db).
+      - name: Database tests on a disposable cluster
+        run: npm run test:db
+
+      # ADR 1077: the service database is empty here, so it is marked disposable
+      # for this run (src/isolation/admin.ts refuses a database with any table).
+      # The token goes to every later step through GITHUB_ENV; the smoke and each
+      # drill then ask the server for that marker, its port, data directory and
+      # system identifier before writing anything.
+      - name: Mark the service database disposable
+        run: npm run -s test:disposable -- adopt >> "$GITHUB_ENV"
 
       # An export nothing imports, or one used only in its own file, fails
       # here; a seam a test reaches for is fine (src/scripts/dead-exports.ts).
@@ -186,15 +205,25 @@ jobs:
 
       # ADR 1056: on a database of its own. It empties the tables it uses and
       # refuses one that holds jobs, and the smoke has just written some.
+      # ADR 1077: that database is made by the harness, marked for this run, and the
+      # drill's RENASKI_DRILL_DATABASE and DATABASE_URL come from it.
       - name: Source catalog drill
         env:
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
-          RENASKI_DRILL_DATABASE: localhost:5432/source_drill
         run: |
-          echo 'CREATE DATABASE source_drill;' | npx prisma db execute --stdin
-          export DATABASE_URL="${DATABASE_URL%/*}/source_drill"
+          eval "$(DISPOSABLE_SERVER_URL="$DATABASE_URL" npm run -s test:disposable -- create --shell)"
           npx prisma migrate deploy
           npm run drill:sources -- --throwaway
+
+      # Release acceptance (docs/qa/first-run-no-ai.md): a new user's first run
+      # with no key, no engine and no paid service, on a new database of its own.
+      # The drill migrates it as a start does, and refuses one that holds jobs.
+      - name: First-run drill, no AI
+        env:
+          APPLYPACK_DATA_DIR: ${{ runner.temp }}/first-run-data
+        run: |
+          eval "$(DISPOSABLE_SERVER_URL="$DATABASE_URL" npm run -s test:disposable -- create --shell)"
+          node dist/scripts/first-run-drill.js
 
       # ADR 1065: cross-profile concurrent ingestion, atomic candidate rollback,
       # and real per-profile Postgres advisory lock on runManualDiscovery.
@@ -205,35 +234,51 @@ jobs:
           RENASKI_DRILL_DATABASE: localhost:5432/smoke
         run: npm run drill:discover
 
+      # CI cost policy (CLAUDE.md): the migration runner drill and the pg_dump
+      # it needs take about four minutes. A pull request that touches none of
+      # the paths in src/migration-drill-scope.ts skips them; a push to main or
+      # a tag, and a manual run, always runs them. When the changed files
+      # cannot be read the answer is run. The job's check still reports, so no
+      # required check goes missing.
+      - name: Does this change touch what the migration drill guards?
+        id: drill-scope
+        run: |
+          set -uo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "not a pull request: run"; exit 0; fi
+          if changed=$(git diff --name-only HEAD^1 HEAD) && [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            printf '%s\n' "$changed" | npx tsx src/scripts/migration-drill-scope.ts >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+          tail -1 "$GITHUB_OUTPUT"
+
       # The drill compares `pg_dump --schema-only` text, so the client must be
       # the bundled server's own major.minor (src/scripts/pg-dump-select.ts):
       # an older or newer pg_dump may print or drop what the server keeps for
       # itself (16.16's internal pg_attver, CVE-2026-6460). The bundle ships no
-      # pg_dump and the runner's is another major, so the official postgres
-      # image of exactly the version read off the bundle here (never `latest`)
-      # serves it, first on the PATH; a version that does not match stops the
-      # job before the drill.
+      # pg_dump and the runner's is another major, so it is built here from
+      # PostgreSQL's own source release of exactly the version read off the
+      # bundle (never `latest`), held to the checksum pinned in
+      # scripts/ci-pg-dump.sh before anything is built; no image is pulled. A
+      # version that does not match stops the job before the drill.
       - name: pg_dump of the drill's server version
+        if: steps.drill-scope.outputs.run == 'true'
         run: |
           set -euo pipefail
           server_bin=$(npx tsx -e "const path = require('node:path'); const { binaries, platformPackage } = require('./src/local/postgres-setup'); const pkg = platformPackage(process.platform, process.arch); if (!pkg) throw new Error('no bundled PostgreSQL for ' + process.platform + '-' + process.arch); const { initdb } = binaries(path.resolve(path.dirname(require.resolve(pkg)), '..'), process.platform); console.log(path.join(path.dirname(initdb), 'postgres'));")
           server=$("$server_bin" --version | sed -nE 's/^postgres \(PostgreSQL\) ([0-9]+\.[0-9]+)$/\1/p')
           if [ -z "$server" ]; then echo "server version: unreadable"; exit 1; fi
-          image="public.ecr.aws/docker/library/postgres:${server}" # the registry the service above uses, and why
-          docker pull --quiet "$image" > /dev/null
-          docker run --detach --name pg-dump-client --network host --entrypoint sleep "$image" infinity > /dev/null
-          bin="$RUNNER_TEMP/pg-dump-bin"
-          mkdir -p "$bin"
-          printf '#!/bin/sh\nexec docker exec -i pg-dump-client pg_dump "$@"\n' > "$bin/pg_dump"
-          chmod +x "$bin/pg_dump"
-          client=$("$bin/pg_dump" --version)
+          dest="$RUNNER_TEMP/pg-dump"
+          bash scripts/ci-pg-dump.sh "$server" "$dest"
+          client=$("$dest/bin/pg_dump" --version)
           echo "server version: $server"
           echo "pg_dump --version: $client"
           case "$client" in
             "pg_dump (PostgreSQL) $server" | "pg_dump (PostgreSQL) $server "*) echo "exact match: yes" ;;
             *) echo "exact match: NO"; exit 1 ;;
           esac
-          echo "$bin" >> "$GITHUB_PATH"
+          echo "$dest/bin" >> "$GITHUB_PATH"
 
       # ADR 1067: the unwired migration runner against `prisma migrate deploy`,
       # on a throwaway cluster of the bundled PostgreSQL (never the service
@@ -241,9 +286,14 @@ jobs:
       # first on the PATH; DRILL_REQUIRE_PG_DUMP=1 makes the drill refuse any
       # other before it compares a dump.
       - name: Migration runner drill
+        if: steps.drill-scope.outputs.run == 'true'
         env:
           DRILL_REQUIRE_PG_DUMP: '1'
         run: npm run drill:migrations
+
+      - name: Stop the throwaway PostgreSQL server
+        if: always()
+        run: npm run -s test:disposable -- stop --dir "$RUNNER_TEMP/ci-postgres" || true
 
   docker:
     # The server option (docker compose) builds this image, and nothing else
@@ -255,7 +305,7 @@ jobs:
     if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.scope == 'full' || inputs.scope == 'docker' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -293,12 +343,12 @@ jobs:
       AI_PROVIDER: claude_code
       CLAUDE_CODE_BIN: applypack-ci-no-such-binary
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -377,6 +427,12 @@ jobs:
           done
           npm run stop
           npm run backup -- --verify "$(ls "$APPLYPACK_DATA_DIR"/snapshots/*.jcbk | head -1)"
+
+          # Release acceptance (docs/qa/first-run-no-ai.md), the same drill on this
+          # system, on a cluster of its own that the harness makes and deletes. Never
+          # `npm run db`: on a runner that holds no install it takes 5434, the port
+          # every guard refuses.
+          npx tsx src/scripts/disposable-db.ts run -- node dist/scripts/first-run-drill.js
           cat "$RUN_ROOT/start.log"
           node -e "
             const fs = require('node:fs'), path = require('node:path');

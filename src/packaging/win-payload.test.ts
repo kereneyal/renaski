@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +9,7 @@ import { forbiddenPath } from './rules';
 import { syntheticPe, syntheticVersion } from './win-fixtures';
 import { planWinPrune, unresolvedImports } from './win-postgres';
 import { WinPayloadError, addMsvcRuntime, appImportProblems } from './win-postgres-io';
-import { parseWindowsRecord, runtimeFileProblems, runtimeProblems } from './win-record';
+import { parseWindowsRecord } from './win-record';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -42,16 +41,22 @@ test('pruning follows the import tables: a module that cannot load goes with its
   const plan = planWinPrune({
     bin: [
       { path: 'bin/postgres.exe', imports: ['libssl.dll', 'msvcp140.dll'] }, { path: 'bin/initdb.exe', imports: ['libpq.dll'] }, { path: 'bin/pg_ctl.exe', imports: [] },
-      { path: 'bin/libpq.dll', imports: ['libssl.dll'] }, { path: 'bin/libssl.dll', imports: [] }, { path: 'bin/libxslt.dll', imports: [] }, { path: 'bin/wx.dll', imports: [] },
+      { path: 'bin/libpq.dll', imports: ['libssl.dll'] }, { path: 'bin/libssl.dll', imports: [] }, { path: 'bin/libzstd.dll', imports: [] }, { path: 'bin/libxslt.dll', imports: [] }, { path: 'bin/wx.dll', imports: [] },
     ],
-    lib: [{ path: 'lib/plperl.dll', imports: ['postgres.exe', 'perl538.dll'] }, { path: 'lib/pgxml.dll', imports: ['postgres.exe', 'libxslt.dll'] }, { path: 'lib/libpq.dll', imports: [] }],
+    lib: [{ path: 'lib/plperl.dll', imports: ['postgres.exe', 'perl538.dll'] }, { path: 'lib/pg_trgm.dll', imports: ['postgres.exe', 'libzstd.dll'] }, { path: 'lib/pgxml.dll', imports: ['postgres.exe', 'libxslt.dll'] }, { path: 'lib/libpq.dll', imports: [] }],
     libOther: ['iconv.lib'],
     controls: [{ name: 'plperl.control', text: "module_pathname = '$libdir/plperl'" }, { name: 'xml2.control', text: "module_pathname = '$libdir/pgxml'" }],
     extensionFiles: ['plperl.control', 'plperl--1.0.sql', 'xml2.control', 'xml2--1.1.sql'],
     catalogs: ['tr/LC_MESSAGES/postgres-16.mo'],
     supplied: new Set(['msvcp140.dll']),
   });
-  assert.deepEqual(plan.remove, ['bin/wx.dll', 'lib/iconv.lib', 'lib/libpq.dll', 'lib/plperl.dll', 'share/extension/plperl--1.0.sql', 'share/extension/plperl.control', 'share/locale/tr/LC_MESSAGES/postgres-16.mo']);
+  // A module that loads keeps what it asks for (pg_trgm, libzstd); xml2 (pgxml) is one Renaski never uses, so it goes
+  // with its extension and libxslt, which nothing else asks for, goes with it.
+  assert.deepEqual(plan.remove, [
+    'bin/libxslt.dll', 'bin/wx.dll', 'lib/iconv.lib', 'lib/libpq.dll', 'lib/pgxml.dll', 'lib/plperl.dll',
+    'share/extension/plperl--1.0.sql', 'share/extension/plperl.control', 'share/extension/xml2--1.1.sql', 'share/extension/xml2.control',
+    'share/locale/tr/LC_MESSAGES/postgres-16.mo',
+  ]);
   assert.deepEqual(plan.unloadable, [{ path: 'lib/plperl.dll', missing: 'perl538.dll' }]);
 });
 
@@ -75,28 +80,13 @@ test('an unpacked app: a missing DLL, another architecture and a false .dll are 
   assert.throws(() => appImportProblems(app, native), WinPayloadError);
 });
 
-test('the Microsoft runtime stays out until the licence is on record, and then only the recorded bytes get in', (t) => {
-  assert.ok(runtimeProblems(record).some((p) => /licensed Visual Studio users/.test(p)), 'today it is blocked');
+test('the local DLL route is closed: no runtime file is copied, whatever the record says', (t) => {
   const native = folder(t);
   fs.mkdirSync(path.join(native, 'bin'));
   const from = folder(t);
-  assert.throws(() => addMsvcRuntime(native, record, from), /licensed Visual Studio users/);
-
-  const file = syntheticPe(['kernel32.dll'], { signed: true });
-  const sha256 = createHash('sha256').update(file).digest('hex');
-  const allowed = structuredClone(record);
-  allowed.msvcRuntime.redistribution.ownerLicence = { edition: 'synthetic edition', declared: '2000-01-01' };
-  allowed.msvcRuntime.redistribution.notice = 'synthetic notice';
-  allowed.msvcRuntime.files = [{ ...allowed.msvcRuntime.files[1]!, sha256 }];
-  assert.throws(() => addMsvcRuntime(native, allowed, from), /is missing/);
   fs.writeFileSync(path.join(from, 'vcruntime140.dll'), syntheticPe(['user32.dll'], { signed: true }));
-  assert.throws(() => addMsvcRuntime(native, allowed, from), /is not the recorded/);
-  assert.deepEqual(fs.readdirSync(path.join(native, 'bin')), []);
-  fs.writeFileSync(path.join(from, 'vcruntime140.dll'), file);
-  addMsvcRuntime(native, allowed, from);
-  assert.deepEqual(fs.readFileSync(path.join(native, 'bin', 'vcruntime140.dll')), file);
-  assert.match(runtimeFileProblems(allowed, [{ name: 'vcruntime140.dll', sha256, machine: 'x64', signed: false }]).join(), /not a signed x64/);
-  assert.match(runtimeFileProblems(allowed, [{ name: 'vcruntime140.dll', sha256, machine: 'x64', signed: true }, { name: 'ucrtbase.dll', sha256, machine: 'x64', signed: true }]).join(), /not a recorded runtime file/);
+  assert.throws(() => addMsvcRuntime(native, record, from), /DLL route is closed/);
+  assert.deepEqual(fs.readdirSync(path.join(native, 'bin')), [], 'nothing copied');
 });
 
 test('SQL: the Windows bundle’s own scripts pass, and nothing else does', () => {

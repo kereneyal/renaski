@@ -1,4 +1,5 @@
 /** @jsxImportSource hono/jsx */
+import { PlaceUnverifiedTag } from './place-unverified-tag';
 import { pointsOf, type FitBreakdown } from '../../fit/weighted';
 import type { LinkedClaim } from '../../fit/store';
 import type { FC, PropsWithChildren } from 'hono/jsx';
@@ -60,6 +61,8 @@ import { NOT_A_POSTING_FLAG } from '../../datasets/posting-file';
 import { NO_PROFILE_STACK_FLAG, NO_STACK_FIT_CAP } from '../../profile-guards';
 import type { CompanyCompSummary } from '../../compensation/model';
 import { CompSummaryCard } from './compensation';
+import { editedFields, readManualEdits, scorePending } from '../../jobs/manual-edits';
+import { formatList } from '../../i18n/format';
 
 interface JobDetail {
   id: number;
@@ -123,6 +126,8 @@ interface JobDetail {
   // F3 (ADR 0018): the same posting seen at another company's source.
   crossListedOf: CrossListedJob | null;
   crossListings: CrossListedJob[];
+  /** ADR 1076: the person's corrections (jobs/manual-edits.ts). */
+  manualEdits: unknown;
 }
 
 export interface MuteState {
@@ -164,6 +169,8 @@ export interface JobDetailProps {
   appliedResumePicker: { resumes: { id: number; name: string }[]; suggestedId: number | null; packValue: string | null };
   /** Every search that has scored this posting, best first. */
   profileScores: ProfileScore[];
+  /** Where each running search looks, to say when this posting's place is unverified (ADR 1078). */
+  searchAreas?: { countries: string[]; regions: string[]; residence: string | null }[];
   applicationTrackingEnabled: boolean;
   /** Configured funnel stages in order (ADR 0025). */
   pipelineStages: StageDef[];
@@ -214,6 +221,7 @@ export const JobDetailPage: FC<JobDetailProps> = ({
   job,
   appliedResumePicker,
   profileScores,
+  searchAreas = [],
   applicationTrackingEnabled,
   pipelineStages,
   verification,
@@ -245,7 +253,7 @@ export const JobDetailPage: FC<JobDetailProps> = ({
   >
     {/* One solid button a tab: the comparison and the letter bring their own
         ("Tailor resume", "Copy letter"), so the header's steps back on those. */}
-    <PageHeaderBlock job={job} primary={tab === 'posting' || tab === 'verify'} />
+    <PageHeaderBlock job={job} searchAreas={searchAreas} primary={tab === 'posting' || tab === 'verify'} />
     <Flash flash={flash}>
       {flash?.tailor && (
         <Button href={flash.tailor} size="sm">
@@ -598,6 +606,8 @@ const ClassifierCard: FC<{ job: JobDetail; scores: ProfileScore[]; tab: JobTab }
     flags.length > 0 ||
     Boolean(job.summary) ||
     job.priorityRulesApplied.length > 0;
+  // ADR 1076: a verdict written before the person corrected the job is shown as such, never as current.
+  const stale = (scored || job.fitScore != null) && scorePending(readManualEdits(job.manualEdits));
   // The code may have found the place open where the summary says it is not (#605): its own reading goes beside it.
   const openThrough = scores.find((s) => s.summary === job.summary)?.openThrough ?? null;
   return (
@@ -615,8 +625,13 @@ const ClassifierCard: FC<{ job: JobDetail; scores: ProfileScore[]; tab: JobTab }
           {t('job.notAPosting')}
         </Notice>
       )}
+      {stale && (
+        <Notice tone="warn" class="mb-3" role="status">
+          {t('jobEdit.scorePendingNotice')}
+        </Notice>
+      )}
       {scored ? (
-        <>
+        <div class={stale ? 'border-s-2 border-warn ps-3' : undefined} data-stale={stale ? '1' : undefined}>
           {/* What the classifier wrote stays as it wrote it; the technologies and the user's own rules are data. */}
           {job.summary && (
             <div class="mb-3">
@@ -638,7 +653,7 @@ const ClassifierCard: FC<{ job: JobDetail; scores: ProfileScore[]; tab: JobTab }
             claims={scores[0]?.fitClaims ?? new Map()}
           />
           <ProfileScoreRow scores={scores} />
-        </>
+        </div>
       ) : (
         !notAPosting && <p class="text-sm text-ink-muted">{t('job.notScoredYetReClassify')}</p>
       )}
@@ -847,7 +862,21 @@ const CrossListingNotice: FC<{ job: JobDetail }> = ({ job }) => {
   );
 };
 
-const PageHeaderBlock: FC<{ job: JobDetail; primary: boolean }> = ({ job, primary }) => (
+/** The fields the person corrected (ADR 1076), named, with the way back to them. */
+const CorrectedLine: FC<{ job: JobDetail }> = ({ job }) => {
+  const fields = editedFields(readManualEdits(job.manualEdits));
+  if (fields.length === 0) return null;
+  return (
+    <p data-ui="hint" class="mt-2 text-meta text-ink-faint">
+      {t('jobEdit.correctedLine', { fields: formatList(fields.map((f) => t(`jobEdit.field.${f}`))) })}{' '}
+      <a href={`/jobs/${job.id}/edit`} class="text-accent hover:underline">
+        {t('jobEdit.review')}
+      </a>
+    </p>
+  );
+};
+
+const PageHeaderBlock: FC<{ job: JobDetail; primary: boolean; searchAreas: NonNullable<JobDetailProps['searchAreas']> }> = ({ job, primary, searchAreas }) => (
   <header class="mb-5 shrink-0">
     <a
       href="/jobs"
@@ -899,9 +928,10 @@ const PageHeaderBlock: FC<{ job: JobDetail; primary: boolean }> = ({ job, primar
         {job.company.atsType === 'ADZUNA' && <AdzunaLabel market={job.company.atsToken} class="mt-1" />}
         {job.company.atsType === 'FRANCETRAVAIL' && <FranceTravailLine updatedAt={job.sourceUpdatedAt} class="mt-1" />}
         <PlaceChips job={job} />
+        <PlaceUnverifiedTag job={job} searches={searchAreas} long />
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-3">
-        <FitBadge score={job.fitScore} worded />
+        <FitBadge score={job.fitScore} worded stale={scorePending(readManualEdits(job.manualEdits))} />
         <StatusBadge status={job.status} />
         {/* A whole board listing no longer carries it, or a check found it gone (TASKS S13, ADR 0016). */}
         {job.liveness === 'expired' && (
@@ -909,6 +939,9 @@ const PageHeaderBlock: FC<{ job: JobDetail; primary: boolean }> = ({ job, primar
             <Badge tone="warn">{t('job.closed')}</Badge>
           </span>
         )}
+        <Button href={`/jobs/${job.id}/edit`} size="sm" variant="secondary">
+          {t('jobEdit.button')}
+        </Button>
         {safeHref(job.url) && (
           <Button href={safeHref(job.url)!} target="_blank" rel="noopener" size="sm" variant={primary ? 'primary' : 'secondary'}>
             {t('job.openPosting')}
@@ -916,6 +949,7 @@ const PageHeaderBlock: FC<{ job: JobDetail; primary: boolean }> = ({ job, primar
         )}
       </div>
     </div>
+    <CorrectedLine job={job} />
   </header>
 );
 

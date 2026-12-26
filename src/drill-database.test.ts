@@ -136,7 +136,7 @@ describe('drillDatabaseVerdict (ADR 1070)', () => {
 describe('every drill that opens the database imports the guard first (ADR 1070)', () => {
   const dir = path.join(__dirname, 'scripts');
   // These start a throwaway cluster of their own and never import config.ts or db.ts.
-  const OWN_CLUSTER = new Set(['migration-drill.ts', 'desktop-access-drill.ts', 'sealed-drill.ts']);
+  const OWN_CLUSTER = new Set(['migration-drill.ts', 'desktop-access-drill.ts', 'sealed-drill.ts', 'unicode-path-drill.ts']);
   const OPENS_DATABASE = /from '\.\.\/(config|db)'|from '@prisma\/client'/;
   const drills = readdirSync(dir).filter((f) => f.endsWith('-drill.ts'));
 

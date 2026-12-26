@@ -1,0 +1,1 @@
+Renaski application icon for Windows. Renaski.ico, the Windows application icon, holds the same pictures as the Renaski application icon (Renaski.icns), unchanged: it is made from that file by code and holds nothing else. The owner's rights notice for the Renaski application icon (app-icon-rights.txt) applies to Renaski.ico in the same terms. This notice covers Renaski.ico only.

@@ -108,3 +108,12 @@ test('the SpeakApp addresses: the inbox under Interviews, OAuth and its callback
   assert.match(route, /speakAppRoute\.route\(INBOX, reviewRoute\)/);
   assert.match(route, /speakAppRoute\.route\(CONNECTION, reviewRoute\)/);
 });
+
+test('new jobs nobody has reviewed are a step, not "nothing needs you" (Windows acceptance)', () => {
+  const r = recommend({ ...quiet, unreviewed: 3 });
+  assert.equal(r.kind, 'review');
+  assert.equal(r.href, '/jobs?view=unreviewed');
+  assert.equal(r.count, 3);
+  // A strong scored match still comes first, and a stalled application after.
+  assert.equal(recommend({ ...all, overdue: undefined, unreviewed: 3 } as never).kind === 'review', false);
+});

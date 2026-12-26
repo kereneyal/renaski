@@ -1,0 +1,144 @@
+name: Windows GNU libraries from source
+
+# Builds the two LGPL libraries of the Windows Postgres bundle (libiconv-2.dll,
+# libintl-9.dll) from GNU's signed release tarballs with a pinned toolchain (a
+# Debian image by digest, packages at exact versions from a dated snapshot),
+# twice on separate runners, and holds the builds to each other and to the
+# digests third-party/windows/record.json records. Then it starts the real
+# Postgres with them in place of EDB's copies (the Unicode drill). It makes no
+# installer; its artifact is for review and for the packaging run, never for
+# distribution. A pull request starts it only when the build itself changes.
+# Public snapshot: reference only. The binary-artifact workflow runs in the canonical repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ false }}
+    name: build ${{ matrix.copy }} (mingw-w64 UCRT, pinned)
+    runs-on: ubuntu-24.04
+    # Ubuntu 24.04 has no UCRT mingw-w64 packages; Debian 13 does, with binutils 2.44, the linker EDB's copies name.
+    container: debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        # Only the packaging run sets mode (a called workflow sees the caller's event_name). A missing boolean input
+        # would compare equal to false, so the switch is a string.
+        copy: ${{ fromJSON(inputs.mode == 'package' && '["a"]' || '["a","b"]') }}
+    steps:
+      - name: Toolchain, at the recorded versions, from a dated Debian snapshot
+        run: |
+          rm -f /etc/apt/sources.list.d/*
+          # apt checks the snapshot's signed Release file against the image's Debian keyring.
+          # The image carries security updates, so the snapshot's security and updates suites come too.
+          {
+            echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261224T000000Z trixie main'
+            echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20261224T000000Z trixie-updates main'
+            echo 'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20261224T000000Z trixie-security main'
+          } > /etc/apt/sources.list
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ca-certificates curl gpg make gcc libc6-dev python3 \
+            gcc-mingw-w64-ucrt64=14.2.0-19+27+b1 gcc-mingw-w64-base=14.2.0-19+27+b1 binutils-mingw-w64-ucrt64=2.44-3+12+b1 \
+            mingw-w64-ucrt64-dev=12.0.0-5 mingw-w64-common=12.0.0-5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cached build (packaging run only)
+        id: cache
+        if: inputs.mode == 'package'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /tmp/gnu-dlls
+          key: gnu-dlls-${{ hashFiles('desktop/scripts/build-gnu-dlls.sh', 'third-party/windows/record.json') }}
+      - name: Build from the GNU tarballs
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rm -rf /tmp/gnu-dlls && bash desktop/scripts/build-gnu-dlls.sh /tmp/gnu-dlls
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gnu-dlls-${{ matrix.copy }}
+          path: /tmp/gnu-dlls
+          retention-days: 7
+
+  compare:
+    if: ${{ false }}
+    name: the builds against each other and the record
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: gnu-dlls-*
+          path: ${{ runner.temp }}/builds
+      - name: Byte for byte, then the recorded digests
+        working-directory: ${{ runner.temp }}/builds
+        run: |
+          if [ -d gnu-dlls-b ]; then
+            for f in libiconv-2.dll libintl-9.dll; do
+              cmp "gnu-dlls-a/$f" "gnu-dlls-b/$f" || { echo "::error::the two clean builds of $f differ"; exit 1; }
+            done
+            echo "two independent clean builds are byte-identical"
+          fi
+          sha256sum gnu-dlls-a/libiconv-2.dll gnu-dlls-a/libintl-9.dll
+          python3 -I - "$GITHUB_WORKSPACE/third-party/windows/record.json" <<'PY'
+          import hashlib, json, sys
+          bad = 0
+          for f in json.load(open(sys.argv[1]))['gnuLibraries']['files']:
+              have = hashlib.sha256(open('gnu-dlls-a/' + f['name'], 'rb').read()).hexdigest()
+              if f['sha256'] is None:
+                  print(f"::warning::{f['name']}: no digest recorded yet; this build is {have}. No package can be made until a reviewed change records it.")
+              elif f['sha256'] != have:
+                  print(f"::error::{f['name']} is {have}; the record says {f['sha256']}"); bad = 1
+              else:
+                  print(f"{f['name']} matches the record ({have})")
+          sys.exit(bad)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gnu-dlls
+          path: ${{ runner.temp }}/builds/gnu-dlls-a
+          retention-days: 7
+
+  postgres:
+    name: the real Postgres with them in place
+    needs: compare
+    if: ${{ false }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gnu-dlls
+          path: ${{ runner.temp }}/gnu-dlls
+      - name: Put them in place of EDB's copies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path $env:RUNNER_TEMP 'gnu-dlls'
+          $bin = 'node_modules/@embedded-postgres/windows-x64/native/bin'
+          foreach ($line in Get-Content (Join-Path $src 'SHA256SUMS')) {
+            $sha, $name = $line -split '\s+', 2
+            $file = Join-Path $src $name
+            if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $sha) { throw "$name does not match SHA256SUMS" }
+            $old = (Get-FileHash (Join-Path $bin $name) -Algorithm SHA256).Hash.ToLower()
+            Copy-Item $file (Join-Path $bin $name) -Force
+            "replaced $name (EDB's $old) with the build from source $sha"
+          }
+      - name: The Unicode drill with the libraries built from source
+        run: |
+          npm run build
+          npm run drill:unicode-paths

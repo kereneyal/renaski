@@ -27,6 +27,9 @@ on:
       - src/sbom/win-*
       - src/scripts/desktop-build-win.ts
       - src/scripts/sealed-drill.ts
+      - src/scripts/unicode-path-drill.ts
+      - src/local/postgres.ts
+      - src/local/pg-paths*
 
 permissions:
   contents: read
@@ -41,10 +44,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -55,8 +58,10 @@ jobs:
       - run: npm run lint:types
       - run: npm run typecheck --prefix desktop
       - name: Windows tests
-        run: npx tsx --test src/secrets/seal.test.ts src/secrets/master-key.test.ts src/desktop-shell/key-file.test.ts src/packaging/win-payload.test.ts src/sbom/win-inventory.test.ts src/cli-command.test.ts src/release-source.test.ts
+        run: npx tsx --test src/secrets/seal.test.ts src/secrets/master-key.test.ts src/desktop-shell/key-file.test.ts src/packaging/win-payload.test.ts src/sbom/win-inventory.test.ts src/cli-command.test.ts src/release-source.test.ts src/local/pg-paths.test.ts
       - name: Sealed profile with the real launcher and Postgres
         run: |
           npm run build
           npm run drill:sealed
+      - name: The built-in Postgres under Unicode folder names (short paths, and a folder with none)
+        run: npm run drill:unicode-paths

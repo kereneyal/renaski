@@ -308,7 +308,7 @@ export async function runScheduledDiscoveryTick(
     }
 
     try {
-      const run = await runDiscovery(sched.profileId);
+      const run = await runDiscovery(sched.profileId, { trigger: 'scheduled' });
       await buildAndSaveDiscoverDigest(sched.profileId, {
         runId: run.id,
         slotKey: evalRes.slotKey,

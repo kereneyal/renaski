@@ -130,8 +130,8 @@ SmartRecruiters, Recruitee, or their own careers page. What works today:
 
 - **Greenhouse, Lever, Ashby, SmartRecruiters, and Recruitee boards** of
   Israeli companies are curated in the `il-product` starter pack
-  (`src/starter-packs/catalog.json`, expanded in ADR 1065 to 98 verified
-  public boards) and can also be added one at a time on `/companies` or
+  (`src/starter-packs/catalog.json`, expanded in ADR 1065 and by the board check of
+  2026-12-24 to 143 public boards, and after the catalog check of the same day 84) and can also be added one at a time on `/companies` or
   queried deterministically from `/discover` (`src/discover/runner.ts`).
 - **Comeet** (`src/discover/comeet.ts`, ADR 0005 addendum 2026-11-30 and
   ADR 1065) is implemented as an isolated public careers-widget adapter for
@@ -141,12 +141,25 @@ SmartRecruiters, Recruitee, or their own careers page. What works today:
   (`uid::token`) published on an employer's public career page, uses bounded
   retries/timeouts (`fetchWithRetry`), and remains **disabled by default**
   unless explicitly enabled after per-board provenance verification.
+  Its pilot allowlist holds 12 Israeli employers since 2026-12-24
+  (`docs/source-catalog/comeet-check-2026-12-24.md`).
   A Comeet-hosted careers page can also be watched as `CAREER_PAGE` or
   `BROWSER_PAGE`.
 - **Techmap** (`mluggy/techmap`, ODbL v1.0) is excluded from MVP and is never
   bundled or fetched in production.
 - **Pasting** a posting from any site, or saving it into a folder of
   postings, always works.
+
+## Adding a starter-pack board
+
+A board joins a pack (`src/starter-packs/catalog.json`) only when
+`npm run board:check -- <candidates.json> --out <dir>` calls it verified: it
+lists open postings, the vendor names it after the company (or, on Ashby and
+Lever, most postings name it), and at least one posting is placed in the
+pack's country. The check reads each public ATS API one request at a time,
+1.2 s apart, and touches no database. Its report is committed under
+`docs/source-catalog/`, with the candidates that failed; nothing unverified is
+added, and no slug is guessed into the catalog.
 
 ## Adding a source
 

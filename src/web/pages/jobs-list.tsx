@@ -1,4 +1,5 @@
 /** @jsxImportSource hono/jsx */
+import { readManualEdits, scorePending } from '../../jobs/manual-edits';
 import type { FC, PropsWithChildren } from 'hono/jsx';
 import type { JobStatus } from '../../generated/prisma/client';
 import { newSearchHref } from '../../saved-searches/model';
@@ -32,6 +33,7 @@ import type { FlashMessage } from '../flash';
 import { formatUsdPerYear } from '../../currency';
 import type { WorkplaceCode } from '../../location';
 import { placeLine } from '../place-line';
+import { PlaceUnverifiedTag } from './place-unverified-tag';
 import { techLabels } from '../tech-label';
 import type { ShortlistEntry } from '../jobs-shortlist';
 import type { HideBelow } from '../table-hide';
@@ -57,6 +59,8 @@ import { showProfileSelection } from '../opportunity-view';
 
 interface JobRow {
   id: number;
+  /** ADR 1076: the person's corrections; a score older than one reads as outdated. */
+  manualEdits?: unknown;
   title: string;
   url: string;
   location: string;
@@ -100,6 +104,8 @@ export interface JobsListProps {
   profiles: { id: number; name: string }[];
   /** The places the running searches hunt in — a row names them before the rest. */
   searchPlaces: string[];
+  /** Where each running search looks, to mark a posting whose place is unverified (ADR 1078). */
+  searchAreas: { countries: string[]; regions: string[]; residence: string | null }[];
   /** True when the primary profile is blank — classification is idling (issue #50). */
   blankProfileBanner?: boolean;
   /** Stored postings of muted companies the list leaves out (ADR 0056); 0 when shown or none. */
@@ -202,6 +208,7 @@ export const JobsListPage: FC<JobsListProps> = ({
   unscored,
   unreviewedCount,
   searchPlaces,
+  searchAreas,
   shortlist,
   flash,
   sourceName,
@@ -571,12 +578,14 @@ export const JobsListPage: FC<JobsListProps> = ({
                         <div class="truncate" title={place.title} translate={place.asPosted ? 'no' : undefined}>
                           {place.text}
                         </div>
+                        <PlaceUnverifiedTag job={j} searches={searchAreas} />
                       </Td>
                       <Td class="whitespace-nowrap">
                         <FitBadge
                           score={
                             typeof filters.profile === 'number' ? (j.scores?.[0]?.fitScore ?? null) : j.fitScore
                           }
+                          stale={scorePending(readManualEdits(j.manualEdits))}
                         />
                       </Td>
                       <Td

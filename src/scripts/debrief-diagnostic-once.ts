@@ -17,7 +17,7 @@ import { checkDiagnostic, partialCapture, writePrivateFile, wipePrivateFile } fr
 /*
  * ONE paid debrief request, with the partial reply of a cut-off kept in a private file (hand-run, never CI).
  *
- *   DEBRIEF_DIAGNOSTIC_CONFIRM=one-paid-call npm run debrief:diagnostic -- --round 2 --transcript /path/deel.txt [--out DIR]
+ *   DEBRIEF_DIAGNOSTIC_CONFIRM=one-paid-call npm run debrief:diagnostic -- --round 2 --transcript /path/sample-transcript.txt [--out DIR]
  *   npm run debrief:diagnostic -- --wipe /path/to/capture
  *
  * Strict single attempt, engine pinned to anthropic_api, thinking off. No retry, failover or recovery, and the

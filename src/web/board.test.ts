@@ -83,9 +83,9 @@ describe('jobs board bulk moves & deduplication logic', () => {
 
   it('deduplicates multi-location remote listings for the same employer and title', () => {
     const rows = [
-      { id: 101, title: 'Senior Data Engineer', employer: 'Deel', company: { name: 'Deel', atsType: 'IMPORT' }, fitScore: 85, pipelineStage: null, _count: { crossListings: 0 } },
-      { id: 102, title: 'Senior Data Engineer', employer: 'Deel', company: { name: 'Deel', atsType: 'IMPORT' }, fitScore: 85, pipelineStage: null, _count: { crossListings: 0 } },
-      { id: 103, title: 'Senior Data Engineer', employer: 'Deel', company: { name: 'Deel', atsType: 'IMPORT' }, fitScore: 85, pipelineStage: null, _count: { crossListings: 0 } },
+      { id: 101, title: 'Senior Data Engineer', employer: 'Northstar Data', company: { name: 'Northstar Data', atsType: 'IMPORT' }, fitScore: 85, pipelineStage: null, _count: { crossListings: 0 } },
+      { id: 102, title: 'Senior Data Engineer', employer: 'Northstar Data', company: { name: 'Northstar Data', atsType: 'IMPORT' }, fitScore: 85, pipelineStage: null, _count: { crossListings: 0 } },
+      { id: 103, title: 'Senior Data Engineer', employer: 'Northstar Data', company: { name: 'Northstar Data', atsType: 'IMPORT' }, fitScore: 85, pipelineStage: null, _count: { crossListings: 0 } },
       { id: 104, title: 'Director of Product Management', employer: 'Wikimedia', company: { name: 'Wikimedia', atsType: 'GREENHOUSE' }, fitScore: 92, pipelineStage: null, _count: { crossListings: 1 } },
     ];
 
@@ -113,7 +113,7 @@ describe('jobs board bulk moves & deduplication logic', () => {
     }
 
     assert.equal(dedupedCards.length, 2);
-    // Deel Senior Data Engineer collapsed from 3 rows into 1 card with copies = 2 and groupedIds = [101, 102, 103]
+    // Northstar Data Senior Data Engineer collapsed from 3 rows into 1 card with copies = 2 and groupedIds = [101, 102, 103]
     assert.equal(dedupedCards[0]?.title, 'Senior Data Engineer');
     assert.equal(dedupedCards[0]?.copies, 2);
     assert.deepEqual(dedupedCards[0]?.groupedIds, [101, 102, 103]);
