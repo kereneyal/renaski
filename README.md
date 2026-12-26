@@ -40,7 +40,7 @@ You can begin without an AI provider. When you want deeper analysis or help with
 
 ### Find opportunities worth your time
 
-Define the roles, locations and working arrangements you are looking for. Search supported company career boards, public job APIs, feeds and selected aggregators, or bring in a posting yourself.
+Define the roles, locations and working arrangements you are looking for. Renaski supports 33 kinds of job sources, including company career boards, public job APIs, feeds and aggregators. You can also bring in a posting yourself.
 
 Renaski normalizes postings, handles duplicates and keeps the source visible. Deterministic filtering can narrow a search before you decide whether to request AI analysis. Partial source failures are reported; an unavailable source is different from a search with no results.
 
