@@ -64,9 +64,9 @@ A further FFmpeg replacement experiment has one failed x64 check. It is not part
 
 Release candidates now fail closed unless their packaged manifest names the `release` channel. The signed-app drill takes its profile from an isolated synthetic home and blocks external links. The desktop icon is bound to the approved Quantum Sphinx digest.
 
-The v2.63.12 images for arm64 and x64 are signed, notarized and stapled. The artifact-set tool binds the final stapled images to Apple's accepted submissions and the measured signed images. The arm64 image passed a clean-account install and relaunch check; the x64 image passed native install and relaunch on physical Intel hardware.
+The v2.64.0 images for arm64 and x64 are signed, notarized and stapled. The artifact-set tool binds the final stapled images to Apple's accepted submissions and the measured signed images. The arm64 image passed a clean-account install and relaunch check; the x64 image passed native install, relaunch and an upgrade from v2.63.12 on physical Intel hardware.
 
-The images were published on 2026-12-16 as the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12), under an owner authorization for that release only.
+The images were published on 2026-12-27 as the [v2.64.0 release](https://github.com/kereneyal/renaski/releases/tag/v2.64.0), under an owner authorization for that release only (D-040). The [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12), published on 2026-12-16, stays available.
 
 ## Binary release
 

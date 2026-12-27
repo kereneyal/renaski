@@ -22,7 +22,7 @@ The source installation has been exercised on GitHub-hosted Windows x64 runners 
 
 ## Is there a Mac application?
 
-Yes, for macOS on Apple silicon and Intel: see the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12). The images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image was installed and launched on a physical Intel Mac. On Windows and Linux, use the source installation.
+Yes, for macOS on Apple silicon and Intel: see the [v2.64.0 release](https://github.com/kereneyal/renaski/releases/tag/v2.64.0). The images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image was installed, launched and upgraded from v2.63.12 on a physical Intel Mac. On Windows and Linux, use the source installation.
 
 ## Where is my data stored?
 

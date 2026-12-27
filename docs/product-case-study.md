@@ -169,7 +169,7 @@ At the inspected baseline:
 - the desktop pipeline can prepare architecture-specific artifacts, bind evidence to exact inputs and run an explicit Developer ID release-candidate signing path;
 - the release tooling fails closed when required evidence does not match.
 
-The project does not yet prove public adoption, job-search outcomes or production readiness. The v2.63.12 macOS images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image ran on physical Intel hardware. They are published as the [v2.63.12 release](https://github.com/kereneyal/renaski/releases/tag/v2.63.12).
+The project does not yet prove public adoption, job-search outcomes or production readiness. The v2.64.0 macOS images are signed, notarized and stapled. The arm64 image passed a clean-account installation check, and the x64 image ran on physical Intel hardware. They are published as the [v2.64.0 release](https://github.com/kereneyal/renaski/releases/tag/v2.64.0).
 
 ## What failed and what I learned
 

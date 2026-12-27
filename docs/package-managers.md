@@ -12,7 +12,7 @@
 
 macOS distribution uses the owner-maintained Homebrew Tap ([`kereneyal/homebrew-tap`](https://github.com/kereneyal/homebrew-tap)) backed by [packaging/homebrew/Casks/renaski.rb](../packaging/homebrew/Casks/renaski.rb).
 
-- **Architectures:** Apple Silicon (`arm64`) and Intel (`x64`), verified against the signed and Apple-notarized DMGs in `v2.63.12`.
+- **Architectures:** Apple Silicon (`arm64`) and Intel (`x64`), verified against the signed and Apple-notarized DMGs in `v2.64.0`.
 - **Minimum macOS:** macOS 12 Monterey (`depends_on macos: :monterey`).
 - **Auto-updates:** Disabled in the desktop app (`publish: null`); upgrades use `brew upgrade`.
 
@@ -51,6 +51,6 @@ WinGet manifest templates live in [packaging/winget/templates/](../packaging/win
 
 **WinGet is NOT available yet.** The following blockers must be resolved before submitting to `microsoft/winget-pkgs`:
 
-1. No Windows installer is published on [GitHub Releases](https://github.com/kereneyal/renaski/releases) (`v2.63.12` ships macOS DMGs only).
+1. No Windows installer is published on [GitHub Releases](https://github.com/kereneyal/renaski/releases) (`v2.64.0` ships macOS DMGs only).
 2. Windows signing and final clean-machine acceptance remain pending. Internal test installers are not public releases.
 3. Silent installation (`/S`) intentionally exits with code `3` when Microsoft Visual C++ Runtime (x64) is absent; the `Microsoft.VCRedist.2015+.x64` WinGet dependency flow has not yet been tested end-to-end on Windows 11 x64.
