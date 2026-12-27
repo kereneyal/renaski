@@ -148,7 +148,7 @@ test('lgpl notices: the notices say the FFmpeg is the codec-free build, and neve
   assert.ok(text.includes(codecFreeStatement(v)));
   assert.match(text, /no H\.264, HEVC or AAC decoder, encoder or parser/);
   assert.doesNotMatch(text, /proprietary codecs/);
-  assert.match(lgplNoticeProblems(text.replace(codecFreeStatement(v), ''), cs, v).join('|'), /do not say the FFmpeg library is Electron 45\.6\.1's codec-free build/);
+  assert.match(lgplNoticeProblems(text.replace(codecFreeStatement(v), ''), cs, v).join('|'), /do not say the FFmpeg library is Electron 45\.8\.2's codec-free build/);
   const old = text.replace(codecFreeStatement(v), `The FFmpeg library in this package is the Chromium build of Electron ${v}, with the proprietary codecs (among them H.264 and AAC).`);
   assert.match(lgplNoticeProblems(old, cs, v).join('|'), /describe an FFmpeg with the proprietary codecs/);
   // Without FFmpeg in the package, nothing is said about it.

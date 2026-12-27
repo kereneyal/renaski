@@ -40,6 +40,6 @@ test('patched minimatch retains electron-builder and universal file matching', (
 test('patched semver retains release version handling in electron-builder', () => {
   const semver = builderRequire('semver');
   assert.equal(semver.valid('2.63.12'), '2.63.12');
-  assert.equal(semver.satisfies('45.6.1', '^45.0.0'), true);
+  assert.equal(semver.satisfies('45.8.2', '^45.0.0'), true);
   assert.equal(semver.prerelease('2.63.12-rc.1')[0], 'rc');
 });
