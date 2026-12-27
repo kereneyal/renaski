@@ -1,17 +1,17 @@
 {
   "format": "renaski-windows-record/1",
   "electron": {
-    "version": "45.6.1",
-    "url": "https://github.com/electron/electron/releases/download/v45.6.1/electron-v45.6.1-win32-x64.zip",
-    "zipSha256": "e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d"
+    "version": "45.8.2",
+    "url": "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip",
+    "zipSha256": "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3"
   },
   "ffmpeg": {
-    "url": "https://github.com/electron/electron/releases/download/v45.6.1/ffmpeg-v45.6.1-win32-x64.zip",
-    "zipSha256": "efc62d5b97290331b2edde98c6d818b4d53b645a4274f7e24c640908bf16dfc8",
-    "dllSha256": "7e700613cfdf5df4a610aa46b45f955efb5212c0813278dfd6d2b2cb79241630",
-    "codecs": "Electron's own ffmpeg asset for this release, built without the proprietary codecs; the one inside Electron's main zip (3097600 bytes) has them. The DLL states no version of its own.",
+    "url": "https://github.com/electron/electron/releases/download/v45.8.2/ffmpeg-v45.8.2-win32-x64.zip",
+    "zipSha256": "4b751554d9d914290c8292622df5997cfa8fd5055b63d1704b601bcf051418f1",
+    "dllSha256": "22996d33741bc8eeea2417d739d22b73fe810647303c14b5843196268c8ba4d7",
+    "codecs": "Electron's own ffmpeg asset for this release, built without the proprietary codecs; the one inside Electron's main zip has them. The DLL states no version of its own.",
     "provenance": {
-      "chromium": "156.0.8078.129",
+      "chromium": "156.0.8078.159",
       "commit": "9db86ce5b5b454dfc96c435f9f0723012980c37f",
       "config": {
         "path": "chromium/config/Chromium/win/x64/config.h",
@@ -19,7 +19,7 @@
         "license": "FFMPEG_LICENSE \"LGPL version 2.1 or later\"",
         "decoders": "vorbis, libopus, flac, mp3 and PCM; no H.264, HEVC or AAC decoder"
       },
-      "how": "Reviewed 2026-12-25. The DLL is the one in Electron's own release asset for v45.6.1 (zip and DLL held to the digests above). Electron 45.6.1 is Chromium 156.0.8078.129, whose DEPS pins third_party/ffmpeg at this commit, the source third-party/licenses/index.json and lgpl-sources.json already name for macOS; Electron's patches/ffmpeg and build/args/ffmpeg.gn apply to every platform. The Windows build reads its configuration from the file above at that commit, fetched from chromium.googlesource.com. The DLL itself carries no version string (an MSVC-toolchain build, linker 14.0), so the binding is the release asset, not a string in the file."
+      "how": "Source and asset pins reverified 2026-12-26. The DLL is the one in Electron's own release asset for v45.8.2 (zip and DLL held to the digests above). Electron 45.8.2 is Chromium 156.0.8078.159, whose DEPS pins third_party/ffmpeg at this commit, the source third-party/licenses/index.json and lgpl-sources.json already name for macOS; Electron's patches/ffmpeg and build/args/ffmpeg.gn apply to every platform. The Windows build reads its configuration from the file above at that commit, fetched from chromium.googlesource.com. The DLL itself carries no version string (an MSVC-toolchain build, linker 14.0), so the binding is the release asset, not a string in the file."
     }
   },
   "postgres": {

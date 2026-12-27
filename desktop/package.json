@@ -14,7 +14,7 @@
     "test:dependency-compat": "node --test scripts/dependency-compat.test.cjs"
   },
   "devDependencies": {
-    "electron": "45.6.1",
+    "electron": "45.8.2",
     "electron-builder": "26.18.1",
     "playwright-core": "1.65.0",
     "typescript": "^7.0.2"

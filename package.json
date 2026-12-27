@@ -1,6 +1,6 @@
 {
   "name": "renaski",
-  "version": "2.63.12",
+  "version": "2.64.0",
   "private": true,
   "description": "A private, local-first career navigation system with 33 kinds of job source, evidence-backed applications, Career Master, and controlled interview follow-up.",
   "license": "MIT",
@@ -82,7 +82,7 @@
     "desktop:smoke:win": "node desktop/scripts/smoke-win.mjs",
     "test:changed": "tsx src/scripts/test-changed.ts",
     "test:disposable": "tsx src/scripts/disposable-db.ts",
-    "test:db": "tsx src/scripts/disposable-db.ts run --migrate -- tsx --import ./src/test-isolation-bootstrap.mjs --test --test-concurrency=1 'src/**/*.db.test.ts'",
+    "test:db": "tsx src/scripts/disposable-db.ts test-suites",
     "smoke:disposable": "tsx src/scripts/disposable-db.ts run --migrate -- node dist/scripts/route-smoke.js",
     "package:verify": "tsx src/scripts/package-verify.ts",
     "sbom:payload": "tsx src/scripts/sbom-payload.ts",

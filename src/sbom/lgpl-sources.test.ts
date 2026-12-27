@@ -30,7 +30,7 @@ const goodArgs = 'import("//electron/build/args/all.gn")\nis_component_build = f
 test('the pins file parses, and every digest in it is a sha256', () => {
   assert.equal(pins.ffmpeg.commit.length, 40);
   assert.equal(pins.ffmpeg.treeSha1.length, 40);
-  assert.equal(e.patches.length, 5);
+  assert.equal(e.patches.length, 9);
   assert.equal(e.buildFiles.length, 4);
   assert.match(pins.libiconv.sha256, /^[0-9a-f]{64}$/);
 });
@@ -164,7 +164,7 @@ test('a record that names another build than the pins is refused', () => {
   assert.match(at((r) => (entry(r, 'ffmpeg').version = 'git-2026-01-01-0000000000')), /licence record says FFmpeg git-2026-01-01/);
   assert.match(at((r) => (entry(r, 'ffmpeg').sourceRef = 'another commit')), /source is not commit/);
   assert.match(at((r) => (entry(r, 'ffmpeg').versionEvidence = 'the library says so')), /evidence does not name Chromium/);
-  assert.match(at((r) => (entry(r, 'ffmpeg').correspondingSource = (entry(r, 'ffmpeg').correspondingSource ?? []).map((s) => s.replace('/v45.6.1/', '/v45.5.0/')))), /offers source of Electron 45\.5\.0/);
+  assert.match(at((r) => (entry(r, 'ffmpeg').correspondingSource = (entry(r, 'ffmpeg').correspondingSource ?? []).map((s) => s.replace('/v45.8.2/', '/v45.5.0/')))), /offers source of Electron 45\.5\.0/);
   assert.match(at((r) => (entry(r, 'ffmpeg').correspondingSource = [])), /does not offer the pinned FFmpeg commit/);
   assert.match(at((r) => (r.index.components = r.index.components.filter((c) => c.id !== 'ffmpeg'))), /no FFmpeg entry/);
   assert.match(at((r) => (entry(r, 'libiconv').version = '1.18')), /says libiconv 1\.18, the pins 1\.19/);

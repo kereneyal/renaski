@@ -275,12 +275,12 @@ test('artifact set: every public name is deterministic, carries the version, and
     'Renaski-9.9.9-x64-THIRD_PARTY_NOTICES.txt',
     'Renaski-9.9.9-x64.cdx.json',
     'Renaski-9.9.9-x64.dmg',
-    'ffmpeg-git-2026-08-25-e5441fe421-electron-v45.6.1-source.tar.gz',
+    'ffmpeg-git-2026-08-25-e5441fe421-electron-v45.8.2-source.tar.gz',
     'libiconv-1.19.tar.gz',
     'libiconv-1.19.tar.gz.sig',
   ]);
   // Each name carries a version: the app's, FFmpeg's and Electron's, or libiconv's.
-  for (const n of names('9.9.9')) assert.match(n, /9\.9\.9|e5441fe421-electron-v45\.6\.1|libiconv-1\.19/, n);
+  for (const n of names('9.9.9')) assert.match(n, /9\.9\.9|e5441fe421-electron-v45\.8\.2|libiconv-1\.19/, n);
   for (const n of names('9.9.9')) assert.match(n, /^[A-Za-z0-9][A-Za-z0-9._-]*$/, `${n} is one segment, with no path or host`);
   // The sealed set uses exactly these names everywhere.
   const { input } = sealed();

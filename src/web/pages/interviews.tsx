@@ -3,6 +3,8 @@ import type { FC } from 'hono/jsx';
 import type { InterviewRound, Offer } from '../../generated/prisma/client';
 import { Layout } from '../layout';
 import { Badge, Button, Card, Checkbox, ConfirmAction, Empty, Field, Flash, Input, Notice, PageHeader, SectionTitle, Select, Table, Td, Textarea, Tr, When, Money } from '../ui';
+import type { JobChoice, JobChoiceGroup } from '../interview-job-choices';
+import { laneLabel } from '../board-labels';
 import type { FlashMessage } from '../flash';
 import { formatDate, type Tone } from '../format';
 import { formatDateTime, formatNumber } from '../../i18n/format';
@@ -32,17 +34,29 @@ const OUTCOME_TONE: Record<RoundOutcome, Tone> = { pending: 'info', passed: 'ok'
 const outcomeOf = (s: string): RoundOutcome => ((ROUND_OUTCOMES as readonly string[]).includes(s) ? (s as RoundOutcome) : 'pending');
 const OutcomeBadge: FC<{ outcome: string }> = ({ outcome }) => <Badge tone={OUTCOME_TONE[outcomeOf(outcome)]}>{label('interviews.outcome', outcomeOf(outcome))}</Badge>;
 
-type JobChoice = { id: number; title: string; company: string | null };
 type JobRef = { id: number; title: string; employer: string | null; company: { name: string; atsType: string } };
 
-const JobSelect: FC<{ jobs: JobChoice[]; selected?: number | null }> = ({ jobs, selected }) => (
+const JobOption: FC<{ job: JobChoice; selected?: number | null }> = ({ job, selected }) => (
+  <option value={String(job.id)} selected={selected === job.id} translate="no">
+    {job.company ? `${job.title} · ${job.company}` : job.title}
+  </option>
+);
+
+/** The Jobs board's own jobs, by lane (`interview-job-choices.ts`). */
+const JobSelect: FC<{ groups: JobChoiceGroup[]; selected?: number | null }> = ({ groups, selected }) => (
   <Select name="jobId" required>
     <option value="">{t('interviews.pickJob')}</option>
-    {jobs.map((j) => (
-      <option value={String(j.id)} selected={selected === j.id} translate="no">
-        {j.company ? `${j.title} · ${j.company}` : j.title}
-      </option>
-    ))}
+    {groups.map((g) =>
+      g.lane === null ? (
+        g.jobs.map((j) => <JobOption job={j} selected={selected} />)
+      ) : (
+        <optgroup label={laneLabel(g.lane)}>
+          {g.jobs.map((j) => (
+            <JobOption job={j} selected={selected} />
+          ))}
+        </optgroup>
+      ),
+    )}
   </Select>
 );
 
@@ -56,7 +70,7 @@ const KindSelect: FC<{ value?: string }> = ({ value }) => (
   </Select>
 );
 
-export const InterviewsPage: FC<{ rounds: (InterviewRound & { job: JobRef })[]; jobs: JobChoice[]; preselect: number | null; flash?: FlashMessage | null }> = ({ rounds, jobs, preselect, flash }) => (
+export const InterviewsPage: FC<{ rounds: (InterviewRound & { job: JobRef })[]; jobs: JobChoiceGroup[]; preselect: number | null; flash?: FlashMessage | null }> = ({ rounds, jobs, preselect, flash }) => (
   <Layout title={t('interviews.title')} active="interviews">
     <PageHeader title={t('interviews.title')} help="interview-practice">{t('interviews.intro')}</PageHeader>
     <Flash flash={flash} />
@@ -81,6 +95,16 @@ export const InterviewsPage: FC<{ rounds: (InterviewRound & { job: JobRef })[]; 
               </Td>
               <Td>
                 <OutcomeBadge outcome={r.outcome} />
+                <div class="mt-1">
+                  <ConfirmAction
+                    action={`/interviews/${r.id}/delete`}
+                    label={t('interviews.delete')}
+                    ariaLabel={t('interviews.deleteRound', { name: r.name })}
+                    confirm={t('interviews.deleteConfirm')}
+                    variant="ghost"
+                    size="sm"
+                  />
+                </div>
               </Td>
             </Tr>
           ))}
@@ -91,7 +115,7 @@ export const InterviewsPage: FC<{ rounds: (InterviewRound & { job: JobRef })[]; 
       <SectionTitle>{t('interviews.add')}</SectionTitle>
       <form method="post" action="/interviews" class="grid gap-3 sm:grid-cols-2">
         <Field label={t('interviews.column.job')} class="sm:col-span-2">
-          <JobSelect jobs={jobs} selected={preselect} />
+          <JobSelect groups={jobs} selected={preselect} />
         </Field>
         <Field label={t('interviews.field.name')}>
           <Input name="name" required maxlength={300} dir="auto" />
@@ -507,7 +531,7 @@ export const RoundPage: FC<{ round: InterviewRound & { job: JobRef }; zone: stri
         </div>
       </form>
       <div class="mt-4">
-        <ConfirmAction action={`/interviews/${round.id}/delete`} label={t('interviews.delete')} confirm={t('interviews.deleteConfirm')} variant="ghost" size="sm" />
+        <ConfirmAction action={`/interviews/${round.id}/delete`} label={t('interviews.deleteThisRound')} confirm={t('interviews.deleteConfirm')} yes={t('interviews.delete')} />
       </div>
     </Card>
     <ActionCenter round={round} view={actionCenter} />
@@ -528,10 +552,10 @@ export const RoundPage: FC<{ round: InterviewRound & { job: JobRef }; zone: stri
 
 type OfferRow = Offer & { job: JobRef; company: string | null };
 
-const OfferForm: FC<{ offer?: Offer; jobs: JobChoice[]; jobId: number | null }> = ({ offer, jobs, jobId }) => (
+const OfferForm: FC<{ offer?: Offer; jobs: JobChoiceGroup[]; jobId: number | null }> = ({ offer, jobs, jobId }) => (
   <form method="post" action="/offers" class="grid gap-3 sm:grid-cols-2">
     <Field label={t('interviews.column.job')} class="sm:col-span-2">
-      <JobSelect jobs={jobs} selected={offer?.jobId ?? jobId} />
+      <JobSelect groups={jobs} selected={offer?.jobId ?? jobId} />
     </Field>
     <Field label={t('interviews.offer.baseSalary')}>
       <Input name="baseSalary" inputmode="decimal" value={offer?.baseSalary != null ? String(offer.baseSalary) : ''} maxlength={20} />
@@ -609,7 +633,7 @@ const Deadline: FC<{ days: number | null; at: Date | null }> = ({ days, at }) =>
 
 export const OffersPage: FC<{
   rows: ComparedOffer<OfferRow>[];
-  jobs: JobChoice[];
+  jobs: JobChoiceGroup[];
   editJob: number | null;
   market?: ReadonlyMap<string, CompanyCompSummary>;
   flash?: FlashMessage | null;
