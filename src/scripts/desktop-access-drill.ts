@@ -1,7 +1,8 @@
 // `npm run drill:desktop` (after `npm run build`): the desktop access guard
 // against real processes (ADR 1064, P1-2). It starts the built launcher in
 // desktop mode, as the desktop app will, in throwaway folders with a made-up
-// home and a file secret store, and attacks the dashboard it brings up: no
+// home and the secret store the app uses there (a file store, or on Windows the
+// sealed store, whose key this drill hands over as the app does), and attacks the dashboard it brings up: no
 // cookie, a wrong one, another launch's, a rebinding Host, a foreign Origin, a
 // proxy header, a WebSocket upgrade, another interface. Then it restarts the
 // launch and starts the other profile beside it, checks the token turned over
@@ -18,10 +19,19 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DESKTOP_COOKIE, newDesktopToken } from '../web/desktop-access';
+import { answerKeyRequests } from '../secrets/master-key';
+import { newMasterKey } from '../secrets/seal';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LAUNCHER = path.join(ROOT, 'dist', 'local', 'launcher.js');
 const READY_TIMEOUT_MS = 240_000;
+/**
+ * A Windows desktop process keeps no secret unprotected: desktop mode there refuses any store but the sealed one
+ * (desktop-mode.ts), and its key comes from the app over IPC. Elsewhere the app's file store, as before.
+ */
+const SEALED = process.platform === 'win32';
+/** One protection key per profile, made here and kept in memory, so a restart opens what the first launch sealed. */
+const profileKeys = { development: newMasterKey(), production: newMasterKey() };
 const STOP_TIMEOUT_MS = 120_000;
 
 interface Launch {
@@ -58,7 +68,7 @@ function launch(profile: 'development' | 'production'): Promise<Launch> {
       APPLYPACK_DESKTOP: '1',
       APPLYPACK_DESKTOP_PROFILE: profile,
       APPLYPACK_DATA_DIR: dataDir,
-      APPLYPACK_SECRET_STORE: 'file',
+      APPLYPACK_SECRET_STORE: SEALED ? 'sealed' : 'file',
       APPLYPACK_SNAPSHOTS: '0',
       APPLYPACK_NO_OPEN: '1',
     },
@@ -66,6 +76,7 @@ function launch(profile: 'development' | 'production'): Promise<Launch> {
   });
   child.stdout?.on('data', (chunk: Buffer) => (out += chunk.toString()));
   child.stderr?.on('data', (chunk: Buffer) => (out += chunk.toString()));
+  if (SEALED) answerKeyRequests(child, profileKeys[profile], 'launcher');
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`${profile} did not become ready:\n${out}`)), READY_TIMEOUT_MS);
     child.on('message', (message: { type?: string; url?: string; token?: string }) => {
@@ -73,7 +84,8 @@ function launch(profile: 'development' | 'production'): Promise<Launch> {
       clearTimeout(timer);
       resolve({ child, url: message.url, port: Number(new URL(message.url).port), token: message.token, output: () => out, dataDir });
     });
-    child.on('exit', (code) => {
+    // 'close', not 'exit': it comes once the output pipes are drained, so the launcher's own reason is in the error.
+    child.on('close', (code) => {
       clearTimeout(timer);
       reject(new Error(`${profile} exited (${code}) before it was ready:\n${out}`));
     });
@@ -205,6 +217,8 @@ async function main(): Promise<void> {
 main()
   .catch((err: unknown) => {
     check(`drill ran to the end (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`, false);
+    // The rest of the message is the launcher's own output: what a failed start said.
+    if (err instanceof Error) process.stderr.write(`${err.message}\n`);
   })
   .finally(() => {
     fs.rmSync(sandbox, { recursive: true, force: true });
