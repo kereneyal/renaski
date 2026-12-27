@@ -58,7 +58,7 @@ test('third-party record: the Postgres bundle is bound by its package and the di
   assert.notEqual(pruned.sha256, digest, 'the shipped bundle lacks files the npm package has');
   assert.equal(pruned.files, index.bindings.postgresBundle.dataDigest.files - pruned.removedFiles);
   assert.ok(postgresBundleBound(index, '@embedded-postgres/darwin-x64', '16.16.0-beta.19', pruned.sha256));
-  assert.ok(electronBound(index, '45.6.1'));
+  assert.ok(electronBound(index, '45.8.2'));
   assert.ok(!electronBound(index, '45.5.0'), 'the record moved with the pin: the previous Electron is not it');
   assert.ok(!electronBound(index, '46.0.0'));
 });

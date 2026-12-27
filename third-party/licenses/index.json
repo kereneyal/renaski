@@ -52,8 +52,8 @@
       }
     },
     "electron": {
-      "version": "45.6.1",
-      "chromium": "156.0.8078.129",
+      "version": "45.8.2",
+      "chromium": "156.0.8078.159",
       "components": [
         "mantle",
         "reactiveobjc",
@@ -339,7 +339,7 @@
       "name": "Mantle",
       "version": "2a8e2123a393",
       "resolution": "derived",
-      "versionEvidence": "Electron v45.6.1's DEPS pins Mantle to commit 2a8e2123a3931038179ee06105c9e6ec336b12ea",
+      "versionEvidence": "Electron v45.8.2's DEPS pins Mantle to commit 2a8e2123a3931038179ee06105c9e6ec336b12ea",
       "license": "MIT",
       "files": [
         "mantle.txt"
@@ -357,7 +357,7 @@
       "name": "ReactiveObjC",
       "version": "3.1.0",
       "resolution": "exact",
-      "versionEvidence": "the framework's Info.plist says 3.1.0; Electron v45.6.1's DEPS pins commit 74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76 and its LICENSE.md is identical to tag 3.1.0's",
+      "versionEvidence": "the framework's Info.plist says 3.1.0; Electron v45.8.2's DEPS pins commit 74ab5baccc6f7202c8ac69a8d1e152c29dc1ea76 and its LICENSE.md is identical to tag 3.1.0's",
       "license": "MIT",
       "files": [
         "reactiveobjc.txt"
@@ -375,7 +375,7 @@
       "name": "Squirrel.Mac",
       "version": "fffea30e4a33",
       "resolution": "derived",
-      "versionEvidence": "Electron v45.6.1's DEPS pins Squirrel.Mac to commit fffea30e4a339a7f7d69a3391314b72548d209bd",
+      "versionEvidence": "Electron v45.8.2's DEPS pins Squirrel.Mac to commit fffea30e4a339a7f7d69a3391314b72548d209bd",
       "license": "MIT",
       "files": [
         "squirrel.txt"
@@ -393,7 +393,7 @@
       "name": "FFmpeg (libffmpeg)",
       "version": "git-2026-08-25-e5441fe421",
       "resolution": "exact",
-      "versionEvidence": "the library says 'FFmpeg version git-2026-08-25-e5441fe421' and 'libavcodec license: LGPL version 2.1 or later'; Chromium 156.0.8078.129's DEPS pins its ffmpeg repository at 9db86ce5b5b454dfc96c435f9f0723012980c37f",
+      "versionEvidence": "the library says 'FFmpeg version git-2026-08-25-e5441fe421' and 'libavcodec license: LGPL version 2.1 or later'; Chromium 156.0.8078.159's DEPS pins its ffmpeg repository at 9db86ce5b5b454dfc96c435f9f0723012980c37f",
       "license": "LGPL-2.1-or-later",
       "files": [
         "ffmpeg.txt",
@@ -403,8 +403,8 @@
       "sourceRef": "chromium/third_party/ffmpeg commit 9db86ce5b5b454dfc96c435f9f0723012980c37f, files COPYING.LGPLv2.1 and LICENSE.md",
       "correspondingSource": [
         "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f",
-        "https://github.com/electron/electron/tree/v45.6.1/patches/ffmpeg",
-        "https://github.com/electron/electron/blob/v45.6.1/build/args/ffmpeg.gn"
+        "https://github.com/electron/electron/tree/v45.8.2/patches/ffmpeg",
+        "https://github.com/electron/electron/blob/v45.8.2/build/args/ffmpeg.gn"
       ],
       "fileSha256": {
         "ffmpeg.txt": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
@@ -417,7 +417,7 @@
       "name": "SwiftShader (Vulkan)",
       "version": "1e80438d2b93",
       "resolution": "derived",
-      "versionEvidence": "Chromium 156.0.8078.129's DEPS pins swiftshader_revision 1e80438d2b93ef36a7c05f8d2b81233bac0e3d16; its licence text is in LICENSES.chromium.html",
+      "versionEvidence": "Chromium 156.0.8078.159's DEPS pins swiftshader_revision 1e80438d2b93ef36a7c05f8d2b81233bac0e3d16; its licence text is in LICENSES.chromium.html",
       "license": "Apache-2.0",
       "files": [],
       "source": "https://swiftshader.googlesource.com/SwiftShader/+/1e80438d2b93ef36a7c05f8d2b81233bac0e3d16",

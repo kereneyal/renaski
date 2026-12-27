@@ -43,6 +43,8 @@ describe('Guided Quick Start E2E (disposable DB)', { skip: !ENABLED && 'set SMOK
     prisma = dbMod.prisma;
     const serverRows = await prisma.$queryRaw<Array<{ db: string }>>`SELECT current_database() AS db`;
     assert.match(serverRows[0]?.db ?? '', /(?:^|[_-])(scratch|smoke|test)(?:$|[_-])/i, 'server-side disposable DB proof');
+    // A disposable server is not enough: first-run must start without another suite’s jobs.
+    assert.equal(await prisma.job.count(), 0, 'fresh database per suite; no inherited job fixtures');
     const { runSeed } = await import('../seed.js');
     const { blankProfileInput, createProfile, setActiveProfile } = await import('../profiles.js');
     app = (await import('./app.js')).app;

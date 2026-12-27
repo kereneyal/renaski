@@ -20,6 +20,7 @@ import { toStringArray } from '../../text-utils';
 import { dayIn } from '../applications-export';
 import { dayOf } from '../today';
 import { InterviewsPage, OffersPage, RoundPage } from '../pages/interviews';
+import { loadJobChoices } from '../interview-job-choices-source';
 import { STORY_FILTERS, StoryBankPage, type StoryCardView, type StoryFilter } from '../pages/story-bank';
 import { STORY_STATES, clarifications, displayOf, draftsFromCareer, linkedEvidence, verifyBlockers, type StoryDisplay, type StoryEvidence } from '../../stories/model';
 import { latestPackForRound, storyEvidence } from '../../stories/store';
@@ -38,19 +39,6 @@ import { t } from '../../i18n/t';
  */
 
 export const interviewsRoute = new Hono();
-
-const JOB_CHOICES = 100;
-
-/** The postings a round or an offer may be about: the latest, dismissed ones left out. */
-async function jobChoices() {
-  const jobs = await prisma.job.findMany({
-    where: { status: { not: 'DISMISSED' } },
-    orderBy: { id: 'desc' },
-    take: JOB_CHOICES,
-    select: { id: true, title: true, employer: true, company: { select: { name: true, atsType: true } } },
-  });
-  return jobs.map((j) => ({ id: j.id, title: j.title, company: hiringName(j.employer, j.company) }));
-}
 
 const RoundFormSchema = z.object({
   name: z.string(),
@@ -77,9 +65,10 @@ const roundFields = (f: z.infer<typeof RoundFormSchema>): RoundFields => ({
 });
 
 interviewsRoute.get('/interviews', async (c) => {
-  const [rounds, jobs] = await Promise.all([listRounds(), jobChoices()]);
-  const preselect = idParam(c.req.query('job'));
-  return c.html(<InterviewsPage rounds={rounds} jobs={jobs} preselect={Number.isNaN(preselect) ? null : preselect} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, {
+  const raw = idParam(c.req.query('job'));
+  const preselect = Number.isNaN(raw) ? null : raw;
+  const [rounds, jobs] = await Promise.all([listRounds(), loadJobChoices(preselect)]);
+  return c.html(<InterviewsPage rounds={rounds} jobs={jobs} preselect={preselect} flash={parseFlashCookie(c.req.header('cookie'))} />, 200, {
     'Set-Cookie': clearFlashCookie(),
   });
 });
@@ -530,8 +519,8 @@ function amountOf(raw: string | undefined): number | null {
 }
 
 interviewsRoute.get('/offers', async (c) => {
-  const [offers, jobs] = await Promise.all([listOffers(), jobChoices()]);
   const edit = idParam(c.req.query('job'));
+  const [offers, jobs] = await Promise.all([listOffers(), loadJobChoices(Number.isNaN(edit) ? null : edit)]);
   const withCompany = offers.map((o) => ({ ...o, company: hiringName(o.job.employer, o.job.company) }));
   const market = await getCompanyCompSummaries(
     withCompany.map((o) => (o.company ? employerKey(o.company) : null)).filter((k): k is string => Boolean(k)),

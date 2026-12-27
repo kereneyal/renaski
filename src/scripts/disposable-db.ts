@@ -11,6 +11,8 @@
 //                       migrations first (scripts/prisma.cjs, as `npm run
 //                       prisma:migrate:deploy`). Everything is stopped and
 //                       deleted afterwards.
+//   test-suites         discover all *.db.test.ts files and run each in its
+//                       own newly migrated cluster and isolated profile.
 //   create              on the server DISPOSABLE_SERVER_URL reaches (CI's
 //                       service container), create a new database and mark it.
 //   adopt               mark the database DATABASE_URL names, only if it is
@@ -36,6 +38,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { adoptDisposable, createDisposable, createEmptyDatabase, dropDisposable, newDisposableToken } from '../isolation/admin';
 import { DISPOSABLE_TOKEN_ENV } from '../isolation/identity';
+import { discoverDatabaseSuites, runDatabaseSuites } from '../isolation/db-suites';
 import { PREFERRED_PORT } from '../local/db-state';
 import { binaries, CONF_LINES, pgCtlStartArgs, pgCtlStopArgs, platformPackage } from '../local/postgres-setup';
 
@@ -192,6 +195,15 @@ async function main(): Promise<void> {
       process.exitCode = await run(at >= 0 ? rest.slice(at + 1) : rest, flags.includes('--migrate'));
       return;
     }
+    case 'test-suites': {
+      if (rest.length !== 0) fail('usage: disposable-db test-suites');
+      const suites = discoverDatabaseSuites(path.join(REPO, 'src'));
+      process.exitCode = await runDatabaseSuites(suites, async (suite) => {
+        process.stderr.write(`database suite: ${path.relative(REPO, suite)}\n`);
+        return run([process.execPath, '--import', 'tsx', '--import', './src/test-isolation-bootstrap.mjs', '--test', suite], true);
+      });
+      return;
+    }
     case 'create': {
       const server = process.env.DISPOSABLE_SERVER_URL?.trim();
       if (!server) fail('set DISPOSABLE_SERVER_URL to a maintenance database of the throwaway server');
@@ -222,7 +234,7 @@ async function main(): Promise<void> {
       stop(rest);
       return;
     default:
-      fail('usage: disposable-db run [--migrate] -- <command…> | create | adopt | drop [--shell] | serve --port N --dir D --user U --database DB | stop --dir D');
+      fail('usage: disposable-db run [--migrate] -- <command…> | test-suites | create | adopt | drop [--shell] | serve --port N --dir D --user U --database DB | stop --dir D');
   }
 }
 

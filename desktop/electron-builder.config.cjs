@@ -22,7 +22,7 @@ module.exports = {
   productName: identity.productName,
   // The holders the repository's LICENSE names: the upstream author (ApplyPack) and this fork's.
   copyright: 'Copyright © 2026 Nazar Boyko; Copyright © 2026 kereneyal and Renaski contributors. MIT licence.',
-  electronVersion: '45.6.1',
+  electronVersion: '45.8.2',
   ...(electronDist && { electronDist }),
   // The files stay files: Prisma's engines, Postgres and the dashboard's browser modules are read from disk.
   asar: false,

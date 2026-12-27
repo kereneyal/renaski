@@ -50,8 +50,8 @@ test('release command: --gates reports every gate as a release would judge it, h
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stdout, /0 of 22 gates hold\. HOLD: this is not releasable\./);
   assert.deepEqual(r.stdout.split('\n').filter((l) => /^\s+HOLDS\b/.test(l)).map((l) => l.trim().split(/\s+/)[3]), []);
-  assert.match(r.stdout, /electronVersion=45\.6\.1/);
-  assert.match(r.stdout, /chromiumVersion=156\.0\.8078\.129/);
+  assert.match(r.stdout, /electronVersion=45\.8\.2/);
+  assert.match(r.stdout, /chromiumVersion=156\.0\.8078\.159/);
   assert.match(r.stdout, /openssl-review/);
   assert.match(r.stdout, /bundleId=io\.github\.kereneyal\.renaski/);
   assert.match(r.stdout, /iconSha256=a7904ba01f10da26ce67320301251428168f9068b814e1622083d9f67774c881/, 'the approved icon\'s digest is the subject icon-rights is bound to');
