@@ -40,9 +40,20 @@ import { adoptDisposable, createDisposable, createEmptyDatabase, dropDisposable,
 import { DISPOSABLE_TOKEN_ENV } from '../isolation/identity';
 import { discoverDatabaseSuites, runDatabaseSuites } from '../isolation/db-suites';
 import { PREFERRED_PORT } from '../local/db-state';
-import { binaries, CONF_LINES, pgCtlStartArgs, pgCtlStopArgs, platformPackage } from '../local/postgres-setup';
+import { binaries, CONF_LINES, initdbArgs, pgCtlStartArgs, pgCtlStopArgs, platformPackage } from '../local/postgres-setup';
 
 const USER = 'disposable';
+
+/**
+ * initdb for a throwaway cluster: the install's own arguments
+ * (`postgres-setup.ts:initdbArgs` — UTF-8, and the locale each system has:
+ * C.UTF-8, or ICU on Windows, which has no locale of that name), with trust
+ * instead of a password file, since nothing but this run reaches it.
+ */
+export function disposableInitdbArgs(pgdata: string, user: string, platform: NodeJS.Platform): string[] {
+  const kept = initdbArgs(pgdata, user, '', platform).filter((arg) => !arg.startsWith('--auth=') && !arg.startsWith('--pwfile='));
+  return [`--pgdata=${pgdata}`, '--auth=trust', ...kept.filter((arg) => !arg.startsWith('--pgdata='))];
+}
 const REPO = path.resolve(__dirname, '..', '..');
 /** Variables a disposable run never passes on: credentials, AI keys, and anything that names another database. */
 const DROPPED_ENV = /(^ANTHROPIC_|^OPENAI_|^GEMINI_|^GOOGLE_|^CLAUDE_|^TELEGRAM_|^DISCORD_|_API_KEY$|_TOKEN$|_SECRET$|PASSWORD|^DATABASE_URL$|^APPLYPACK_DATA_DIR$|^APPLYPACK_SECRET_STORE$|^RENASKI_(TEST|DRILL)_DATABASE$|^GMAIL_)/;
@@ -102,7 +113,7 @@ async function run(command: string[], migrate: boolean): Promise<number> {
   const { initdb, pgCtl } = binaries(packageRoot(), process.platform);
   let started = false;
   try {
-    execFileSync(initdb, [`--pgdata=${pgdata}`, '--auth=trust', `--username=${USER}`, '--encoding=UTF8', '--locale=C.UTF-8'], { stdio: 'ignore' });
+    execFileSync(initdb, disposableInitdbArgs(pgdata, USER, process.platform), { stdio: 'ignore' });
     appendFileSync(path.join(pgdata, 'postgresql.conf'), CONF_LINES);
     const port = await freePort();
     execFileSync(pgCtl, pgCtlStartArgs(pgdata, path.join(root, 'postgres.log'), port), { stdio: 'ignore' });
@@ -170,7 +181,7 @@ async function serve(args: string[]): Promise<void> {
   mkdirSync(root);
   const pgdata = path.join(root, 'pgdata');
   const { initdb, pgCtl } = binaries(packageRoot(), process.platform);
-  execFileSync(initdb, [`--pgdata=${pgdata}`, '--auth=trust', `--username=${user}`, '--encoding=UTF8', '--locale=C.UTF-8'], { stdio: 'ignore' });
+  execFileSync(initdb, disposableInitdbArgs(pgdata, user, process.platform), { stdio: 'ignore' });
   // Loopback only, by name: the job's URLs say localhost, which may resolve to ::1 before 127.0.0.1.
   appendFileSync(path.join(pgdata, 'postgresql.conf'), `${CONF_LINES}listen_addresses = 'localhost'\n`);
   execFileSync(pgCtl, pgCtlStartArgs(pgdata, path.join(root, 'postgres.log'), port), { stdio: 'ignore' });
@@ -238,4 +249,4 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));
+if (require.main === module) main().catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));

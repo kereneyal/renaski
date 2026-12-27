@@ -10,11 +10,11 @@
 
 A private, local-first workspace for finding the right opportunities, building stronger applications and preparing for interviews with evidence from your own career.
 
-[Download for macOS](https://github.com/kereneyal/renaski/releases/tag/v2.63.12) · [Run from source](#run-from-source) · [Explore the user guide](https://github.com/kereneyal/renaski/blob/main/docs/user-guide/README.md)
+[Download for macOS](https://github.com/kereneyal/renaski/releases/tag/v2.64.0) · [Run from source](#run-from-source) · [Explore the user guide](https://github.com/kereneyal/renaski/blob/main/docs/user-guide/README.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![macOS release](https://img.shields.io/badge/macOS-v2.63.12-6639CC)](https://github.com/kereneyal/renaski/releases/tag/v2.63.12)
+[![macOS release](https://img.shields.io/badge/macOS-v2.64.0-6639CC)](https://github.com/kereneyal/renaski/releases/tag/v2.64.0)
 
 </div>
 
@@ -104,16 +104,16 @@ Read the [privacy guide](https://github.com/kereneyal/renaski/blob/main/docs/pri
 
 ### macOS desktop app
 
-The current public release is [v2.63.12](https://github.com/kereneyal/renaski/releases/tag/v2.63.12), for macOS 12 or newer.
+The current public release is [v2.64.0](https://github.com/kereneyal/renaski/releases/tag/v2.64.0), for macOS 12 or newer.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple silicon (M1 or later) | [Renaski-2.63.12-arm64.dmg](https://github.com/kereneyal/renaski/releases/download/v2.63.12/Renaski-2.63.12-arm64.dmg) |
-| Intel | [Renaski-2.63.12-x64.dmg](https://github.com/kereneyal/renaski/releases/download/v2.63.12/Renaski-2.63.12-x64.dmg) |
+| Apple silicon (M1 or later) | [Renaski-2.64.0-arm64.dmg](https://github.com/kereneyal/renaski/releases/download/v2.64.0/Renaski-2.64.0-arm64.dmg) |
+| Intel | [Renaski-2.64.0-x64.dmg](https://github.com/kereneyal/renaski/releases/download/v2.64.0/Renaski-2.64.0-x64.dmg) |
 
-Both images are signed, notarized and stapled. Installation and relaunch were validated on physical Intel hardware; a clean-account installation and relaunch were validated on Apple silicon. These checks do not establish full workflow parity across architectures.
+Both images are signed, notarized and stapled. A clean-account installation and relaunch were validated on Apple silicon, and installation, relaunch and an upgrade from v2.63.12 on a physical Intel Mac. These checks do not establish full workflow parity across architectures.
 
-Open the image, drag Renaski into Applications and launch the app. Use the [release page](https://github.com/kereneyal/renaski/releases/tag/v2.63.12) to verify checksums and view notices before installing.
+Open the image, drag Renaski into Applications and launch the app, or run `brew install --cask kereneyal/tap/renaski`. To upgrade, quit Renaski and replace the app, or run `brew upgrade --cask renaski`; your data stays in place, and a verified copy is saved before the database is upgraded. Once v2.64.0 has opened your data, going back to v2.63.12 is not supported. Use the [release page](https://github.com/kereneyal/renaski/releases/tag/v2.64.0) to verify checksums and view notices before installing.
 
 ### Windows and Linux
 
@@ -141,7 +141,7 @@ Renaski is under active development. The public source, development work and ins
 | Area | Current status |
 | --- | --- |
 | Core discovery, career evidence, application tracking and interview workflows | Available in public source; some features require a configured AI engine. |
-| macOS desktop | Public v2.63.12 for Apple silicon and Intel. |
+| macOS desktop | Public v2.64.0 for Apple silicon and Intel. |
 | Source installation | CI validation recorded for Ubuntu x64, macOS Apple silicon and Windows x64 at the public baseline. |
 | Windows desktop | Internal development and testing; public distribution not yet available. |
 | First-run improvements and automatic AI scoring controls | In development; not part of the current public desktop release. |
