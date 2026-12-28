@@ -1,3 +1,4 @@
+import { digestActivityLines, type DigestActivity } from './jobs/digest-search';
 import { logger } from './logger';
 import { getNotificationTarget, getSettings, listActiveNotificationTargets, markTargetUsed } from './settings';
 import type { NotificationTarget } from './generated/prisma/client';
@@ -131,12 +132,14 @@ export async function sendDigest(
   more = 0,
   /** New jobs stored without a score (found while paused): one line, never a match and never in the count. */
   unscored = 0,
+  /** What the searches did and what was already sent since the last recap (`digest-search.ts`); null for a held delivery. */
+  activity: DigestActivity | null = null,
 ): Promise<Delivery> {
   const address = await dashboardAddress();
   return broadcast(
     {
-      telegram: formatTelegramDigest(jobs, quiet, title, more, unscored, address),
-      discord: formatDiscordDigest(jobs, quiet, title, more, unscored, address),
+      telegram: formatTelegramDigest(jobs, quiet, title, more, unscored, address, activity),
+      discord: formatDiscordDigest(jobs, quiet, title, more, unscored, address, activity),
     },
     targetId,
   );
@@ -151,13 +154,17 @@ export function formatTelegramDigest(
   unscored = 0,
   /** The dashboard's address: each match then links to its page there (#487). */
   address: string | null = null,
+  activity: DigestActivity | null = null,
 ): string[] {
   const healthLine = formatSourceHealthLine([...quiet]);
   const waiting = unscored > 0 ? telegramText('digest.unscored', { n: unscored }) : '';
+  const extra = activity === null ? null : digestActivityLines(activity, jobs.length);
+  const searched = extra === null ? '' : extra.lines.map((line) => telegramText(...line)).join('\n');
+  const empty = extra?.lead ? telegramText(...extra.lead) : telegramText('digest.empty');
   if (jobs.length === 0) {
-    return [[telegramText('digest.empty'), waiting, healthLine].filter((part) => part !== '').join('\n\n')];
+    return [[empty, searched, waiting, healthLine].filter((part) => part !== '').join('\n\n')];
   }
-  const header = `*${telegramText('digest.header', { title, n: jobs.length + more })}*${healthLine ? `\n${healthLine}` : ''}`;
+  const header = `*${telegramText('digest.header', { title, n: jobs.length + more })}*${searched ? `\n${searched}` : ''}${healthLine ? `\n${healthLine}` : ''}`;
   const blocks = jobs.map((job) => formatJobMessage(job, address));
   // The last line of a delivery that lists only the best of a long wait; the rest are still New on the dashboard.
   if (more > 0) blocks.push(telegramText('digest.more', { n: more }));

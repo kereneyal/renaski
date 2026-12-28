@@ -1,6 +1,7 @@
 import { AtsType, type Company } from '../generated/prisma/client';
 import { mayScoreAutomatically } from '../jobs/scoring-decision';
 import { prisma } from '../db';
+import { comeetSkipped, fetchComeetBoard, isComeetRow } from './comeet';
 import { logger } from '../logger';
 import { HttpError, sleep } from '../http';
 import { getSettings, pausedFamilies } from '../settings';
@@ -167,7 +168,9 @@ export async function runAllFetchers(
   // user at the screen asking now, and every attempt stamps the next check
   // an interval ahead — so within the hour after a tick the pacing would
   // otherwise answer "0 sources" to the very button that promises the tick.
-  const asked = companies.filter((c) => opts.only?.(c) ?? true);
+  // A Comeet board is read only under Discover's own switch (fetchers/comeet.ts); off, the row is left alone, not failed.
+  const comeet = await comeetSwitchedOn(settings.disabledSources);
+  const asked = companies.filter((c) => !comeetSkipped(c, { comeet }) && (opts.only?.(c) ?? true));
   const waiting = roster - companies.length;
   // Where the running searches hunt (stage 3a): sources with a geo filter
   // ask for these places instead of the whole world. Blank searches are
@@ -198,7 +201,7 @@ export async function runAllFetchers(
   const rules = rulesKey(willScore ? usable : active, await mutedKeys(), settings.reapplyDays);
   // A feed's validator holds only under the rules its postings were judged by (#558).
   judgeUnder(rules);
-  const context: FetchContext = { ...places, keys: await getSourceKeys(), manual: opts.manual === true, now, scoring, rulesKey: rules };
+  const context: FetchContext = { ...places, keys: await getSourceKeys(), manual: opts.manual === true, now, scoring, rulesKey: rules, comeet };
   // Adzuna's monthly limit allows ten rows on the four-a-day cadence; any
   // beyond that are refused, not silently fetched (ADR 0034). The ids come
   // from their own query over the FULL active list, not from this tick's due
@@ -447,6 +450,8 @@ export async function fetchOne(
     case AtsType.FEED:
       return fetchFeed({ id: company.id, atsToken: company.atsToken });
     case AtsType.CAREER_PAGE:
+      // A Comeet board stored by Discover under this type (ADR 1065 addendum 2026-12-27): a board, not a page.
+      if (isComeetRow(company)) return fetchComeetBoard(company, context);
       // The change watch (ADR 0036). It reports a changed page through
       // `watchlist/page-changes.ts` and returns no jobs, ever.
       return fetchCareerPage({
@@ -479,4 +484,10 @@ export async function fetchOne(
         rulesKey: context.rulesKey,
       });
   }
+}
+
+/** Discover's Comeet switch, read once per walk: on, and COMEET not among the disabled sources. */
+export async function comeetSwitchedOn(disabledSources: readonly string[]): Promise<boolean> {
+  const row = await prisma.appSettings.findUnique({ where: { id: 1 }, select: { discoverComeetEnabled: true } });
+  return row?.discoverComeetEnabled === true && !disabledSources.some((s) => s.toUpperCase() === 'COMEET');
 }

@@ -44,3 +44,57 @@ export function prerequisiteDecision(installed: string | null, minimum: string, 
   }
   return { action: 'install' };
 }
+
+/**
+ * ADR 1081: setup downloads Microsoft's installer at install time instead of carrying it.
+ * desktop/nsis/vc-runtime-fetch.ps1 is the check that runs on the machine; these are its values,
+ * and a test holds the script and the installer to them.
+ */
+export const FETCH = {
+  url: 'https://aka.ms/vc14/vc_redist.x64.exe',
+  publisher: 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US',
+  root: /^CN=Microsoft Root Certificate Authority/,
+  host: /(^|\.)microsoft\.com$/,
+  minBytes: 5 * 1024 * 1024,
+  maxBytes: 100 * 1024 * 1024,
+} as const;
+
+/** The fetch script's exit codes, as setup reads them. */
+export const FETCH_EXIT = { ok: 0, download: 10, signature: 11, publisher: 12, product: 13, origin: 14, script: 15 } as const;
+
+/** What the check on the machine read about the downloaded file. */
+export interface DownloadedFacts {
+  finalUrl: string | null;
+  bytes: number;
+  authenticodeStatus: string;
+  signer: string | null;
+  chainRoot: string | null;
+  productName: string | null;
+  companyName: string | null;
+  fileVersion: string | null;
+}
+
+/** The exit code vc-runtime-fetch.ps1 gives for these facts, in its own order of checks. */
+export function fetchVerdict(facts: DownloadedFacts, minimum: string): number {
+  let final: URL | null = null;
+  try { final = facts.finalUrl ? new URL(facts.finalUrl) : null; } catch { final = null; }
+  if (!final || final.protocol !== 'https:' || !FETCH.host.test(final.hostname)) return FETCH_EXIT.origin;
+  if (facts.bytes < FETCH.minBytes || facts.bytes > FETCH.maxBytes) return FETCH_EXIT.origin;
+  if (facts.authenticodeStatus !== 'Valid') return FETCH_EXIT.signature;
+  if (facts.signer !== FETCH.publisher) return FETCH_EXIT.publisher;
+  if (!facts.chainRoot || !FETCH.root.test(facts.chainRoot)) return FETCH_EXIT.publisher;
+  if (!/^Microsoft Visual C\+\+/.test(facts.productName ?? '') || facts.companyName !== 'Microsoft Corporation') return FETCH_EXIT.product;
+  const version = (facts.fileVersion ?? '').replace(/[^\d.].*$/, '');
+  if (!versionAtLeast(version, minimum)) return FETCH_EXIT.product;
+  return FETCH_EXIT.ok;
+}
+
+/** What Microsoft's installer's exit code means to setup (installer.nsh mirrors it). */
+export type RedistOutcome = 'installed' | 'restart' | 'cancelled' | 'no-permission' | 'failed';
+export function redistOutcome(code: number): RedistOutcome {
+  if (code === 0 || code === 1638) return 'installed';
+  if (code === 3010) return 'restart';
+  if (code === 1602) return 'cancelled';
+  if (code === 1223 || code === 5) return 'no-permission';
+  return 'failed';
+}

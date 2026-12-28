@@ -104,8 +104,10 @@ function RunInstaller([string]$Exe, [string]$What) {
 }
 
 # --- 0. the artifact ------------------------------------------------------------------------------------------
-$installer = Get-ChildItem -Path $ArtifactDir -File -Filter 'INTERNAL-TEST-ONLY_*.exe' | Select-Object -First 1
-if (-not $installer) { throw "no INTERNAL-TEST-ONLY installer in $ArtifactDir" }
+# The internal test installer, or the release candidate (Renaski-Setup-<version>-x64.exe), never both.
+$found = @(Get-ChildItem -Path $ArtifactDir -File | Where-Object { $_.Name -like 'INTERNAL-TEST-ONLY_*.exe' -or $_.Name -match '^Renaski-Setup-\d+\.\d+\.\d+-x64\.exe$' })
+if ($found.Count -ne 1) { throw "expected one installer (INTERNAL-TEST-ONLY_*.exe or Renaski-Setup-<version>-x64.exe) in $ArtifactDir, found $($found.Count)" }
+$installer = $found[0]
 $sums = Get-Content -Raw (Join-Path $ArtifactDir 'SHA256SUMS')
 $hash = (Get-FileHash -Algorithm SHA256 -Path $installer.FullName).Hash.ToLower()
 if ($sums -notmatch [regex]::Escape($hash)) { throw "the installer's sha256 $hash is not in SHA256SUMS" }
@@ -151,6 +153,19 @@ RunInstaller $installer.FullName 'the installer'
 Stage 'installed' "silent install exited 0; $InstallDir\Renaski.exe present"
 if ((Split-Path -Leaf $InstallDir) -ne 'Renaski') { Finding "the install folder is $(Split-Path -Leaf $InstallDir), not Renaski" }
 
+# What the record says the installed files are: the GNU libraries built from source, and the Electron files left out.
+$record = Get-Content -Raw (Join-Path $PSScriptRoot '..\..\third-party\windows\record.json') | ConvertFrom-Json
+$pgBin = Join-Path $InstallDir 'resources\app\node_modules\@embedded-postgres\windows-x64\native\bin'
+foreach ($lib in $record.gnuLibraries.files) {
+  $file = Join-Path $pgBin $lib.name
+  if (-not (Test-Path $file)) { throw "$($lib.name) is not installed" }
+  $sha = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
+  if ($sha -ne $lib.sha256) { throw "the installed $($lib.name) is $sha, the record says $($lib.sha256)" }
+}
+foreach ($o in $record.electron.omit) { if (Test-Path (Join-Path $InstallDir $o.file)) { throw "$($o.file) is installed, though the record leaves it out" } }
+$sys = @($record.electron.omit | ForEach-Object { "$($_.file) in System32: $(Test-Path (Join-Path $env:WINDIR ('System32\' + $_.file)))" }) -join '; '
+Stage 'files' "the GNU libraries are the recorded builds; left out: $(@($record.electron.omit.file) -join ', ') ($sys)"
+
 # --- 3. first start -------------------------------------------------------------------------------------------
 $app = Start-Process -FilePath (Join-Path $InstallDir 'Renaski.exe') -PassThru
 $deadline = (Get-Date).AddSeconds($ReadySeconds)
@@ -172,6 +187,14 @@ try { $status = (Invoke-WebRequest -Uri "$url/" -UseBasicParsing -TimeoutSec 15 
 $pg = @(FromInstallDir | Where-Object { $_.ProcessName -eq 'postgres' })
 if ($pg.Count -eq 0) { throw 'no postgres.exe from the install folder is running' }
 Stage 'launched' "dashboard answered HTTP $status at $url; $($pg.Count) postgres.exe from the install folder"
+# Which copies the running Postgres loaded: the installed GNU libraries, not another one on the system.
+$loaded = @($pg | ForEach-Object { try { $_.Modules } catch { @() } } | Where-Object { $_.ModuleName -match '^lib(iconv-2|intl-9)\.dll$' } | ForEach-Object { $_.FileName } | Sort-Object -Unique)
+$foreign = @($loaded | Where-Object { -not $_.StartsWith($pgBin, [StringComparison]::OrdinalIgnoreCase) })
+if ($foreign.Count -gt 0) { throw "postgres loaded a GNU library from outside the install: $($foreign -join ', ')" }
+if ($loaded.Count -lt 2) { Finding "postgres's loaded modules could not be read for both GNU libraries (read: $($loaded.Count))" } else { Stage 'gnu-libraries' 'postgres loaded libiconv-2.dll and libintl-9.dll from the install folder' }
+# The GPU process is the one that would load the shader compiler: every process from the install folder is asked.
+$d3d = @(FromInstallDir | ForEach-Object { try { $_.Modules } catch { @() } } | Where-Object { $_.ModuleName -ieq 'd3dcompiler_47.dll' } | ForEach-Object { $_.FileName })
+Stage 'd3dcompiler' "Renaski is running without the bundled copy; loaded by its processes: $(if ($d3d.Count) { $d3d -join ', ' } else { 'none so far' })"
 
 # --- 4. stop through the stop file ----------------------------------------------------------------------------
 New-Item -ItemType File -Path $StopFile -Force | Out-Null

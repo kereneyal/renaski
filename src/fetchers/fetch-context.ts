@@ -23,6 +23,8 @@ export interface FetchContext {
   scoring?: boolean;
   /** The rules a folder's rows are judged under (datasets/folder-scan.ts:rulesKey, #448). */
   rulesKey?: string;
+  /** Comeet may be read (ADR 1065 addendum 2026-12-27): `AppSettings.discoverComeetEnabled` and COMEET not in `disabledSources`. Absent = off. */
+  comeet?: boolean;
 }
 
 export const EMPTY_CONTEXT: FetchContext = { countries: [], regions: [] };

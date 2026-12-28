@@ -19,7 +19,16 @@ const RuntimeFile = z.object({
 
 const RecordSchema = z.object({
   format: z.literal('renaski-windows-record/1'),
-  electron: z.object({ version: z.string(), url: z.string().url(), zipSha256: Hex64 }),
+  electron: z.object({
+    version: z.string(),
+    url: z.string().url(),
+    zipSha256: Hex64,
+    /**
+     * Files of Electron's zip the package leaves out, each with why it may: today only d3dcompiler_47.dll, which
+     * Windows 10 and 11 carry in System32 and Chromium falls back to when the app's folder has none.
+     */
+    omit: z.array(z.object({ file: z.string().regex(/^[A-Za-z0-9_.-]+\.dll$/), why: z.string().min(20) })).default([]),
+  }),
   ffmpeg: z.object({
     url: z.string().url(),
     zipSha256: Hex64,
@@ -88,7 +97,7 @@ export interface InstallerRequest {
   platform: NodeJS.Platform;
   arch: string;
   msvcRuntime: string | undefined;
-  /** The verified vc_redist.x64.exe to run as the Microsoft prerequisite. */
+  /** Refused since ADR 1081: Microsoft's installer is downloaded at install time, never carried. */
   prerequisite?: string | undefined;
   /** The internal test build: an installer for a private check, with no privacy scan. Never publishable. */
   internalTest?: boolean;
@@ -110,7 +119,7 @@ export function installerRefusal(record: WindowsRecord, request: InstallerReques
   const runtime = runtimeProblems(record);
   if (runtime.length > 0) return `no installer can be made yet: ${runtime.join('; ')}`;
   if (request.msvcRuntime) return '--msvc-runtime is refused: the local DLL route is closed; the installer runs Microsoft\'s own installer as a prerequisite';
-  if (!request.prerequisite) return '--prerequisite must name the verified vc_redist.x64.exe';
+  if (request.prerequisite) return "--prerequisite is refused: setup downloads Microsoft's installer at install time (ADR 1081); the package never carries it";
   return null;
 }
 

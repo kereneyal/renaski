@@ -44,6 +44,14 @@ describe('classifyFetchError — measured vendor behaviour', () => {
     assert.equal(classifyFetchError(http(410)), 'slug_gone');
   });
 
+  it('a careers page refusing its own stored address is the address, not an unknown error', () => {
+    assert.equal(classifyFetchError(new Error('career-page: That does not look like a URL.')), 'misconfigured');
+    assert.equal(classifyFetchError(new Error('career-page: Only http(s) posting URLs can be fetched.')), 'misconfigured');
+    assert.equal(classifyFetchError(Object.assign(new Error('outside the pilot list'), { name: 'ComeetDisabledError' })), 'misconfigured');
+    assert.equal(describeStatus('misconfigured').tone, 'bad');
+    assert.equal(classifyFetchError(new Error('career-page: https://x.example/jobs answered with a bot check')), 'unknown');
+  });
+
   it('401 and 403 mean the board is gated, not dead', () => {
     assert.equal(classifyFetchError(http(401)), 'auth');
     assert.equal(classifyFetchError(http(403)), 'auth');

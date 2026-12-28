@@ -3,7 +3,13 @@
   "electron": {
     "version": "45.8.2",
     "url": "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip",
-    "zipSha256": "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3"
+    "zipSha256": "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3",
+    "omit": [
+      {
+        "file": "d3dcompiler_47.dll",
+        "why": "Windows 8.1, 10 and 11 carry d3dcompiler_47.dll in System32, and Chromium loads that copy when the app's folder has none; leaving Electron's copy out removes a Microsoft file whose redistribution terms are not recorded."
+      }
+    ]
   },
   "ffmpeg": {
     "url": "https://github.com/electron/electron/releases/download/v45.8.2/ffmpeg-v45.8.2-win32-x64.zip",
@@ -74,7 +80,7 @@
         "edition": "Visual Studio Community 2026, Stable 18.13.2 (individual licensed user)",
         "declared": "2026-12-21"
       },
-      "notice": "Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64 (vc_redist.x64.exe, version 14.52.37025.0), unmodified from Microsoft, and runs it only when that runtime or a newer one is not installed. Microsoft's licence terms: https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ . Microsoft does not endorse Renaski.",
+      "notice": "Renaski's Windows installer does not include any Microsoft file. When Microsoft Visual C++ Redistributable for x64 (14.52.37025.0 or newer) is not installed, Setup downloads Microsoft's own installer from Microsoft (https://aka.ms/vc14/vc_redist.x64.exe), checks Microsoft's signature, and runs it; Microsoft's installer shows Microsoft's licence terms: https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/ . Microsoft does not endorse Renaski.",
       "packageLicence": "Microsoft Visual C++ V14 Redistributable and Runtime 2026, Last Updated: October 1, 2025",
       "pendingVerification": []
     }
@@ -122,19 +128,15 @@
   "openForRelease": [
     {
       "id": "msvc-runtime",
-      "what": "Legal confirmation (not an engineering fact): that the owner's Visual Studio Community 2026 individual licence's Distributable Code terms cover passing on vc_redist.x64.exe as downloaded from Microsoft's permalink; that the installer's I Agree page and Microsoft's own installer meet the requirement that end users agree to protective terms; and that the owner accepts the indemnity those terms ask of a distributor."
+      "what": "Owner or legal confirmation (not an engineering fact), for the download route of ADR 1081: that Setup downloading Microsoft's unmodified installer from Microsoft's own permalink and running it in front of the person, who accepts Microsoft's terms in Microsoft's installer, is not distribution of Microsoft's file by Renaski; and that naming Microsoft, its component and its terms page in Setup is acceptable. The engineering half is closed by runs 1-3 on a clean machine."
     },
     {
       "id": "lgpl-replacement",
       "what": "Replacing ffmpeg.dll, libiconv-2.dll and libintl-9.dll in an installed app, and starting it, has not been shown on Windows."
     },
     {
-      "id": "licence-texts",
-      "what": "The Microsoft files (the Visual C++ runtime installer's licence terms and d3dcompiler_47.dll's) have no recorded licence text in the package. ICU 67.1 is recorded; libxslt no longer ships."
-    },
-    {
-      "id": "d3dcompiler-terms",
-      "what": "Electron ships Microsoft's d3dcompiler_47.dll; the terms it is passed on under, and their text, are not recorded."
+      "id": "d3dcompiler-removal",
+      "what": "Electron's d3dcompiler_47.dll is left out of the package (Windows carries it in System32). That the installed app starts and draws on Windows 10 and 11 without it has not been shown, and Windows 8.1 or earlier is not supported."
     },
     {
       "id": "signing",

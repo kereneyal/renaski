@@ -1,15 +1,19 @@
 Renaski - notice before installation
 
-Renaski's Windows installer includes Microsoft's Visual C++ Redistributable installer for x64
-(vc_redist.x64.exe, version 14.52.37025.0), included unmodified from Microsoft.
+Renaski is free software under the MIT licence. Its third-party components and their licences are
+listed in THIRD_PARTY_NOTICES, installed beside the program.
 
-The installer runs Microsoft's installer only if the Microsoft Visual C++ Runtime (x64) version
-14.52.37025.0 or newer is not already installed. Microsoft's installer is provided and installed by
-Microsoft, not by Renaski, and it asks for administrator permission (UAC) itself. Renaski does not
-claim that Microsoft endorses Renaski.
+Renaski needs Microsoft Visual C++ Redistributable for x64, version 14.52.37025.0 or newer. Renaski's
+installer does not include it. If it is not installed on this computer, Setup asks you first, then
+downloads Microsoft's own installer from Microsoft (https://aka.ms/vc14/vc_redist.x64.exe), checks that
+Microsoft signed it, and opens it. Microsoft's installer shows Microsoft's licence terms; you accept
+them with Microsoft there, and Windows asks for administrator permission (UAC). If the runtime is
+already installed, nothing is downloaded.
 
-The Microsoft licence terms for this installer are at:
+Microsoft's licence terms for that installer:
 https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/
 
-Click "I Agree" only if you accept those Microsoft terms for the installer. Renaski itself is installed
-for the current user only and needs no administrator rights.
+To install it yourself instead: https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
+(the X64 Visual C++ Redistributable). Renaski does not claim that Microsoft endorses Renaski.
+
+Renaski itself is installed for the current user only and needs no administrator rights.

@@ -1,10 +1,18 @@
 name: CI
 
-# Cost policy (ADR 1022). Every push and every PR runs the
+# Cost policy (ADR 1022, lanes ADR 1080). Every push and every PR runs the
 # essential set only: Ubuntu, Node 22 (the lowest Node `engines` allows) — the
 # `test` job and `npm start` on Ubuntu. Node 24, macOS, Windows and the Docker
 # image run on a manual start (Actions → CI → Run workflow, pick a scope) and
 # in full on a `v*` tag: the release gate, a condition of every version.
+#
+# The `changes` job picks a lane first (scripts/ci-lane.mjs): `full` (the
+# default and every fallback), `light` (only prose documents changed: the
+# security gates, the type check and every unit test run; the database suites,
+# the build, the smoke and the drills do not), `draft` (the required check fails
+# on purpose until the PR is ready), `reused` (main, or the nightly run, on a
+# source tree a green run of this workflow in this repository already validated:
+# the same bytes are not tested twice). A failed `changes` job runs everything.
 on:
   # A branch is checked through its pull request: a push to any other branch
   # would run the same jobs a second time.
@@ -13,6 +21,13 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+    # ready_for_review: a draft runs nothing, and its first real run starts when it is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Nightly (01:00 UTC): the migration runner drill on main's tree, unless a run
+  # with the drill already passed on that exact tree. It replaces the drill on
+  # every push to main that a reused tree no longer runs.
+  schedule:
+    - cron: '0 1 * * *'
   workflow_dispatch:
     inputs:
       scope:
@@ -34,10 +49,47 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: CI lane
+    # A manual run picks its jobs by `scope`; the lane is for pushes, PRs and the nightly run.
+    if: ${{ github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the artifacts earlier runs left for their trees (scripts/ci-lane.mjs).
+      actions: read
+    outputs:
+      lane: ${{ steps.lane.outputs.lane }}
+      tree: ${{ steps.lane.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # The runner's own Node: no install, nothing from the registry.
+      - name: Pick the lane
+        id: lane
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_REF: ${{ github.ref }}
+          CI_DRAFT: ${{ github.event.pull_request.draft }}
+          # A push to main is read whole, before...after, through the compare API.
+          CI_BEFORE: ${{ github.event.before }}
+          CI_AFTER: ${{ github.event.after }}
+          CI_FORCED: ${{ github.event.forced }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-lane.mjs
+
   test:
     # The name stays the one a required check may already name; Node 24 adds a suffix.
     name: lint:types + tests + prisma validate${{ matrix.node == 24 && ' (Node 24)' || '' }}
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope == 'essential' || inputs.scope == 'full' }}
+    needs: changes
+    # The lane never skips this job: a matrix job skipped by its `if` reports its
+    # name unexpanded, and the required check would never arrive. The lane skips
+    # its steps instead (CI_ANY, CI_HEAVY below), so a draft or a reused tree costs
+    # one job start. `!cancelled()`: a failed lane job still runs it in full.
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.scope == 'essential' || inputs.scope == 'full') }}
     runs-on: ubuntu-latest
     # 25 green runs took 14 minutes on average and 18 at most. A run past 45 is stuck, not slow:
     # #1354 sat silent after its tests had passed, holding main's queue under GitHub's 6-hour default.
@@ -59,8 +111,22 @@ jobs:
       # by name: under test isolation no other is accepted (src/test-isolation.ts).
       RENASKI_TEST_DATABASE: localhost:5432/smoke
       ANTHROPIC_API_KEY: sk-ci-dummy
+      # Which steps run (ADR 1080). An empty lane (a failed lane job, a manual
+      # run) is neither draft, reused nor light, so everything runs.
+      CI_ANY: ${{ needs.changes.outputs.lane != 'draft' && needs.changes.outputs.lane != 'reused' }}
+      CI_HEAVY: ${{ needs.changes.outputs.lane != 'draft' && needs.changes.outputs.lane != 'reused' && needs.changes.outputs.lane != 'light' }}
     steps:
+      # A draft's required check fails on purpose: a skipped run must never read
+      # as passed, not even in the seconds between "Ready for review" and the run
+      # that event starts. GitHub refuses to merge a draft in any case.
+      - name: Draft, not validated (mark the PR ready to run CI)
+        if: needs.changes.outputs.lane == 'draft'
+        run: |
+          echo "::error::This pull request is a draft: CI has not validated this commit. Mark it ready for review to run it."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CI_ANY == 'true'
         with:
           persist-credentials: false
           # Two commits: on a pull request HEAD is the merge commit and HEAD^1
@@ -68,12 +134,14 @@ jobs:
           fetch-depth: 2
 
       - name: Setup Node.js
+        if: env.CI_ANY == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
 
       - name: Install dependencies
+        if: env.CI_ANY == 'true'
         run: npm ci
 
       # The job's throwaway database server: the bundled PostgreSQL 16.16, the
@@ -85,24 +153,29 @@ jobs:
       # smoke and every drill ask the server for that marker, its port, data
       # directory and system identifier before they write.
       - name: Start the throwaway PostgreSQL server (bundled 16.16)
+        if: env.CI_ANY == 'true'
         run: npm run -s test:disposable -- serve --port 5432 --dir "$RUNNER_TEMP/ci-postgres" --user ci --database smoke
 
       # The shipped dependencies only: a high or critical advisory fails the
       # build. `overrides` in package.json is where a transitive fix goes when
       # the parent has not released one yet (deepmerge-ts under prisma).
       - name: Audit production dependencies
+        if: env.CI_ANY == 'true'
         run: npm audit --omit=dev --audit-level=high
 
       # Every tracked file read for a credential's shape, and a tracked .env
       # refused (ADR 1011). A finding names the file and line, never the value.
       - name: Secret scan
+        if: env.CI_ANY == 'true'
         run: npm run secrets:scan
 
       # The shipped dependencies as CycloneDX, kept with the run (ADR 1011).
       - name: Software bill of materials
+        if: env.CI_ANY == 'true'
         run: npm run sbom
 
       - name: Keep the SBOM
+        if: env.CI_ANY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cyclonedx-node${{ matrix.node }}
@@ -112,20 +185,24 @@ jobs:
       # Verifies prisma/schema.prisma parses and is valid. The migrations are
       # compared with the schema after `migrate deploy`, below.
       - name: Validate Prisma schema
+        if: env.CI_ANY == 'true'
         run: npx prisma validate
 
       # Fails if schema.prisma is not formatted (run `npx prisma format`
       # locally). No fallback — a soft check that reformats and passes
       # would never gate anything.
       - name: Format-check Prisma schema
+        if: env.CI_ANY == 'true'
         run: npx prisma format --check
 
       - name: Type check (tsc --noEmit)
+        if: env.CI_ANY == 'true'
         run: npm run lint:types
 
       # ADR 1064 P1-3: the development Electron shell type-checks against the
       # launcher's policy. The Electron binary is not downloaded: nothing runs it here.
       - name: Desktop shell type check
+        if: env.CI_ANY == 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci --prefix desktop --no-audit --no-fund && npm run --prefix desktop typecheck
@@ -135,6 +212,7 @@ jobs:
       # database is not given to them: marked disposable, it would switch the
       # database suites on in a database without tables, all of them at once.
       - name: Run tests (node --test via tsx)
+        if: env.CI_ANY == 'true'
         env:
           DATABASE_URL: ''
         run: npm test
@@ -142,6 +220,7 @@ jobs:
       # The database suites (*.db.test.ts), one at a time, in a cluster of their
       # own that the harness makes, migrates, proves and deletes (npm run test:db).
       - name: Database tests on a disposable cluster
+        if: env.CI_HEAVY == 'true'
         run: npm run test:db
 
       # ADR 1077: the service database is empty here, so it is marked disposable
@@ -150,17 +229,20 @@ jobs:
       # drill then ask the server for that marker, its port, data directory and
       # system identifier before writing anything.
       - name: Mark the service database disposable
+        if: env.CI_ANY == 'true'
         run: npm run -s test:disposable -- adopt >> "$GITHUB_ENV"
 
       # An export nothing imports, or one used only in its own file, fails
       # here; a seam a test reaches for is fine (src/scripts/dead-exports.ts).
       - name: Unused exports
+        if: env.CI_ANY == 'true'
         run: npm run exports:audit
 
       # The stylesheet is generated and committed (npm run css). A class a page
       # uses and the file lacks styles nothing: v2.41.0 shipped the Text /
       # Document switch with no pressed state.
       - name: Stylesheet matches the classes in use
+        if: env.CI_ANY == 'true'
         run: npm run css && git diff --exit-code src/web/public/tailwind.css
 
       # The wiring: every GET route and the first run's POSTs, in-process,
@@ -168,17 +250,21 @@ jobs:
       # the one background scan the upload starts fails fast on a missing
       # binary instead of calling out.
       - name: Migrate the service database
+        if: env.CI_HEAVY == 'true'
         run: npx prisma migrate deploy
 
       # The database the migrations just built against the schema: a schema
       # change committed without its migration (or the reverse) exits 2.
       - name: Migrations match the schema
+        if: env.CI_HEAVY == 'true'
         run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
       - name: Build
+        if: env.CI_HEAVY == 'true'
         run: npm run build
 
       - name: Route smoke
+        if: env.CI_HEAVY == 'true'
         run: npm run smoke:routes
         env:
           AI_PROVIDER: claude_code
@@ -187,6 +273,7 @@ jobs:
       # a scratch database from the same migrations and compared table by
       # table; a tampered file and a wrong key refused.
       - name: Restore drill
+        if: env.CI_HEAVY == 'true'
         env:
           # ADR 1070: a drill opens only the database it is told to, by name.
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
@@ -197,6 +284,7 @@ jobs:
       # only to the words shown, one run however many clicks) on the service
       # database.
       - name: Approval drill
+        if: env.CI_HEAVY == 'true'
         env:
           # ADR 1070: a drill opens only the database it is told to, by name.
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
@@ -208,6 +296,7 @@ jobs:
       # ADR 1077: that database is made by the harness, marked for this run, and the
       # drill's RENASKI_DRILL_DATABASE and DATABASE_URL come from it.
       - name: Source catalog drill
+        if: env.CI_HEAVY == 'true'
         env:
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
         run: |
@@ -219,6 +308,7 @@ jobs:
       # with no key, no engine and no paid service, on a new database of its own.
       # The drill migrates it as a start does, and refuses one that holds jobs.
       - name: First-run drill, no AI
+        if: env.CI_HEAVY == 'true'
         env:
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/first-run-data
         run: |
@@ -228,6 +318,7 @@ jobs:
       # ADR 1065: cross-profile concurrent ingestion, atomic candidate rollback,
       # and real per-profile Postgres advisory lock on runManualDiscovery.
       - name: Discover drill
+        if: env.CI_HEAVY == 'true'
         env:
           # ADR 1070: a drill opens only the database it is told to, by name.
           APPLYPACK_DATA_DIR: ${{ runner.temp }}/drill-data
@@ -236,11 +327,12 @@ jobs:
 
       # CI cost policy (CLAUDE.md): the migration runner drill and the pg_dump
       # it needs take about four minutes. A pull request that touches none of
-      # the paths in src/migration-drill-scope.ts skips them; a push to main or
-      # a tag, and a manual run, always runs them. When the changed files
+      # the paths in src/migration-drill-scope.ts skips them; a push to main that
+      # is not reused, a tag, the nightly run and a manual run always run them. When the changed files
       # cannot be read the answer is run. The job's check still reports, so no
       # required check goes missing.
       - name: Does this change touch what the migration drill guards?
+        if: env.CI_HEAVY == 'true'
         id: drill-scope
         run: |
           set -uo pipefail
@@ -291,8 +383,30 @@ jobs:
           DRILL_REQUIRE_PG_DUMP: '1'
         run: npm run drill:migrations
 
+      # What this run validated, for a later run of the same tree (ADR 1080): a
+      # push to main of a tree a PR run passed, or a nightly run of a tree the
+      # drill passed on, reuses the result. Only a run whose every job ends green
+      # counts (scripts/ci-lane.mjs:provesTree asks the run, not this step).
+      - name: Record the tree this run validated
+        if: ${{ success() && env.CI_ANY == 'true' && matrix.node == 22 && needs.changes.outputs.tree != '' && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-tree-${{ needs.changes.outputs.lane }}-${{ needs.changes.outputs.tree }}
+          path: package.json
+          retention-days: 14
+          overwrite: true
+
+      - name: Record that the migration drill passed on this tree
+        if: ${{ success() && env.CI_ANY == 'true' && matrix.node == 22 && needs.changes.outputs.tree != '' && steps.drill-scope.outputs.run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-drill-${{ needs.changes.outputs.tree }}
+          path: package.json
+          retention-days: 14
+          overwrite: true
+
       - name: Stop the throwaway PostgreSQL server
-        if: always()
+        if: always() && env.CI_ANY == 'true'
         run: npm run -s test:disposable -- stop --dir "$RUNNER_TEMP/ci-postgres" || true
 
   docker:
@@ -327,7 +441,9 @@ jobs:
     # Windows (a macOS minute is billed as ten, a Windows minute as two); a
     # manual run can ask for one of them alone.
     name: npm start without Docker (${{ matrix.os }}, Node ${{ matrix.node }})
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'docker' }}
+    needs: changes
+    # As for `test`: the lane skips the steps, never the job (CI_HEAVY below).
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.scope != 'docker') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -342,21 +458,27 @@ jobs:
       # The upload the smoke makes starts a scan: fail fast, never call out.
       AI_PROVIDER: claude_code
       CLAUDE_CODE_BIN: applypack-ci-no-such-binary
+      # ADR 1080: only a full lane (or a failed lane job, or a manual run) starts the app.
+      CI_HEAVY: ${{ needs.changes.outputs.lane != 'draft' && needs.changes.outputs.lane != 'reused' && needs.changes.outputs.lane != 'light' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CI_HEAVY == 'true'
         with:
           persist-credentials: false
 
       - name: Setup Node.js
+        if: env.CI_HEAVY == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
 
       - name: Install dependencies
+        if: env.CI_HEAVY == 'true'
         run: npm ci
 
       - name: npm start in an isolated run folder, the route smoke, npm run stop
+        if: env.CI_HEAVY == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -448,5 +570,6 @@ jobs:
       # WebSocket upgrade — then restarted and run beside the other profile.
       # Synthetic only; nothing leaves 127.0.0.1.
       - name: Desktop access drill
+        if: env.CI_HEAVY == 'true'
         shell: bash
         run: npm run drill:desktop

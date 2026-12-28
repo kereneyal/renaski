@@ -50,12 +50,14 @@ test('the committed record opens the bootstrapper route on the observed package,
   assert.equal(r.msvcRuntime.source.resolvedUrl, 'https://download.visualstudio.microsoft.com/download/pr/c5d455ba-0384-409f-a5c4-c8faba4b0205/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe');
 });
 
-test('the installer shows the Microsoft terms link and the runtime notice before it installs', () => {
+test('the installer shows the Microsoft terms link and says the runtime is downloaded from Microsoft, not included (ADR 1081)', () => {
   const licence = fs.readFileSync(path.join(ROOT, 'desktop/nsis/license.txt'), 'utf8');
   assert.match(licence, /https:\/\/visualstudio\.microsoft\.com\/license-terms\/vs2026-ga-visualcpp-v14-redist-runtime\//);
-  assert.match(licence, /vc_redist\.x64\.exe, version 14\.52\.37025\.0/);
-  assert.match(licence, /not already installed/);
-  assert.match(licence, /"I Agree"/);
+  assert.match(licence, /version 14\.52\.37025\.0 or newer/);
+  assert.match(licence, /installer does not include it/);
+  assert.match(licence, /https:\/\/aka\.ms\/vc14\/vc_redist\.x64\.exe/);
+  assert.match(licence, /https:\/\/learn\.microsoft\.com\/cpp\/windows\/latest-supported-vc-redist/);
+  assert.doesNotMatch(licence, /included unmodified/);
   const config = fs.readFileSync(path.join(ROOT, 'desktop/electron-builder.win.config.cjs'), 'utf8');
   assert.match(config, /license: path\.join\(__dirname, 'nsis', 'license\.txt'\)/);
   assert.match(config, /perMachine: false/);
@@ -88,4 +90,17 @@ test('the build script and the record name the same tarballs, signer and toolcha
   assert.ok(workflow.includes(lib.toolchain.image.replace(/^debian:trixie/, 'debian:trixie')), 'the workflow runs the recorded image');
   assert.ok(workflow.includes(lib.toolchain.snapshot.replace(/\/$/, '')), 'the workflow reads the recorded snapshot');
   for (const [pkg, version] of Object.entries(lib.toolchain.packages)) assert.ok(workflow.includes(`${pkg}=${version}`), `${pkg}=${version} is pinned in the workflow`);
+});
+
+test('the record leaves d3dcompiler_47.dll out of the package, and says why', () => {
+  const r = parseWindowsRecord(JSON.stringify(base));
+  assert.deepEqual(r.electron.omit.map((o) => o.file), ['d3dcompiler_47.dll']);
+  assert.match(r.electron.omit[0]!.why, /System32/);
+  assert.ok(r.openForRelease.some((o) => o.id === 'd3dcompiler-removal'), 'running without it stays open until a Windows machine shows it');
+  const noOmit = structuredClone(base);
+  delete noOmit.electron.omit;
+  assert.deepEqual(parseWindowsRecord(JSON.stringify(noOmit)).electron.omit, []);
+  const bad = structuredClone(base);
+  bad.electron.omit = [{ file: '../d3dcompiler_47.dll', why: 'a path is not a file name of the zip' }];
+  assert.throws(() => parseWindowsRecord(JSON.stringify(bad)));
 });

@@ -99,6 +99,30 @@ describe('formatTelegramDigest', () => {
     assert.equal(formatTelegramDigest([], [], 'Daily digest')[0], 'No new matches since the last digest\\.');
   });
 
+  it('an empty recap says whether the search ran, was paused or failed (2026-12-27)', () => {
+    const ranSearch = { kind: 'ran', runs: 17, read: 9460, stored: 0, failedSources: 0, sources: 34 } as const;
+    const ran = formatTelegramDigest([], [], 'Daily digest', 0, 0, null, { search: ranSearch, sent: 0 })[0]!;
+    assert.match(ran, /^No new matches since the last digest\\.\n\nSearches since the last digest: 17 · postings read: 9,460 · new jobs stored: 0 · sources failing in the last search: 0 of 34\\.$/);
+    const paused = formatTelegramDigest([], [], 'Daily digest', 0, 0, null, { search: { kind: 'none', reason: 'paused' }, sent: 0 })[0]!;
+    assert.ok(paused.endsWith('No search ran since the last digest: automatic search is paused\\.'), paused);
+    const failed = formatTelegramDigest([], [], 'Daily digest', 0, 0, null, { search: { kind: 'failed', runs: 3 }, sent: 0 })[0]!;
+    assert.ok(failed.includes('Every search since the last digest failed \\(3 in all\\)'), failed);
+    const partial = formatTelegramDigest([], [], 'Daily digest', 0, 0, null, { search: { ...ranSearch, failedSources: 3 }, sent: 0 })[0]!;
+    assert.ok(partial.includes('sources failing in the last search: 3 of 34'), partial);
+  });
+
+  it('a match already sent on its own is counted, never listed twice', () => {
+    const ranSearch = { kind: 'ran', runs: 7, read: 4953, stored: 6, failedSources: 3, sources: 34 } as const;
+    const onlySent = formatTelegramDigest([], [], 'Daily digest', 0, 1, null, { search: ranSearch, sent: 2 })[0]!;
+    assert.match(onlySent, /^No new matches to list: 2 sent as alerts of their own since the last digest\\./);
+    assert.ok(!onlySent.includes('No new matches since the last digest'), onlySent);
+    assert.ok(onlySent.includes('1 new job is stored without a score'), onlySent);
+    const withMatch = formatTelegramDigest([job], [], 'Daily digest', 0, 0, null, { search: ranSearch, sent: 2 })[0]!;
+    assert.match(withMatch, /^\*Daily digest — 1 match\*\nSearches since the last digest: 7/);
+    assert.ok(withMatch.includes('Already sent as alerts of their own since the last digest, not listed again: 2\\.'), withMatch);
+    assert.equal(formatTelegramDigest([], [], 'Daily digest')[0], 'No new matches since the last digest\\.');
+  });
+
   it('writes no Apply line for a job that has no link, in the alert and in the recap (#360)', () => {
     // A posting saved as text or a PDF has no page address, and its alert ended "[Apply →]()".
     for (const url of ['', '   ', 'N/A', 'javascript:alert(1)']) {

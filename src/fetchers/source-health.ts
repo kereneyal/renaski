@@ -22,6 +22,8 @@ export const FETCH_STATUSES = [
   'bad_payload',
   // A folder that holds more entries than a look lists (datasets/folder-io.ts): no folder of job files.
   'too_many',
+  // A source set up in a way no fetcher can read (a careers page whose address is not one, a Comeet board outside the pilot list): the fault is the row, not the vendor.
+  'misconfigured',
   'unknown',
 ] as const;
 
@@ -100,6 +102,8 @@ export function classifyFetchError(err: unknown): FetchStatus {
   if (name === 'FolderError') return FOLDER_FAULT_STATUS[String((err as { fault?: unknown }).fault)] ?? 'unknown';
   // A 200 carrying HTML instead of JSON dies in resp.json().
   if (name === 'SyntaxError' || name === 'ZodError') return 'bad_payload';
+  // A Comeet board outside the pilot list, or Comeet switched off (discover/comeet.ts).
+  if (name === 'ComeetDisabledError') return 'misconfigured';
 
   const { code, message: causeMessage } = causeOf(err);
   // `redirect: 'error'` refusing a vendor's 302-to-marketing-page. Measured
@@ -114,6 +118,9 @@ export function classifyFetchError(err: unknown): FetchStatus {
     // fetchWithRetry's own rewrite of an AbortError.
     if (/timed out after \d+ms/.test(message)) return 'network';
     if (/schema invalid/i.test(message)) return 'bad_payload';
+    // The change watch refusing its own stored address (careerPageUrl): the
+    // row is set up wrong; no retry or vendor will change that.
+    if (/^career-page: /.test(message) && !/bot check/.test(message)) return 'misconfigured';
     // Any other transport failure undici reports as a bare "fetch failed".
     if (name === 'TypeError' && /fetch failed/i.test(message)) return 'network';
   }
@@ -277,6 +284,8 @@ export function describeStatus(status: string | null, atsType?: string): {
       return { label: 'Vendor error', tone: 'warn' };
     case 'network':
       return { label: 'Unreachable', tone: 'warn' };
+    case 'misconfigured':
+      return { label: 'Not readable as set up', tone: 'bad' };
     case 'unknown':
       return { label: 'Unknown error', tone: 'warn' };
     default:

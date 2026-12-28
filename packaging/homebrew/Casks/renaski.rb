@@ -1,9 +1,9 @@
 cask "renaski" do
   arch arm: "arm64", intel: "x64"
 
-  version "2.63.12"
-  sha256 arm:   "58ef6cae8d91ea7ef2e675646c4727edea26d20d6f1c22198fb165499f3a8fa2",
-         intel: "c98dd59e632b836b53cb6f219a46bc090962de00a5a87f3ac0a81b70f85db26a"
+  version "2.64.0"
+  sha256 arm:   "a48816a9cc741358bf28fc20958e7fef1643397f8b046f3af7b55bb5fad65ea0",
+         intel: "70f686846eedbc43fda7bda7a23d1dc55d4c7eb45d07efbed8859d27b0b7e856"
 
   url "https://github.com/kereneyal/renaski/releases/download/v#{version}/Renaski-#{version}-#{arch}.dmg"
   name "Renaski"
