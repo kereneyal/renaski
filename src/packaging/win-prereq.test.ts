@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { parseVersion, prerequisiteDecision, versionAtLeast } from './win-prereq';
+import { FETCH, FETCH_EXIT, fetchVerdict, parseVersion, prerequisiteDecision, redistOutcome, versionAtLeast, type DownloadedFacts } from './win-prereq';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MIN = '14.52.37025.0';
@@ -52,4 +52,63 @@ test('the NSIS installer carries the same minimum as the record', () => {
   assert.match(nsis, /Wow6432Node\)[\s\S]*?ReadRegDWORD \$R0 HKLM "\$\{RENASKI_PREREQ_KEY\}" "Major"/, 'and, where the 64-bit view has no key, the 32-bit one Microsoft documents');
   assert.match(nsis, /SOFTWARE\\Microsoft\\VisualStudio\\14\.0\\VC\\Runtimes\\x64/);
   assert.match(nsis, /\$\{Silent\}[\s\S]*SetErrorLevel 3[\s\S]*Quit/, 'silent setup refuses without running Microsoft installer');
+});
+
+// ADR 1081: setup downloads Microsoft's installer and checks it before running it.
+const fetchScript = fs.readFileSync(path.join(ROOT, 'desktop', 'nsis', 'vc-runtime-fetch.ps1'), 'utf8');
+const nsh = fs.readFileSync(path.join(ROOT, 'desktop', 'nsis', 'installer.nsh'), 'utf8');
+const microsoft: DownloadedFacts = {
+  finalUrl: 'https://download.visualstudio.microsoft.com/download/pr/x/VC_redist.x64.exe',
+  bytes: 25_000_000,
+  authenticodeStatus: 'Valid',
+  signer: FETCH.publisher,
+  chainRoot: 'CN=Microsoft Root Certificate Authority 2011, O=Microsoft Corporation, L=Redmond, S=Washington, C=US',
+  productName: 'Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.52.37025',
+  companyName: 'Microsoft Corporation',
+  fileVersion: '14.52.37025.0',
+};
+
+test('the downloaded file is run only when it is Microsoft\'s signed Visual C++ installer at the minimum or newer', () => {
+  assert.equal(fetchVerdict(microsoft, '14.52.37025.0'), FETCH_EXIT.ok);
+  assert.equal(fetchVerdict({ ...microsoft, fileVersion: '14.60.1.0' }, '14.52.37025.0'), FETCH_EXIT.ok);
+  assert.equal(fetchVerdict({ ...microsoft, finalUrl: 'https://evil.example/vc_redist.x64.exe' }, '14.52.37025.0'), FETCH_EXIT.origin);
+  assert.equal(fetchVerdict({ ...microsoft, finalUrl: 'https://microsoft.com.evil.example/x.exe' }, '14.52.37025.0'), FETCH_EXIT.origin);
+  assert.equal(fetchVerdict({ ...microsoft, finalUrl: 'http://download.visualstudio.microsoft.com/x.exe' }, '14.52.37025.0'), FETCH_EXIT.origin);
+  assert.equal(fetchVerdict({ ...microsoft, finalUrl: null }, '14.52.37025.0'), FETCH_EXIT.origin);
+  assert.equal(fetchVerdict({ ...microsoft, bytes: 1000 }, '14.52.37025.0'), FETCH_EXIT.origin);
+  assert.equal(fetchVerdict({ ...microsoft, authenticodeStatus: 'HashMismatch' }, '14.52.37025.0'), FETCH_EXIT.signature);
+  assert.equal(fetchVerdict({ ...microsoft, authenticodeStatus: 'NotSigned' }, '14.52.37025.0'), FETCH_EXIT.signature);
+  assert.equal(fetchVerdict({ ...microsoft, signer: 'CN=Microsoft Corporation Fake, O=Elsewhere' }, '14.52.37025.0'), FETCH_EXIT.publisher);
+  assert.equal(fetchVerdict({ ...microsoft, chainRoot: 'CN=Some Other Root' }, '14.52.37025.0'), FETCH_EXIT.publisher);
+  assert.equal(fetchVerdict({ ...microsoft, productName: 'Microsoft Edge' }, '14.52.37025.0'), FETCH_EXIT.product);
+  assert.equal(fetchVerdict({ ...microsoft, fileVersion: '14.52.37024.0' }, '14.52.37025.0'), FETCH_EXIT.product);
+  assert.equal(fetchVerdict({ ...microsoft, fileVersion: null }, '14.52.37025.0'), FETCH_EXIT.product);
+});
+
+test('the script on the machine and the installer hold the same URL, publisher, hosts and exit codes as the rule', () => {
+  assert.ok(fetchScript.includes(`$Url = '${FETCH.url}'`));
+  assert.ok(fetchScript.includes(`$Publisher = '${FETCH.publisher}'`));
+  assert.ok(fetchScript.includes(`$RootPattern = '${FETCH.root.source}'`));
+  assert.ok(fetchScript.includes(`$HostPattern = '${FETCH.host.source.replace(/\\\./g, '\\.')}'`));
+  assert.ok(fetchScript.includes(`$MinBytes = ${FETCH.minBytes / 1024 / 1024}MB`) && fetchScript.includes(`$MaxBytes = ${FETCH.maxBytes / 1024 / 1024}MB`));
+  for (const [name, code] of Object.entries(FETCH_EXIT)) if (code !== 0) assert.match(fetchScript, new RegExp(`exit ${code}\\b`), name);
+  assert.ok(nsh.includes(`!define RENASKI_PREREQ_URL "${FETCH.url}"`));
+  assert.match(nsh, /\$\{If\} \$R8 == 10\b/);
+  assert.match(nsh, /\$\{ElseIf\} \$R8 != 0\b/);
+  // The script only checks; setup runs the file in front of the person, so Microsoft's terms and UAC show.
+  assert.doesNotMatch(fetchScript, /Start-Process|\/quiet|\/install/i);
+  assert.match(nsh, /ExecWait '"\$PLUGINSDIR\\vcrt\\vc_redist\.x64\.exe"' \$R8/);
+  assert.doesNotMatch(nsh, /vc_redist\.x64\.exe"[^\n]*\/(?:quiet|passive)/);
+});
+
+test('Microsoft\'s installer\'s exit codes: done, restart, cancelled, no permission, failed', () => {
+  assert.equal(redistOutcome(0), 'installed');
+  assert.equal(redistOutcome(1638), 'installed');
+  assert.equal(redistOutcome(3010), 'restart');
+  assert.equal(redistOutcome(1602), 'cancelled');
+  assert.equal(redistOutcome(1223), 'no-permission');
+  assert.equal(redistOutcome(5), 'no-permission');
+  assert.equal(redistOutcome(1603), 'failed');
+  for (const code of [1602, 1223, 5, 3010]) assert.match(nsh, new RegExp(`\\$R8 == ${code}\\b`));
+  assert.match(nsh, /\$\{AndIf\} \$R8 != 1638/);
 });

@@ -8,6 +8,9 @@ import { alertsOff } from '../datasets/map';
 import { QUIET_STREAK } from '../fetchers/source-health';
 import { getSettings, pausedFamilies } from '../settings';
 import { lastSuccessfulRunAt } from './cron-run';
+import { summarizeSearches, type DigestSearch } from './digest-search';
+import { comeetSkipped } from '../fetchers/comeet';
+import { comeetSwitchedOn } from '../fetchers';
 import type { AlertJob } from '../types';
 
 /** The reach of the very first recap, before there is a previous one to measure from. */
@@ -27,7 +30,8 @@ export async function runDigestJob() {
 
   const found = await prisma.job.findMany({
     where: {
-      status: { in: [JobStatus.NEW, JobStatus.ALERTED] },
+      // Never sent: a match already alerted on its own is counted, not listed again (2026-12-27).
+      status: JobStatus.NEW,
       fetchedAt: { gte: since },
       // A held match is delivered on its own a few minutes from now (TASKS
       // §16); listing it here too would show the user the same posting twice.
@@ -97,7 +101,10 @@ export async function runDigestJob() {
   // Broadcast, not routed: the digest spans every search, so it goes to every
   // active target rather than to any one search's chat. A send every chat
   // refused throws, and the failed run keeps the mark where it was.
-  const delivery = await sendDigest(alerts, undefined, await quietSources(), undefined, 0, unscored);
+  const delivery = await sendDigest(alerts, undefined, await quietSources(), undefined, 0, unscored, {
+    search: await searchesSince(since),
+    sent: await prisma.job.count({ where: { alertedAt: { gte: since } } }),
+  });
   const durationMs = Date.now() - started;
   if (delivery.skipped !== null) {
     // Alerts off, or no chat: nothing to recap into. The matches found
@@ -124,13 +131,25 @@ async function quietSources(): Promise<QuietSourceAlert[]> {
       consecutiveFailures: { gte: QUIET_STREAK },
       ...(disabled.length > 0 ? { atsType: { notIn: disabled } } : {}),
     },
-    select: { name: true, atsType: true, lastFetchStatus: true, consecutiveFailures: true },
+    select: { name: true, atsType: true, atsToken: true, lastFetchStatus: true, consecutiveFailures: true },
     orderBy: [{ consecutiveFailures: 'desc' }, { name: 'asc' }],
   });
-  return rows.map((r) => ({
+  // A Comeet board the walk does not read while Comeet is off is quiet by instruction, like a paused family.
+  const comeet = await comeetSwitchedOn(settings.disabledSources);
+  return rows.filter((r) => !comeetSkipped(r, { comeet })).map((r) => ({
     name: r.name,
     atsType: r.atsType,
     status: r.lastFetchStatus,
     streak: r.consecutiveFailures,
   }));
+}
+
+/** What the hourly searches and Fetch now did since the last recap, so an empty recap says why it is empty. */
+async function searchesSince(since: Date): Promise<DigestSearch> {
+  const runs = await prisma.cronRun.findMany({
+    where: { name: { in: ['fetch', 'fetch-now'] }, startedAt: { gte: since } },
+    select: { status: true, stats: true },
+    orderBy: { startedAt: 'asc' },
+  });
+  return summarizeSearches(runs);
 }

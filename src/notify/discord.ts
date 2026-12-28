@@ -13,6 +13,7 @@ import {
   quietSourceList,
 } from './lines';
 import { tMarkup, type ChannelMarkup } from './markup';
+import { digestActivityLines, type DigestActivity } from '../jobs/digest-search';
 import { packMessages } from './pack';
 
 /*
@@ -90,13 +91,17 @@ export function formatDiscordDigest(
   more = 0,
   unscored = 0,
   address: string | null = null,
+  activity: DigestActivity | null = null,
 ): string[] {
   const health = formatDiscordHealthLine(quiet);
   const waiting = unscored > 0 ? discordText('digest.unscored', { n: unscored }) : '';
+  const extra = activity === null ? null : digestActivityLines(activity, jobs.length);
+  const searched = extra === null ? '' : extra.lines.map((line) => discordText(...line)).join('\n');
+  const empty = extra?.lead ? discordText(...extra.lead) : discordText('digest.empty');
   if (jobs.length === 0) {
-    return [[discordText('digest.empty'), waiting, health].filter((part) => part !== '').join('\n\n')];
+    return [[empty, searched, waiting, health].filter((part) => part !== '').join('\n\n')];
   }
-  const header = `**${discordText('digest.header', { title, n: jobs.length + more })}**${health ? `\n${health}` : ''}`;
+  const header = `**${discordText('digest.header', { title, n: jobs.length + more })}**${searched ? `\n${searched}` : ''}${health ? `\n${health}` : ''}`;
   const blocks = jobs.map((job) => formatDiscordAlert(job, address));
   if (more > 0) blocks.push(discordText('digest.more', { n: more }));
   if (waiting) blocks.push(waiting);

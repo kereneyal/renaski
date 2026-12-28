@@ -1,6 +1,6 @@
 {
   "name": "renaski",
-  "version": "2.64.0",
+  "version": "2.64.1",
   "private": true,
   "description": "A private, local-first career navigation system with 33 kinds of job source, evidence-backed applications, Career Master, and controlled interview follow-up.",
   "license": "MIT",
@@ -97,7 +97,10 @@
     "signing:envelope": "tsx src/scripts/signing-envelope.ts",
     "desktop:sign": "tsx src/scripts/desktop-sign.ts",
     "desktop:notarize": "tsx src/scripts/desktop-notarize.ts",
-    "desktop:release": "tsx src/scripts/desktop-release.ts"
+    "desktop:release": "tsx src/scripts/desktop-release.ts",
+    "ci:local": "bash scripts/ci-local.sh",
+    "ci:usage": "tsx src/scripts/ci-usage.ts",
+    "hooks:install": "git config core.hooksPath scripts/git-hooks && echo \"pre-push hook on: lint:types + unit tests before every push (git push --no-verify skips it)\""
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",

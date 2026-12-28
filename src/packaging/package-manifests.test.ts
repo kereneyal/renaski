@@ -9,14 +9,14 @@ import {
 } from './package-manifests';
 
 const SAMPLE_SUMS = [
-  '58ef6cae8d91ea7ef2e675646c4727edea26d20d6f1c22198fb165499f3a8fa2  Renaski-2.63.12-arm64.dmg',
-  'c98dd59e632b836b53cb6f219a46bc090962de00a5a87f3ac0a81b70f85db26a  Renaski-2.63.12-x64.dmg',
+  'a48816a9cc741358bf28fc20958e7fef1643397f8b046f3af7b55bb5fad65ea0  Renaski-2.64.0-arm64.dmg',
+  '70f686846eedbc43fda7bda7a23d1dc55d4c7eb45d07efbed8859d27b0b7e856  Renaski-2.64.0-x64.dmg',
 ].join('\n');
 
 describe('package manager manifests', () => {
   it('parses SHA256SUMS and matches checked-in packaging/homebrew/Casks/renaski.rb', () => {
-    const parsed = parseMacDmgChecksums(SAMPLE_SUMS, '2.63.12');
-    const rendered = renderHomebrewCask({ version: '2.63.12', ...parsed });
+    const parsed = parseMacDmgChecksums(SAMPLE_SUMS, '2.64.0');
+    const rendered = renderHomebrewCask({ version: '2.64.0', ...parsed });
     const caskPath = path.resolve(process.cwd(), 'packaging/homebrew/Casks/renaski.rb');
     const onDisk = fs.readFileSync(caskPath, 'utf8');
     assert.equal(onDisk, rendered);

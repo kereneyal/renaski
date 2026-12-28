@@ -1,28 +1,11 @@
 import type { WindowsRecord } from './win-record';
+import { FETCH } from './win-prereq';
 
 /** Printed on the internal installer, its manifest and its report. Nothing marked with it may be published. */
 export const INTERNAL_MARKER = 'INTERNAL TEST ONLY — NOT FOR PUBLIC DISTRIBUTION';
 
-/** The Microsoft runtime DLLs. Renaski never ships them; the verified prerequisite installs them on the machine. */
+/** The Microsoft runtime DLLs. Renaski never ships them; Microsoft's installer, downloaded at install time, puts them on the machine. */
 export const MICROSOFT_RUNTIME_DLLS = ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll'] as const;
-
-export interface PrerequisiteFacts {
-  sha256: string;
-  fileVersion: string | null;
-  authenticodeStatus: string;
-  subject: string | null;
-}
-
-/** Every way the official prerequisite can differ from the observed record. Empty means it may be used. */
-export function prerequisiteProblems(record: WindowsRecord, facts: PrerequisiteFacts): string[] {
-  const want = record.msvcRuntime.source;
-  const problems: string[] = [];
-  if (facts.sha256 !== want.sha256) problems.push(`sha256 ${facts.sha256} is not the recorded ${want.sha256}`);
-  if (facts.fileVersion !== want.version) problems.push(`FileVersion ${facts.fileVersion ?? 'missing'} is not the recorded ${want.version}`);
-  if (facts.authenticodeStatus !== 'Valid') problems.push(`Authenticode status is ${facts.authenticodeStatus}, not Valid`);
-  if (!facts.subject?.startsWith('CN=Microsoft Corporation,')) problems.push('Authenticode subject is not Microsoft Corporation');
-  return problems;
-}
 
 export type PrivacyPlan = { mode: 'scan' } | { mode: 'skip-internal' } | { refuse: string };
 
@@ -37,33 +20,40 @@ export function privacyPlan(options: { internalTest: boolean; synthetic: boolean
 }
 
 /**
- * Whether the three Microsoft DLLs may be missing from the payload: only when the verified prerequisite is staged,
- * the installer script runs it before Renaski starts, its minimum matches the record, and no such DLL is in the app.
+ * Whether the three Microsoft DLLs may be missing from the payload (ADR 1081): only when the installer script runs
+ * the prerequisite before Renaski starts, downloads Microsoft's installer through the checked fetch script instead
+ * of carrying it, its minimum matches the record, and no such DLL is in the app.
  */
-export function prerequisiteDeliveryProblems(input: { record: WindowsRecord; installerScript: string; appFileNames: readonly string[]; prerequisiteStaged: boolean }): string[] {
+export function prerequisiteDeliveryProblems(input: { record: WindowsRecord; installerScript: string; fetchScript: string; appFileNames: readonly string[] }): string[] {
   const problems: string[] = [];
-  if (!input.prerequisiteStaged) problems.push('the verified Microsoft prerequisite is not staged for the installer');
-  if (!/^\s*!insertmacro renaskiPrerequisite\b/m.test(input.installerScript)) problems.push('the installer script does not run the Microsoft prerequisite');
-  if (!/RENASKI_PREREQ_FILE\s+"\$\{BUILD_RESOURCES_DIR\}\\prerequisites\\vc_redist\.x64\.exe"/.test(input.installerScript)) problems.push('the installer script does not read the staged prerequisite from BUILD_RESOURCES_DIR');
+  const nsh = input.installerScript;
+  if (!/^\s*!insertmacro renaskiPrerequisite\b/m.test(nsh)) problems.push('the installer script does not run the Microsoft prerequisite');
+  if (/^\s*!define RENASKI_PREREQ_FILE\b/m.test(nsh) || /^\s*File\b[^\n]*vc_redist/im.test(nsh)) problems.push("the installer script carries Microsoft's installer; ADR 1081 downloads it at install time");
+  if (!/^\s*File \/oname=\$PLUGINSDIR\\vc-runtime-fetch\.ps1 "\$\{RENASKI_PREREQ_FETCH\}"/m.test(nsh)) problems.push('the installer script does not run the checked download script');
+  const url = /!define RENASKI_PREREQ_URL "([^"]+)"/.exec(nsh)?.[1];
+  if (url !== FETCH.url || url !== input.record.msvcRuntime.source.url) problems.push(`the installer downloads from ${url ?? 'nowhere'}, not Microsoft's permalink ${FETCH.url}`);
+  if (!input.fetchScript.includes(`$Url = '${FETCH.url}'`)) problems.push("the download script does not fetch Microsoft's permalink");
+  if (!input.fetchScript.includes(`$Publisher = '${FETCH.publisher}'`)) problems.push('the download script does not require Microsoft Corporation as the signer');
   const [major, minor, build, rbuild] = input.record.msvcRuntime.source.version.split('.');
   const minimum = { MIN_MAJOR: major, MIN_MINOR: minor, MIN_BLD: build, MIN_RBLD: rbuild, MIN_TEXT: input.record.msvcRuntime.source.version };
   for (const [name, value] of Object.entries(minimum)) {
-    const m = new RegExp(`!define RENASKI_PREREQ_${name} "?([^"\\s]+)"?`).exec(input.installerScript);
+    const m = new RegExp(`!define RENASKI_PREREQ_${name} "?([^"\\s]+)"?`).exec(nsh);
     if (!m || m[1] !== value) problems.push(`the installer minimum RENASKI_PREREQ_${name} is not the record's ${value}`);
   }
   const present = input.appFileNames.map((n) => n.split(/[\\/]/).pop()!.toLowerCase());
   for (const dll of MICROSOFT_RUNTIME_DLLS) if (present.includes(dll)) problems.push(`${dll} is in the Renaski payload; the prerequisite installs it instead`);
+  if (present.includes('vc_redist.x64.exe')) problems.push("vc_redist.x64.exe is in the Renaski payload; setup downloads it from Microsoft instead");
   return problems;
 }
 
 /** The manifest written beside an internal installer. It says what it is and that it cannot be published. */
-export function internalManifest(input: { commit: string; installer: string; installerSha256: string; prerequisite: PrerequisiteFacts; recordVersion: string }) {
+export function internalManifest(input: { commit: string; installer: string; installerSha256: string; recordVersion: string }) {
   return {
     marker: INTERNAL_MARKER,
     commit: input.commit,
     installer: input.installer,
     installerSha256: input.installerSha256,
-    prerequisite: { ...input.prerequisite, recordVersion: input.recordVersion },
+    prerequisite: { delivery: 'downloaded from Microsoft at install time (ADR 1081)', url: FETCH.url, minimumVersion: input.recordVersion },
     signed: false,
     publish: 'never',
     release: 'blocked',

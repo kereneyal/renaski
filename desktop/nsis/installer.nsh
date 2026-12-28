@@ -118,9 +118,11 @@
 !macroend
 
 ; --- Microsoft Visual C++ Runtime (x64) prerequisite ------------------------------------------------
-; The rule is src/packaging/win-prereq.ts; the minimum below must match third-party/windows/record.json
-; (a test holds them together). Microsoft's own installer runs only when the runtime is missing or older;
-; it shows its own UAC prompt and terms. Renaski's files are copied only after it succeeds.
+; ADR 1081: Renaski does not carry Microsoft's installer. When the x64 runtime is missing or older than the
+; minimum, setup downloads Microsoft's own vc_redist.x64.exe from Microsoft (vc-runtime-fetch.ps1 checks the
+; host, the size, the Authenticode signature, the publisher and the version) and runs it in front of the person,
+; so Microsoft's terms and UAC are shown. The rule is src/packaging/win-prereq.ts; the minimum below must match
+; third-party/windows/record.json (a test holds them together). Renaski's files are copied only after it succeeds.
 !ifndef BUILD_UNINSTALLER
   !define RENASKI_PREREQ_KEY "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64"
   !define RENASKI_PREREQ_MIN_MAJOR 14
@@ -128,12 +130,10 @@
   !define RENASKI_PREREQ_MIN_BLD 37025
   !define RENASKI_PREREQ_MIN_RBLD 0
   !define RENASKI_PREREQ_MIN_TEXT "14.52.37025.0"
-  !define RENASKI_PREREQ_FILE "${BUILD_RESOURCES_DIR}\prerequisites\vc_redist.x64.exe"
-  ; The verified Microsoft file must be present when the installer is compiled; without it no installer is made.
-  !if /FileExists "${RENASKI_PREREQ_FILE}"
-  !else
-    !error "The verified Microsoft prerequisite is not at ${RENASKI_PREREQ_FILE}; no installer is made without it."
-  !endif
+  !define RENASKI_PREREQ_URL "https://aka.ms/vc14/vc_redist.x64.exe"
+  !define RENASKI_PREREQ_PAGE "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+  !define RENASKI_PREREQ_FETCH "${__FILEDIR__}\vc-runtime-fetch.ps1"
+  !define RENASKI_PREREQ_MANUAL "Install it yourself from Microsoft: open ${RENASKI_PREREQ_PAGE} and choose the X64 Visual C++ Redistributable (${RENASKI_PREREQ_URL}). Then run Renaski Setup again."
 
   ; $R9 = "skip" when an x64 runtime of the minimum or newer is registered, otherwise "install".
   ; The installer is 32-bit, so the 64-bit registry view is read explicitly.
@@ -184,25 +184,48 @@
         SetErrorLevel 3
         Quit
       ${EndIf}
-      MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Renaski needs a Microsoft component: Microsoft Visual C++ Runtime (x64). Microsoft's own installer opens next in a window of its own, in front of this one; Windows asks your permission (UAC), and Microsoft's terms are shown if that installer shows them. Renaski continues only if that installer finishes. If you cancel, nothing is installed and your data is not changed." IDOK +3
+      MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Renaski needs a Microsoft component: Microsoft Visual C++ Runtime (x64), ${RENASKI_PREREQ_MIN_TEXT} or newer. Setup will download Microsoft's own installer from Microsoft (${RENASKI_PREREQ_URL}), check that Microsoft signed it, and open it in a window of its own. Microsoft's installer shows Microsoft's licence terms; installing it means you accept them with Microsoft. Windows then asks your permission (UAC). Renaski continues only if that installer finishes. If you cancel, nothing is installed and your data is not changed." IDOK +3
       SetErrorLevel 3
       Quit
       InitPluginsDir
-      File /oname=$PLUGINSDIR\vc_redist.x64.exe "${RENASKI_PREREQ_FILE}"
+      File /oname=$PLUGINSDIR\vc-runtime-fetch.ps1 "${RENASKI_PREREQ_FETCH}"
+      DetailPrint "Downloading Microsoft Visual C++ Runtime (x64) from Microsoft..."
+      nsExec::ExecToLog `"$PowerShellPath" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\vc-runtime-fetch.ps1" -OutDir "$PLUGINSDIR\vcrt" -MinVersion ${RENASKI_PREREQ_MIN_TEXT}`
+      Pop $R8
+      ${If} $R8 == 10
+        MessageBox MB_OK|MB_ICONSTOP "Setup could not download Microsoft's installer. Check the internet connection and run Setup again. Nothing was installed and your data was not changed.$\r$\n$\r$\n${RENASKI_PREREQ_MANUAL}"
+        SetErrorLevel 3
+        Quit
+      ${ElseIf} $R8 != 0
+        MessageBox MB_OK|MB_ICONSTOP "The downloaded file did not pass the check that it is Microsoft's signed Visual C++ installer (code $R8), so it was not run. Nothing was installed and your data was not changed.$\r$\n$\r$\n${RENASKI_PREREQ_MANUAL}"
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
       ; WIN-001: Renaski's window stepped aside so Microsoft's window (its licence, then UAC) is never hidden
       ; behind it; it comes back in front however Microsoft's installer ends: finished, cancelled or failed.
       HideWindow
-      ExecWait '"$PLUGINSDIR\vc_redist.x64.exe"' $R8
+      ExecWait '"$PLUGINSDIR\vcrt\vc_redist.x64.exe"' $R8
       BringToFront
-      ${If} $R8 != 0
-      ${AndIf} $R8 != 3010
-        MessageBox MB_OK|MB_ICONSTOP "Microsoft's installer did not finish (code $R8). Nothing was installed and your data was not changed. You can run Setup again."
+      ${If} $R8 == 1602
+        MessageBox MB_OK|MB_ICONINFORMATION "Microsoft's installer was cancelled. Nothing was installed and your data was not changed. You can run Setup again."
+        SetErrorLevel 3
+        Quit
+      ${ElseIf} $R8 == 1223
+      ${OrIf} $R8 == 5
+        MessageBox MB_OK|MB_ICONSTOP "Windows did not give Microsoft's installer the permission it needs (code $R8). An administrator can approve it at the UAC prompt. Nothing was installed and your data was not changed.$\r$\n$\r$\n${RENASKI_PREREQ_MANUAL}"
+        SetErrorLevel 3
+        Quit
+      ${ElseIf} $R8 == 3010
+        MessageBox MB_OK|MB_ICONINFORMATION "Microsoft's installer finished and asks for a restart of Windows. Setup continues now; restart Windows before you start Renaski."
+      ${ElseIf} $R8 != 0
+      ${AndIf} $R8 != 1638
+        MessageBox MB_OK|MB_ICONSTOP "Microsoft's installer did not finish (code $R8). Nothing was installed and your data was not changed.$\r$\n$\r$\n${RENASKI_PREREQ_MANUAL}"
         SetErrorLevel 3
         Quit
       ${EndIf}
       Call RenaskiPrereqDecide
       ${If} $R9 != "skip"
-        MessageBox MB_OK|MB_ICONSTOP "Renaski could not confirm that the Microsoft runtime is installed. Nothing was installed and your data was not changed. You can run Setup again."
+        MessageBox MB_OK|MB_ICONSTOP "Renaski could not confirm that the Microsoft runtime is installed. Nothing was installed and your data was not changed.$\r$\n$\r$\n${RENASKI_PREREQ_MANUAL}"
         SetErrorLevel 3
         Quit
       ${EndIf}

@@ -21,6 +21,7 @@ const HEALTH_LABEL = {
   network: 'sources.health.network',
   bad_payload: 'sources.health.badPayload',
   too_many: 'sources.health.tooMany',
+  misconfigured: 'sources.health.misconfigured',
   unknown: 'sources.health.unknown',
 } as const satisfies Record<FetchStatus, MessageKey>;
 

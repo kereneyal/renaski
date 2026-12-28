@@ -3,7 +3,9 @@
 // the macOS one is electron-builder.config.cjs, and neither reads the other.
 //
 // The payload is decided before it runs, as on macOS. Nothing here signs or
-// publishes: an installer made with it is for internal validation only.
+// publishes. Its default name marks an internal test installer; a release
+// candidate (`--release-candidate`) passes the release name instead
+// (src/packaging/win-release.ts), and is still unsigned and not publishable.
 //
 // It refuses to load unless that script runs it (win-build-guard.cjs), and
 // makes an installer only at the stage the script reached after verification.

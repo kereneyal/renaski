@@ -1,17 +1,33 @@
-# Monthly dependency updates (CI cost policy, CLAUDE.md): routine minor and
-# patch versions arrive together as one pull request a month; a major version
-# gets its own, because it is the one that can break. Security updates are a
-# repository setting, not this file: they open when an advisory is published,
-# whatever this schedule says.
+# Dependency updates (CI cost policy, CLAUDE.md, ADR 1080).
+#
+# PAUSED 2026-12-27 by the owner until the CI lanes of ADR 1080 are verified:
+# `open-pull-requests-limit: 0` stops routine version updates and opens none,
+# and leaves security updates alone (they are a repository setting, opened when
+# an advisory is published, with a limit of their own). To resume, delete the
+# three `open-pull-requests-limit: 0` lines: the monthly groups below come back
+# as they were.
+#
+# `rebase-strategy: disabled`: Dependabot no longer rebases its open pull
+# requests every time main moves; each rebase was a full CI run. A pull request
+# that needs one gets `@dependabot rebase` when it is about to be merged.
+#
+# When running: routine minor and patch versions arrive together as one pull
+# request a month; a major version gets its own, because it is the one that can
+# break. Security updates for one directory arrive grouped as one pull request.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
+    rebase-strategy: disabled
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ['*']
     # Majors that are migrations, not bumps.
     ignore:
       - dependency-name: zod
@@ -29,10 +45,26 @@ updates:
   # An action bump edits the Windows workflows, and each such PR runs them on
   # Windows runners (billed double): minor and patch updates arrive as one pull
   # request, and the majors as one more, apart from them.
+  # The desktop shell's own lockfile: security updates grouped as above; no
+  # routine updates while the pause lasts.
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    rebase-strategy: disabled
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ['*']
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0
+    rebase-strategy: disabled
     groups:
       github-actions:
         patterns: ['*']

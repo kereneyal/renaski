@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Opt-in (`npm run hooks:install`; ADR 1080): every push to a pull request is a
+# full CI run, so a type error or a red unit test is caught here first.
+# `git push --no-verify` skips it; `npm run ci:local` is the whole required job.
+set -euo pipefail
+echo "pre-push: lint:types + unit tests (skip with --no-verify)"
+npm run -s lint:types
+log=$(mktemp -t renaski-pre-push)
+npm test > "$log" 2>&1 || { tail -40 "$log"; echo "pre-push: unit tests failed (full log $log)"; exit 1; }
+echo "pre-push: passed"
