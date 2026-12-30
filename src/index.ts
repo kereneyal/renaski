@@ -11,6 +11,7 @@ import { runHnHiringJob } from './jobs/hn-hiring-job';
 import { runDiscoveryJob } from './jobs/discovery-job';
 import { packWorkWaiting, runPackJob, stopPackJob } from './jobs/pack-job';
 import { recordCronRun, type CronStats, type RunName } from './jobs/cron-run';
+import { SAME_BEAT_MS } from './notify/repeat-policy';
 import { cronWarningLevel, spreadMinute } from './schedule';
 import { getInstanceId, getSchedule } from './settings';
 import { isDigestHour, isFirstDigestHour, type Schedule } from './user-schedule';
@@ -156,8 +157,11 @@ async function onSchedule(
   fn: () => Promise<{ stats: CronStats }>,
 ): Promise<void> {
   const schedule = await getSchedule();
-  if (!due(new Date(), schedule)) return;
-  await recordCronRun(name, fn);
+  const now = new Date();
+  if (!due(now, schedule)) return;
+  // A summary already sent on this beat (a restart inside the hour, a second
+  // worker on the same database) is not sent again (2026-12-29, ADR 1085).
+  await recordCronRun(name, fn, { oncePerBeatMs: SAME_BEAT_MS });
 }
 
 function registerCron(

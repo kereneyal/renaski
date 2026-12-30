@@ -40,13 +40,15 @@ describe('formatStaleMessage', () => {
   });
 
   it('links to the job on the dashboard when its address is set, else to the posting', () => {
-    assert.equal(formatStaleMessage([recorded], 14, { address: 'http://127.0.0.1:4747/', timeZone: 'UTC' })[1]!.link, 'http://127.0.0.1:4747/jobs/259');
+    assert.equal(formatStaleMessage([recorded], 14, { address: 'http://192.168.1.20:4747/', timeZone: 'UTC' })[1]!.link, 'http://192.168.1.20:4747/jobs/259');
+    // A loopback address opens nothing on a phone: the posting's own link instead (2026-12-29).
+    assert.equal(formatStaleMessage([recorded], 14, { address: 'http://127.0.0.1:4747/', timeZone: 'UTC' })[1]!.link, recorded.url);
     assert.equal(formatStaleMessage([recorded], 14, at)[1]!.link, recorded.url);
     assert.equal(formatStaleMessage([{ ...recorded, url: 'saved-page.html' }], 14, at)[1]!.link, null);
   });
 
   it('is a reminder of its own on both channels: no match header, no score, no Apply link, nothing that prints as markup', () => {
-    const lines = formatStaleMessage([recorded], 14, { address: 'http://127.0.0.1:4747', timeZone: 'UTC' });
+    const lines = formatStaleMessage([recorded], 14, { address: 'http://192.168.1.20:4747', timeZone: 'UTC' });
     const [telegram] = formatPackNotice(lines);
     const [discord] = formatDiscordPackNotice(lines);
     for (const text of [telegram!, discord!]) {
@@ -58,7 +60,7 @@ describe('formatStaleMessage', () => {
       [
         '1 application has had no answer for more than 14 days',
         '• Senior Backend Engineer \\(Core Team\\) @ Playson — applied Sep 28, 2026 \\(20 days ago\\)',
-        '  http://127\\.0\\.0\\.1:4747/jobs/259',
+        '  http://192\\.168\\.1\\.20:4747/jobs/259',
       ].join('\n'),
     );
   });

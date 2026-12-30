@@ -64,6 +64,27 @@ const FIT_REASON_CODES = new Set<string>([
   'constraint.location_mismatch',
   'constraint.workplace_mismatch',
   'constraint.language_mismatch',
+  // ADR 1083: an occupation profile's parts.
+  'reason.occupation_match',
+  'reason.occupation_guess',
+  'reason.occupation_family',
+  'reason.no_experience_needed',
+  'reason.experience_meets',
+  'reason.degree_meets',
+  'reason.no_degree_needed',
+  'reason.license_held',
+  'gap.occupation_mismatch',
+  'gap.experience_short',
+  'gap.degree_required',
+  'gap.license_unlisted',
+  'gap.license_missing',
+  'unknown.occupation_guessed',
+  'unknown.occupation_unclassified',
+  'unknown.experience_unspecified',
+  'unknown.experience_unstated',
+  'unknown.degree_unstated',
+  'unknown.degree_unspecified',
+  'constraint.license_missing',
 ]);
 
 /** A stored fit reason code in the reader's language; an unknown code is shown as stored. */
@@ -102,9 +123,17 @@ export const ResultFitCell: FC<{
     return <Badge tone="neutral">{t('discover.fit.pending')}</Badge>;
   }
 
+  const occupationModel = breakdown.model === 'occupation';
   const componentRows: Array<{ label: string; score: number; max: number }> = [
-    { label: t('discover.fit.component.titleRole'), ...breakdown.components.titleRole },
-    { label: t('discover.fit.component.seniorityLeadership'), ...breakdown.components.seniorityLeadership },
+    // An occupation profile's first two parts are its occupation and the listing's requirements (ADR 1083).
+    {
+      label: t(occupationModel ? 'discover.fit.component.occupation' : 'discover.fit.component.titleRole'),
+      ...breakdown.components.titleRole,
+    },
+    {
+      label: t(occupationModel ? 'discover.fit.component.requirements' : 'discover.fit.component.seniorityLeadership'),
+      ...breakdown.components.seniorityLeadership,
+    },
     { label: t('discover.fit.component.skillsDomain'), ...breakdown.components.skillsDomain },
     { label: t('discover.fit.component.evidenceBacking'), ...breakdown.components.evidenceBacking },
     { label: t('discover.fit.component.locationWorkLanguage'), ...breakdown.components.locationWorkLanguage },

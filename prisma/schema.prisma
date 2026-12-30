@@ -159,6 +159,11 @@ model Company {
   // When the current pending hash was observed. NULL on legacy pending rows,
   // whose age cannot be reconstructed truthfully.
   pendingContentChangedAt DateTime?
+  // The page's lines as short hashes (watchlist/page-hash.ts:ContentWatch):
+  // the version last reported, and the pending one with the lines it added.
+  // A change is a line added or gone, never a reorder; NULL until the first
+  // read after this column arrived, which only takes a baseline.
+  contentWatch            Json?
 
   // TASKS N8 — BROWSER_PAGE rows: the lines of the page's text as the user
   // last pasted it (watchlist/paste.ts), the lines that were new against the
@@ -2315,6 +2320,14 @@ model DiscoverProfile {
   workplace        Workplace[]   @default([])
   seniority        String[]      @default([])
   enabledSources   String[]      @default([])
+  /// ADR 1083: occupation ids from src/occupations/taxonomy.json; empty = the title-based profile of ADR 1065.
+  occupationIds    String[]      @default([])
+  /// Years the seeker says they worked in the occupation; null = not stated.
+  experienceYears  Int?
+  /// Whether the seeker holds an academic degree; null = not stated.
+  hasDegree        Boolean?
+  /// Licence ids the seeker holds (src/occupations/requirements.ts); empty = none listed.
+  licenses         String[]      @default([])
   active           Boolean       @default(true)
   lastRunAt        DateTime?
   createdAt        DateTime      @default(now())
@@ -2332,44 +2345,54 @@ model DiscoverProfile {
 }
 
 model DiscoverListing {
-  id                   Int               @id @default(autoincrement())
-  canonicalUrl         String
-  canonicalUrlKey      String?
-  title                String
-  normalizedTitle      String
-  employerName         String
-  employerKey          String?
-  primaryLocation      String
-  rawLocation          String
-  normalizedLocation   String
-  city                 String?
-  countries            String[]          @default([])
-  regions              String[]          @default([])
-  workplace            Workplace         @default(UNKNOWN)
-  locationConfidence   String            @default("unknown")
-  department           String?
-  normalizedDepartment String?
-  employmentType       String?
-  seniority            String?
-  descriptionText      String            @db.Text
-  contentHash          String
-  descriptionSimhash   BigInt?
-  postedAt             DateTime?
-  postedAtKnown        Boolean           @default(false)
-  firstSeenAt          DateTime          @default(now())
-  lastSeenAt           DateTime          @default(now())
-  sourceUpdatedAt      DateTime?
-  lifecycle            String            @default("active")
-  consecutiveMisses    Int               @default(0)
-  staleAt              DateTime?
-  closedAt             DateTime?
-  candidateDupOfId     Int?
-  candidateDupOf       DiscoverListing?  @relation("DiscoverCandidateDup", fields: [candidateDupOfId], references: [id], onDelete: SetNull)
-  candidateDups        DiscoverListing[] @relation("DiscoverCandidateDup")
-  savedJobId           Int?
-  savedJob             Job?              @relation(fields: [savedJobId], references: [id], onDelete: SetNull)
-  createdAt            DateTime          @default(now())
-  updatedAt            DateTime          @updatedAt
+  id                    Int               @id @default(autoincrement())
+  canonicalUrl          String
+  canonicalUrlKey       String?
+  title                 String
+  normalizedTitle       String
+  employerName          String
+  employerKey           String?
+  primaryLocation       String
+  rawLocation           String
+  normalizedLocation    String
+  city                  String?
+  countries             String[]          @default([])
+  regions               String[]          @default([])
+  workplace             Workplace         @default(UNKNOWN)
+  locationConfidence    String            @default("unknown")
+  department            String?
+  normalizedDepartment  String?
+  employmentType        String?
+  seniority             String?
+  descriptionText       String            @db.Text
+  contentHash           String
+  descriptionSimhash    BigInt?
+  postedAt              DateTime?
+  postedAtKnown         Boolean           @default(false)
+  firstSeenAt           DateTime          @default(now())
+  lastSeenAt            DateTime          @default(now())
+  sourceUpdatedAt       DateTime?
+  lifecycle             String            @default("active")
+  consecutiveMisses     Int               @default(0)
+  staleAt               DateTime?
+  closedAt              DateTime?
+  candidateDupOfId      Int?
+  candidateDupOf        DiscoverListing?  @relation("DiscoverCandidateDup", fields: [candidateDupOfId], references: [id], onDelete: SetNull)
+  candidateDups         DiscoverListing[] @relation("DiscoverCandidateDup")
+  savedJobId            Int?
+  savedJob              Job?              @relation(fields: [savedJobId], references: [id], onDelete: SetNull)
+  // Occupation and requirements read off the listing by code (ADR 1083); unknown until read.
+  occupationIds         String[]          @default([])
+  occupationFamilies    String[]          @default([])
+  occupationConfidence  String            @default("unknown")
+  taxonomyVersion       Int?
+  experienceRequirement String            @default("unknown")
+  degreeRequirement     String            @default("unknown")
+  employmentTypes       String[]          @default([])
+  requiredLicenses      String[]          @default([])
+  requiredLanguages     String[]          @default([])
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
 
   sources DiscoverSourceListing[]
   results DiscoverResult[]
@@ -2380,6 +2403,8 @@ model DiscoverListing {
   @@index([candidateDupOfId])
   @@index([lifecycle, lastSeenAt])
   @@index([countries], type: Gin)
+  @@index([occupationFamilies], type: Gin)
+  @@index([taxonomyVersion])
   @@map("discover_listing")
 }
 

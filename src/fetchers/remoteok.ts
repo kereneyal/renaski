@@ -60,11 +60,32 @@ export function mapRemoteokFeed(raw: unknown, companyId: number): NormalizedJob[
   return out;
 }
 
+/**
+ * The one link a row keeps. Remote OK's own page first: its API terms ask for a
+ * link back to Remote OK with each posting (read 2026-12-30), and that page
+ * carries the employer's Apply button. The employer's `apply_url` only when the
+ * feed gave no usable page, so a row never loses its way to the employer; such a
+ * row has no link back to Remote OK (docs/source-policy.md). Empty when neither
+ * is an http(s) address, and an alert then shows no Apply line.
+ */
+function postingLink(page: string | undefined, apply: string | undefined): string {
+  for (const candidate of [page, apply]) {
+    const trimmed = candidate?.trim() ?? '';
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
+    } catch {
+      // not an address: try the next one
+    }
+  }
+  return '';
+}
+
 function toNormalized(j: RemoteOkJob, companyId: number): NormalizedJob {
   const title = j.position ?? j.title ?? 'Untitled';
   const company = j.company ?? j.company_name ?? '';
   const externalId = j.id || j.slug || hashShortId(`${title}|${company}`);
-  const url = j.apply_url ?? j.url ?? '';
+  const url = postingLink(j.url, j.apply_url);
   const location = formatLocation(j.location ?? '', company);
   const postedAt = parsePostedAt(j.epoch, j.date);
   return {

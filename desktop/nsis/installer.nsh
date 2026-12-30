@@ -16,6 +16,7 @@
 
 !include LogicLib.nsh
 !include FileFunc.nsh
+!include x64.nsh
 
 !define RENASKI_STOP_FILE "$LOCALAPPDATA\Renaski Desktop\stop-requested"
 !define RENASKI_STOP_SECONDS 120
@@ -23,9 +24,27 @@
 ; $R0: 0 = something runs from the install folder, 1 = nothing does, anything else = Windows gave no answer.
 ; $R3: the names of what runs (at most five), for the person to see; empty when nothing does.
 ; The folder goes over in the environment, so no character of it is read as PowerShell. The uninstaller itself does not count.
+;
+; Issue #314: Setup is a 32-bit program, and the PowerShell it finds in $SYSDIR is the 32-bit one. From there
+; Get-Process cannot read the path of a 64-bit process (Renaski, its Postgres), so a check run that way saw
+; nothing, the old uninstaller took the files of the running app, and a Cancel left a broken install with no
+; uninstall entry. So the check runs 64-bit PowerShell (Sysnative) on 64-bit Windows, refuses to answer
+; "nothing" from a 32-bit one there (exit 2), and counts a process of this session named like Renaski or
+; Postgres whose path it cannot read as running. A process counts when its program lies under the install
+; folder, its short (8.3) name, or this account's junction to Postgres (ADR 1076).
 !macro renaskiProbe
   System::Call 'kernel32::SetEnvironmentVariable(t "RENASKI_INSTALL_DIR", t "$INSTDIR")'
-  nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -Command "try { $$d = $$env:RENASKI_INSTALL_DIR.TrimEnd('\') + '\'; $$p = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $$f = $$null; try { $$f = $$_.Path } catch { }; if ($$f -and $$f.StartsWith($$d, [StringComparison]::OrdinalIgnoreCase) -and $$_.ProcessName -notlike 'Uninstall*' -and $$_.ProcessName -notlike '*Setup*' -and $$_.ProcessName -ne 'old-uninstaller') { $$_ } }); if ($$p.Count -gt 0) { [Console]::Out.Write(((@($$p | ForEach-Object { $$_.ProcessName + '.exe' } | Select-Object -Unique -First 5)) -join ', ') + ' (' + $$p[0].Path + ')'); exit 0 } else { exit 1 } } catch { exit 2 }"`
+  StrCpy $R7 ""
+  ${If} ${FileExists} "$INSTDIR\*.*"
+    GetFullPathName /SHORT $R7 "$INSTDIR"
+  ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariable(t "RENASKI_INSTALL_DIR_SHORT", t "$R7")'
+  StrCpy $R6 "$PowerShellPath"
+  ${If} ${RunningX64}
+  ${AndIf} ${FileExists} "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    StrCpy $R6 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+  nsExec::ExecToStack `"$R6" -NoProfile -NonInteractive -Command "try { if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { exit 2 }; $$r = @(@($$env:RENASKI_INSTALL_DIR, $$env:RENASKI_INSTALL_DIR_SHORT) | Where-Object { $$_ } | ForEach-Object { $$_.TrimEnd('\') + '\' }); if ($$r.Count -eq 0) { exit 2 }; if ($$env:ProgramData) { $$r += (Join-Path $$env:ProgramData ('Renaski-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + '\pkg')) + '\' }; $$s = [Diagnostics.Process]::GetCurrentProcess().SessionId; $$p = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $$o = $$_; $$f = $$null; try { $$f = $$o.Path } catch { }; $$n = $$o.ProcessName; if ($$n -notlike 'Uninstall*' -and $$n -notlike '*Setup*' -and $$n -ne 'old-uninstaller') { if ($$f) { if (@($$r | Where-Object { $$f.StartsWith($$_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0) { $$o } } elseif ($$o.SessionId -eq $$s -and ($$n -eq 'Renaski' -or $$n -eq 'postgres')) { $$o } } }); if ($$p.Count -gt 0) { $$w = $$p[0].Path; if (-not $$w) { $$w = 'path not readable' }; [Console]::Out.Write(((@($$p | ForEach-Object { $$_.ProcessName + '.exe' } | Select-Object -Unique -First 5)) -join ', ') + ' (' + $$w + ')'); exit 0 } else { exit 1 } } catch { exit 2 }"`
   Pop $R0
   Pop $R3
   ${If} $R0 != 0

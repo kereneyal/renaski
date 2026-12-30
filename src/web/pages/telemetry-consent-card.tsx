@@ -2,10 +2,12 @@
 import { t } from '../../i18n/t';
 import {
   isPurposeEnabled,
+  shouldShowTelemetryPrompt,
   TELEMETRY_PURPOSES,
   type TelemetryConsentState,
   type TelemetryPurpose,
 } from '../../telemetry/consent';
+import { isExternalTelemetryDeliveryActive } from '../../telemetry/runtime';
 
 const PURPOSE_KEYS: Record<TelemetryPurpose, { label: string; desc: string; sample: string }> = {
   product_analytics: {
@@ -28,6 +30,7 @@ const PURPOSE_KEYS: Record<TelemetryPurpose, { label: string; desc: string; samp
 export interface TelemetryConsentCardProps {
   consent: TelemetryConsentState;
   returnTo?: string;
+  externalDeliveryActive?: boolean;
 }
 
 /**
@@ -35,7 +38,11 @@ export interface TelemetryConsentCardProps {
  * All three purposes default to OFF, can be revoked independently, and preserve
  * deletion capabilities after revocation.
  */
-export function TelemetryConsentCard({ consent, returnTo = '/settings?tab=general#privacy' }: TelemetryConsentCardProps) {
+export function TelemetryConsentCard({
+  consent,
+  returnTo = '/settings?tab=general#privacy',
+  externalDeliveryActive = isExternalTelemetryDeliveryActive(),
+}: TelemetryConsentCardProps) {
   return (
     <div id="privacy" class="space-y-4">
       <p class="text-sm text-ink-muted">{t('telemetry.consent.intro')}</p>
@@ -72,16 +79,18 @@ export function TelemetryConsentCard({ consent, returnTo = '/settings?tab=genera
 
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
                   {!enabled ? (
-                    <form method="post" action="/settings/telemetry/grant">
-                      <input type="hidden" name="purpose" value={purpose} />
-                      <input type="hidden" name="returnTo" value={returnTo} />
-                      <button
-                        type="submit"
-                        class="rounded-lg border border-rule bg-surface px-3 py-1.5 text-meta font-medium text-ink hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                      >
-                        {t('telemetry.consent.enable')}
-                      </button>
-                    </form>
+                    externalDeliveryActive ? (
+                      <form method="post" action="/settings/telemetry/grant">
+                        <input type="hidden" name="purpose" value={purpose} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <button
+                          type="submit"
+                          class="rounded-lg border border-rule bg-surface px-3 py-1.5 text-meta font-medium text-ink hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          {t('telemetry.consent.enable')}
+                        </button>
+                      </form>
+                    ) : null
                   ) : (
                     <form method="post" action="/settings/telemetry/revoke">
                       <input type="hidden" name="purpose" value={purpose} />
@@ -131,17 +140,93 @@ export function TelemetryConsentCard({ consent, returnTo = '/settings?tab=genera
 }
 
 /**
+ * Clear, non-blocking one-time consent prompt shown before onboarding measurement
+ * (and once for existing installs upgrading from earlier versions).
+ * Never preselects consent, never registers tracking IDs before affirmative choice,
+ * and allows full app usage under both choices.
+ */
+export function FirstLaunchConsentPrompt({
+  consent,
+  returnTo = '/welcome?step=profile',
+  externalDeliveryActive = isExternalTelemetryDeliveryActive(),
+}: {
+  consent: TelemetryConsentState;
+  returnTo?: string;
+  externalDeliveryActive?: boolean;
+}) {
+  if (!shouldShowTelemetryPrompt(consent, { externalDeliveryActive })) return null;
+  return (
+    <section
+      aria-labelledby="telemetry-first-launch-title"
+      class="mt-6 rounded-xl border border-rule bg-surface p-5 shadow-sm space-y-3"
+    >
+      <div class="space-y-1.5">
+        <h2 id="telemetry-first-launch-title" class="text-section text-ink">
+          {t('telemetry.prompt.title')}
+        </h2>
+        <p class="text-sm text-ink-muted leading-relaxed">{t('telemetry.prompt.body')}</p>
+        <p class="text-meta text-ink-muted">{t('telemetry.consent.modeNotice')}</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 pt-1">
+        <form method="post" action="/settings/telemetry/grant">
+          <input type="hidden" name="purpose" value="product_analytics" />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <button
+            type="submit"
+            class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+          >
+            {t('telemetry.prompt.share')}
+          </button>
+        </form>
+
+        <form method="post" action="/settings/telemetry/decline">
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <button
+            type="submit"
+            class="rounded-lg border border-rule bg-surface-muted px-4 py-2 text-sm font-medium text-ink hover:border-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+          >
+            {t('telemetry.prompt.decline')}
+          </button>
+        </form>
+      </div>
+
+      <p class="text-meta text-ink-muted">{t('telemetry.prompt.settingsHint')}</p>
+    </section>
+  );
+}
+
+/**
  * Non-blocking optional consent disclosure shown on the first welcome screen
  * so users can choose before measured onboarding steps without any friction.
  */
-export function PreOnboardingConsentDisclosure({ consent }: { consent: TelemetryConsentState }) {
+export function PreOnboardingConsentDisclosure({
+  consent,
+  externalDeliveryActive = isExternalTelemetryDeliveryActive(),
+}: {
+  consent: TelemetryConsentState;
+  externalDeliveryActive?: boolean;
+}) {
+  if (shouldShowTelemetryPrompt(consent, { externalDeliveryActive })) {
+    return (
+      <FirstLaunchConsentPrompt
+        consent={consent}
+        returnTo="/welcome?step=profile"
+        externalDeliveryActive={externalDeliveryActive}
+      />
+    );
+  }
   return (
     <details class="mt-6 rounded-xl border border-rule bg-surface-muted/30 p-4 text-sm">
       <summary class="cursor-pointer font-medium text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded">
         {t('telemetry.consent.title')}
       </summary>
       <div class="mt-3">
-        <TelemetryConsentCard consent={consent} returnTo="/welcome?step=profile" />
+        <TelemetryConsentCard
+          consent={consent}
+          returnTo="/welcome?step=profile"
+          externalDeliveryActive={externalDeliveryActive}
+        />
       </div>
     </details>
   );

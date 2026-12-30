@@ -16,7 +16,13 @@ import type { ParseFailure } from './text-utils';
  *   markdown fence or a sentence before or after is never read;
  * - it tells a reply cut off inside the JSON (still inside a string, or an
  *   object never closed) from a malformed one, with braces inside strings
- *   not counted — the cut-off one is not worth a retry;
+ *   not counted — the cut-off one is not worth a retry. A reply the
+ *   repairing scan could not close is called cut off only when it also
+ *   looks unfinished: a fenced reply that ends in `}` and its closing fence,
+ *   or whose quotes close the object when read by JSON's own rule, finished
+ *   and is malformed (2026-12-28: a quoted phrase followed by a colon
+ *   flipped the scan, and a finished story pack was reported cut off and
+ *   never asked again);
  * - a strict JSON.parse of the object comes first: a valid reply is read
  *   exactly as before. Only when that fails is the repaired copy parsed, in
  *   which a quote inside a string that is not followed by `,` `:` `}` `]` or
@@ -128,6 +134,46 @@ function scanObject(text: string, start: number): Scan {
   return { raw: text.slice(start), repaired: out.join(''), cutOff: true };
 }
 
+/**
+ * Whether the object that opens at `start` closes when every unescaped quote
+ * toggles a string, as JSON itself reads quotes. Exact for valid JSON, and
+ * still right for a reply whose stray quotes come in pairs.
+ */
+function closesByJsonQuotes(text: string, start: number): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') depth++;
+    else if ((ch === '}' || ch === ']') && --depth === 0) return true;
+  }
+  return false;
+}
+
+/** How the reply's text ends: a brace and a closing fence, a bare brace, or anything else. */
+type ReplyEnding = 'fence' | 'brace' | 'other';
+function replyEnding(text: string): ReplyEnding {
+  if (/\}\s*`{3}\s*$/.test(text)) return 'fence';
+  if (/\}\s*$/.test(text)) return 'brace';
+  return 'other';
+}
+
+/**
+ * Whether a reply the repairing scan could not close was really cut off.
+ * A fenced reply that ends in its object's brace and the closing fence was
+ * finished by the model; so was one whose quotes close the object by JSON's
+ * rule. Either is malformed, and worth the one retry a cut-off is not.
+ */
+function reallyCutOff(text: string, start: number): boolean {
+  return replyEnding(text) !== 'fence' && !closesByJsonQuotes(text, start);
+}
+
 function tryParse(text: string): { ok: true; value: unknown } | { ok: false; message: string } {
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -165,7 +211,9 @@ export function readJsonReply(text: string): JsonReply {
   for (const start of starts) {
     const scan = scanObject(text, start);
     if (scan.cutOff) {
-      failure = { ok: false, error: 'reply cut off inside the JSON', cutOff: true };
+      failure = reallyCutOff(text, start)
+        ? { ok: false, error: 'reply cut off inside the JSON', cutOff: true }
+        : { ok: false, error: 'malformed JSON in reply' };
       continue;
     }
     const strict = tryParse(scan.raw);
@@ -181,8 +229,12 @@ export interface ReplyShape {
   replyChars: number;
   /** The reply opens with a markdown fence, or with the object itself, or with prose. */
   opens: 'fence' | 'object' | 'prose';
-  /** The first object closed (a reply that did not is cut off). */
+  /** The first object closed under the repairing scan. */
   closed: boolean;
+  /** How the reply's text ends: `fence` or `brace` is a reply the model finished, whatever `closed` says. */
+  ending: 'fence' | 'brace' | 'other';
+  /** The reader called it cut off (unfinished), not malformed. */
+  cutOff: boolean;
   /** Where the strict parse stopped, as an offset into the object, and what kind of character stood there. */
   errorAt?: number;
   errorChar?: 'quote' | 'comma' | 'colon' | 'brace' | 'bracket' | 'newline' | 'digit' | 'hebrew' | 'latin' | 'other';
@@ -209,17 +261,20 @@ export function replyShape(text: string): ReplyShape {
   const start = text.indexOf('{');
   const head = text.trimStart();
   const opens = head.startsWith('```') ? 'fence' : head.startsWith('{') ? 'object' : 'prose';
-  if (start === -1) return { replyChars: text.length, opens, closed: false, repairs: false };
+  const ending = replyEnding(text);
+  if (start === -1) return { replyChars: text.length, opens, closed: false, ending, cutOff: false, repairs: false };
   const scan = scanObject(text, start);
-  if (scan.cutOff) return { replyChars: text.length, opens, closed: false, repairs: false };
+  if (scan.cutOff) return { replyChars: text.length, opens, closed: false, ending, cutOff: reallyCutOff(text, start), repairs: false };
   const strict = tryParse(scan.raw);
-  if (strict.ok) return { replyChars: text.length, opens, closed: true, repairs: false };
+  if (strict.ok) return { replyChars: text.length, opens, closed: true, ending, cutOff: false, repairs: false };
   const at = /position (\d+)/.exec(strict.message)?.[1];
   const errorAt = at === undefined ? undefined : Number(at);
   return {
     replyChars: text.length,
     opens,
     closed: true,
+    ending,
+    cutOff: false,
     ...(errorAt !== undefined && { errorAt, errorChar: charClass(scan.raw[errorAt]) }),
     repairs: tryParse(scan.repaired).ok,
   };

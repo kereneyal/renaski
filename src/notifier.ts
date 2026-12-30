@@ -8,7 +8,10 @@ import {
   formatSalary,
   hasApplyLink,
   jobPageLink,
+  messageText,
+  pageChangeDetail,
   quietSourceList,
+  quietSourceNames,
   type MessageLine,
   type PageChangeNotice,
   type QuietSourceAlert,
@@ -134,12 +137,14 @@ export async function sendDigest(
   unscored = 0,
   /** What the searches did and what was already sent since the last recap (`digest-search.ts`); null for a held delivery. */
   activity: DigestActivity | null = null,
+  /** The same failing sources, in the same state, as the last digest: one short line instead of the list (`notify/repeat-policy.ts`). */
+  quietUnchanged = false,
 ): Promise<Delivery> {
   const address = await dashboardAddress();
   return broadcast(
     {
-      telegram: formatTelegramDigest(jobs, quiet, title, more, unscored, address, activity),
-      discord: formatDiscordDigest(jobs, quiet, title, more, unscored, address, activity),
+      telegram: formatTelegramDigest(jobs, quiet, title, more, unscored, address, activity, quietUnchanged),
+      discord: formatDiscordDigest(jobs, quiet, title, more, unscored, address, activity, quietUnchanged),
     },
     targetId,
   );
@@ -155,8 +160,9 @@ export function formatTelegramDigest(
   /** The dashboard's address: each match then links to its page there (#487). */
   address: string | null = null,
   activity: DigestActivity | null = null,
+  quietUnchanged = false,
 ): string[] {
-  const healthLine = formatSourceHealthLine([...quiet]);
+  const healthLine = formatSourceHealthLine([...quiet], quietUnchanged);
   const waiting = unscored > 0 ? telegramText('digest.unscored', { n: unscored }) : '';
   const extra = activity === null ? null : digestActivityLines(activity, jobs.length);
   const searched = extra === null ? '' : extra.lines.map((line) => telegramText(...line)).join('\n');
@@ -304,7 +310,7 @@ export function formatJobMessage(job: AlertJob, address: string | null = null): 
       : telegramText('notify.alert.header', { score });
   lines.push(`*${headline}*`);
   lines.push(
-    `*${escapeMarkdownV2(job.title)}* @ ${escapeMarkdownV2(job.companyName)}`,
+    `*${escapeMarkdownV2(messageText(job.title))}* @ ${escapeMarkdownV2(messageText(job.companyName))}`,
   );
   lines.push(
     `📍 ${escapeMarkdownV2(formatPlaceLine(job))} \\| 💰 ${escapeMarkdownV2(formatSalary(job.salaryMin, job.salaryMax, job.salaryCurrency, job.salaryPeriod))}`,
@@ -322,7 +328,7 @@ export function formatJobMessage(job: AlertJob, address: string | null = null): 
     lines.push(`🎯 ${escapeMarkdownV2(job.profileScores)}`);
   }
   if (job.summary) {
-    lines.push(`_${escapeMarkdownV2(job.summary)}_`);
+    lines.push(`_${escapeMarkdownV2(messageText(job.summary))}_`);
   }
   if (job.attribution) {
     lines.push(escapeMarkdownV2(job.attribution));
@@ -342,8 +348,9 @@ export function formatJobMessage(job: AlertJob, address: string | null = null): 
  * the dashboard, and nagging about it daily is how a digest trains its
  * reader to stop looking.
  */
-export function formatSourceHealthLine(sources: QuietSourceAlert[]): string {
+export function formatSourceHealthLine(sources: QuietSourceAlert[], unchanged = false): string {
   if (sources.length === 0) return '';
+  if (unchanged) return `⚠️ ${telegramText('sourceHealth.unchanged', { n: sources.length, sources: quietSourceNames(sources) })}`;
   return `⚠️ ${telegramText('sourceHealth.line', { n: sources.length, sources: quietSourceList(sources) })}`;
 }
 
@@ -358,9 +365,13 @@ export function formatSourceHealthLine(sources: QuietSourceAlert[]): string {
  */
 export function formatPageChangeMessage(pages: readonly PageChangeNotice[]): string {
   const header = `*★ ${telegramText('pageChange.header', { n: pages.length })}*`;
-  const lines = pages.map(
-    (p) => `• [${escapeMarkdownV2(p.companyName)}](${escapeMarkdownV2Url(p.url)})`,
-  );
+  const lines = pages.map((p) => {
+    const link = `• [${escapeMarkdownV2(messageText(p.companyName))}](${escapeMarkdownV2Url(p.url)})`;
+    const detail = pageChangeDetail(p);
+    if (detail === null) return link;
+    const quotes = detail.quotes.map((q) => `  “${escapeMarkdownV2(q)}”`);
+    return [`${link} — ${telegramText('pageChange.lines', detail.counts)}`, ...quotes].join('\n');
+  });
   return [header, ...lines, telegramText('pageChange.footer')].join('\n');
 }
 
@@ -389,7 +400,7 @@ export async function sendStaleReminder(lines: readonly MessageLine[]): Promise<
  * needs, since Telegram refuses a longer one whole. Pure.
  */
 export function formatPackNotice(lines: readonly MessageLine[]): string[] {
-  const blocks = lines.map((l) => escapeMarkdownV2(l.text) + (l.link ? `\n  ${escapeMarkdownV2(l.link)}` : ''));
+  const blocks = lines.map((l) => escapeMarkdownV2(messageText(l.text)) + (l.link ? `\n  ${escapeMarkdownV2(l.link)}` : ''));
   return packMessages('', blocks, '\n', MAX_MESSAGE_LENGTH);
 }
 

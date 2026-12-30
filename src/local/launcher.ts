@@ -141,6 +141,7 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
     }
   }
   const firstRun = !ownDatabase && !fs.existsSync(path.join(paths.pgdata, 'PG_VERSION'));
+  if (ownDatabase && !databaseOnly) await finishRestore(dataDir, ownDatabase);
 
   let database: LocalDatabase | null = null;
   if (!ownDatabase) {
@@ -152,6 +153,9 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
       if (err instanceof LocalDatabaseError) fail(err.message);
       throw err;
     }
+    // A restore the dashboard staged is made now, with nothing else connected (ADR 1082), and before the guard
+    // reads the history: the guard then judges the restored data, exactly as it judges any other.
+    if (!databaseOnly) await finishRestore(dataDir, database.url);
     // `db` alone is how a person restores a copy: it must open the very data the guard would refuse.
     if (desktopToken && !databaseOnly) {
       // ADR 1068: the guard, its checked copy, then the migration runner — before the worker or the dashboard
@@ -286,21 +290,42 @@ async function run(databaseOnly: boolean, dataDir: string, paths: Paths): Promis
  * would be refused, as any script run from a terminal is). `npm start` spawns
  * it as before.
  */
-function runScript(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ status: number | null; stderr: string }> {
+function runScript(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<{ status: number | null; stderr: string; stdout: string }> {
   if (!desktopToken) {
     const run = spawnSync(process.execPath, [file, ...args], { cwd: ROOT, env, encoding: 'utf8' });
-    return Promise.resolve({ status: run.status, stderr: run.stderr || run.error?.message || '' });
+    return Promise.resolve({ status: run.status, stderr: run.stderr || run.error?.message || '', stdout: run.stdout ?? '' });
   }
   return new Promise((resolve) => {
     let stderr = '';
+    let stdout = '';
     const proc = fork(file, args, { cwd: ROOT, env, silent: true, execArgv: childExecArgv(process.execArgv, process.allowedNodeEnvironmentFlags) });
     // The encrypted copy is made with a key from the secret store.
     answerKeyRequests(proc, profileKey, 'script');
-    proc.stdout?.resume();
+    proc.stdout?.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
     proc.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-    proc.on('error', (err) => resolve({ status: 1, stderr: err.message }));
-    proc.on('exit', (code) => resolve({ status: code, stderr }));
+    proc.on('error', (err) => resolve({ status: 1, stderr: err.message, stdout }));
+    proc.on('exit', (code) => resolve({ status: code, stderr, stdout }));
   });
+}
+
+/**
+ * A restore staged on Settings, Your data (ADR 1082), made at the start: a
+ * copy of the live data first, then the swap. Without the copy there is no
+ * swap; the restore keeps waiting and the start goes on with the data as it is.
+ */
+async function finishRestore(dataDir: string, databaseUrl: string): Promise<void> {
+  if (!fs.existsSync(path.join(dataDir, 'restore', 'pending.json'))) return;
+  const env = { ...process.env, DATABASE_URL: databaseUrl };
+  const safety = path.join(dataDir, 'backups', `pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.jcbk`);
+  say('A restore is waiting: copying your current data first…');
+  const copy = await runScript(path.join(ROOT, 'dist', 'scripts', 'backup.js'), ['--out', safety], env);
+  if (copy.status !== 0) {
+    say(`The copy of your current data could not be made (${copy.stderr.trim() || 'no reason given'}), so the restore was not made. Your data is as it was; the restore is still waiting.`);
+    return;
+  }
+  const swap = await runScript(path.join(ROOT, 'dist', 'scripts', 'backup.js'), ['--finish-restore', '--safety', safety], env);
+  if (swap.status === 0) say(swap.stdout.trim() || 'Nothing was waiting to be restored.');
+  else say(`${swap.stderr.trim() || 'The restore was not made.'} A copy of your current data is in ${safety}.`);
 }
 
 /**

@@ -206,6 +206,43 @@ export async function fetchComeetDiscovery(
   return { candidates, listedInFull: true };
 }
 
+/**
+ * The arrangement of a Comeet position. `workplace_type` is the board's own
+ * answer and wins; `location.is_remote` only fills in when it is missing.
+ * Measured 2026-12-30 on the eight pilot boards: every one of 43 "Hybrid"
+ * positions carries `is_remote: true`, so the flag means "not on-site only",
+ * not "remote". Read first, it stored a Ramat Gan hybrid role as Remote, and
+ * the on-site-at-residence rule (verdict-merge.ts:onsiteAtResidence) never
+ * got to overrule the model's "wrong country" (job 458).
+ */
+export function comeetWorkplace(
+  workplaceType: string | null | undefined,
+  isRemote: boolean | null | undefined,
+  rawLocation: string,
+): WorkplaceCode {
+  const stated = workplaceType ? workplaceFromText(workplaceType) : 'UNKNOWN';
+  if (stated !== 'UNKNOWN') return stated;
+  if (isRemote === true) return 'REMOTE';
+  return workplaceFromText(rawLocation);
+}
+
+/**
+ * The location line from Comeet's name, city and country, a part dropped when
+ * an earlier part already says it: `Ramat Gan, IL` + `Ramat Gan` + `IL` is
+ * `Ramat Gan, IL`, never `Ramat Gan, IL, Ramat Gan, IL`.
+ */
+export function comeetLocationText(parts: string[]): string {
+  const kept: string[] = [];
+  const said = new Set<string>();
+  for (const part of parts) {
+    const words = part.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean);
+    if (words.length > 0 && words.every((w) => said.has(w))) continue;
+    kept.push(part);
+    for (const w of words) said.add(w);
+  }
+  return kept.join(', ');
+}
+
 export function mapComeetPositionToCandidate(
   pos: ComeetPosition,
   target: ComeetBoardTarget,
@@ -229,16 +266,8 @@ export function mapComeetPositionToCandidate(
     loc?.country?.trim() || '',
   ].filter(Boolean);
   const primaryLocation = locationParts[0] ?? '';
-  const rawLocation = [...new Set(locationParts)].join(', ');
-
-  let workplace: WorkplaceCode = 'UNKNOWN';
-  if (loc?.is_remote) {
-    workplace = 'REMOTE';
-  } else if (pos.workplace_type) {
-    workplace = workplaceFromText(pos.workplace_type);
-  } else {
-    workplace = workplaceFromText(rawLocation);
-  }
+  const rawLocation = comeetLocationText(locationParts);
+  const workplace = comeetWorkplace(pos.workplace_type, loc?.is_remote, rawLocation);
 
   const sortedDetails = [...(pos.details ?? [])].sort(
     (a, b) => (a.order ?? 999) - (b.order ?? 999),

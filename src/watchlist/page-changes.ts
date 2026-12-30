@@ -18,6 +18,8 @@
  * spot so that a fetcher never touches the database — the rule every other
  * fetcher in this project follows.
  */
+import type { PendingLines } from './page-hash';
+
 export type PageChange = {
   companyId: number;
   companyName: string;
@@ -29,7 +31,10 @@ export type PageChange = {
    * and nothing is said. `changed`: the hash waits on the row until the
    * notice is out.
    */
-  | { kind: 'first' | 'changed'; hash: string }
+  | { kind: 'first'; hash: string; lines: string[] }
+  | { kind: 'changed'; hash: string; change: PendingLines }
+  /** Back to the lines last reported while a change waited: the waiting notice is dropped. */
+  | { kind: 'reverted' }
   /**
    * Changed again less than a day after the last notice. Nothing is written,
    * so the next check after the day still sees it; staged only so the run can

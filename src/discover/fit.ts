@@ -23,9 +23,17 @@ import { z } from 'zod';
 import { usableAsResumeFact, type EvidenceLevel, type ItemKind, type ItemStatus } from '../career/model';
 import { titleHasKeyword } from '../filter';
 import type { LinkableClaim } from '../fit/claim-links';
+import { isOccupationProfile, occupationParts } from './occupation-fit';
 import { matchTitle } from './titles';
 
 export const DISCOVER_FIT_VERSION = 'p1a-v1';
+/** A profile that names occupations is scored by them (ADR 1083); its rows carry this version. */
+export const DISCOVER_FIT_OCCUPATION_VERSION = 'p1b-occupation-v1';
+
+/** Profiles that name no occupation keep the version, and so the stored scores, they had. */
+export function fitVersionFor(profile: { occupationIds?: readonly string[] }): string {
+  return isOccupationProfile(profile) ? DISCOVER_FIT_OCCUPATION_VERSION : DISCOVER_FIT_VERSION;
+}
 
 export const FIT_BANDS = ['strong', 'good', 'partial', 'weak', 'insufficient_evidence'] as const;
 export type DiscoverFitBand = (typeof FIT_BANDS)[number];
@@ -43,6 +51,8 @@ export const COMPONENT_MAX = {
 
 export const DiscoverFitBreakdownSchema = z.object({
   version: z.string().min(1),
+  /** `occupation`: the first two parts are Occupation and Requirements. Absent on rows stored before ADR 1083. */
+  model: z.enum(['career', 'occupation']).optional(),
   components: z.object({
     titleRole: z.object({ score: z.number().int().min(0).max(25), max: z.literal(25) }),
     seniorityLeadership: z.object({ score: z.number().int().min(0).max(20), max: z.literal(20) }),
@@ -92,6 +102,11 @@ export interface FitProfileInput {
   excludedTerms: readonly string[];
   seniority: readonly string[];
   careerSourceId: number | null;
+  /** ADR 1083; absent or empty = the title-based profile. */
+  occupationIds?: readonly string[];
+  experienceYears?: number | null;
+  hasDegree?: boolean | null;
+  licenses?: readonly string[];
 }
 
 export interface FitListingInput {
@@ -169,6 +184,10 @@ function normalizedTokens(text: string): string[] {
   return [...new Set(tokens)];
 }
 
+/** Without a Career Master, an occupation profile's skills and evidence parts sit at half: they say nothing either way. */
+const OCCUPATION_NEUTRAL_SKILLS = 12;
+const OCCUPATION_NEUTRAL_EVIDENCE = 8;
+
 const NON_FACT_KINDS = new Set<string>(['gap', 'target_kpi', 'strategy_proposal']);
 
 export function filterEligibleCareerItems(
@@ -182,6 +201,15 @@ export function filterEligibleCareerItems(
         evidenceLevel: item.evidenceLevel as EvidenceLevel,
       }),
   );
+}
+
+function seekerOf(p: FitProfileInput) {
+  return {
+    occupationIds: [...(p.occupationIds ?? [])].sort(),
+    experienceYears: p.experienceYears ?? null,
+    hasDegree: p.hasDegree ?? null,
+    licenses: [...(p.licenses ?? [])].sort(),
+  };
 }
 
 /**
@@ -198,7 +226,7 @@ export function computeDiscoverFitFingerprint(input: {
   careerItems: readonly FitCareerItemInput[];
   claims: readonly LinkableClaim[];
 }): string {
-  const version = input.version ?? DISCOVER_FIT_VERSION;
+  const version = input.version ?? fitVersionFor(input.profile);
   const eligibleItems = filterEligibleCareerItems(input.careerItems)
     .map((item) => ({
       id: item.id,
@@ -236,6 +264,8 @@ export function computeDiscoverFitFingerprint(input: {
       excludedTerms: [...input.profile.excludedTerms].sort(),
       seniority: [...input.profile.seniority].sort(),
       careerSourceId: input.profile.careerSourceId,
+      // Only an occupation profile adds its seeker facts, so every older fingerprint stays as it was.
+      ...(isOccupationProfile(input.profile) ? { seeker: seekerOf(input.profile) } : {}),
     },
     listing: {
       id: input.listing.id,
@@ -268,7 +298,10 @@ export function evaluateDiscoverFit(input: {
   careerItems: readonly FitCareerItemInput[];
   claims: readonly LinkableClaim[];
 }): DiscoverFitEvaluation {
-  const version = input.version ?? DISCOVER_FIT_VERSION;
+  const version = input.version ?? fitVersionFor(input.profile);
+  const occupation = isOccupationProfile(input.profile)
+    ? occupationParts(input.listing, seekerOf(input.profile))
+    : null;
   const eligibleItems = filterEligibleCareerItems(input.careerItems);
   const claims = input.claims;
   const hasEvidence = eligibleItems.length + claims.length > 0;
@@ -304,7 +337,15 @@ export function evaluateDiscoverFit(input: {
   for (const r of roleOverlapItems) citedItemIds.add(r.id);
   for (const c of roleOverlapClaims) citedClaimIds.add(c.id);
 
-  if (input.listing.title.trim().length > 0) {
+  if (occupation) {
+    // ADR 1083: the occupation decides this part, never a product title.
+    titleScore = occupation.occupation;
+    knownWeight += occupation.knownWeight;
+    positiveReasons.push(...occupation.positive);
+    gapReasons.push(...occupation.gap);
+    unknownReasons.push(...occupation.unknown);
+    hardConstraintCodes.push(...occupation.hard);
+  } else if (input.listing.title.trim().length > 0) {
     knownWeight += COMPONENT_MAX.titleRole;
     if (titleMatch.accepted) {
       titleScore += 18;
@@ -332,7 +373,10 @@ export function evaluateDiscoverFit(input: {
   ].filter((r): r is number => r !== null);
   const maxCandidateRank = candidateRanks.length > 0 ? Math.max(...candidateRanks) : null;
 
-  if (postingRank === null) {
+  if (occupation) {
+    // Requirements (experience, degree, licence) stand where product seniority stood.
+    seniorityScore = occupation.requirements;
+  } else if (postingRank === null) {
     seniorityScore = 10;
     unknownReasons.push('unknown.seniority_unspecified');
   } else if (maxCandidateRank === null) {
@@ -365,7 +409,8 @@ export function evaluateDiscoverFit(input: {
     skillsDomainScore = 10;
     unknownReasons.push('unknown.description_missing');
   } else if (!hasEvidence) {
-    skillsDomainScore = 8;
+    // An occupation profile does not need a Career Master: its absence is neutral, not a shortfall.
+    skillsDomainScore = occupation ? OCCUPATION_NEUTRAL_SKILLS : 8;
     unknownReasons.push('unknown.no_career_master');
   } else {
     knownWeight += COMPONENT_MAX.skillsDomain;
@@ -417,7 +462,7 @@ export function evaluateDiscoverFit(input: {
   // 4. Achievement / Evidence Backing (max 15)
   let evidenceScore = 0;
   if (!hasEvidence) {
-    evidenceScore = 0;
+    evidenceScore = occupation ? OCCUPATION_NEUTRAL_EVIDENCE : 0;
     if (!unknownReasons.includes('unknown.no_career_master')) {
       unknownReasons.push('unknown.no_career_master');
     }
@@ -495,7 +540,9 @@ export function evaluateDiscoverFit(input: {
   );
 
   let confidence: DiscoverFitConfidence;
-  if (!hasDescription || !hasEvidence || knownWeight < 60) {
+  if (occupation) {
+    confidence = !hasDescription || knownWeight < 45 ? 'low' : knownWeight < 75 ? 'medium' : 'high';
+  } else if (!hasDescription || !hasEvidence || knownWeight < 60) {
     confidence = 'low';
   } else if (knownWeight < 85) {
     confidence = 'medium';
@@ -504,8 +551,14 @@ export function evaluateDiscoverFit(input: {
   }
 
   let band: DiscoverFitBand;
-  if (!hasEvidence || (!hasDescription && knownWeight < 55)) {
+  const insufficient = occupation
+    ? !occupation.classified && !hasDescription
+    : !hasEvidence || (!hasDescription && knownWeight < 55);
+  if (insufficient) {
     band = 'insufficient_evidence';
+  } else if (occupation?.gap.includes('gap.occupation_mismatch')) {
+    // Another occupation is never more than a weak fit, however well the rest lines up.
+    band = 'weak';
   } else if (hardConstraintCodes.length > 0) {
     band = totalScore >= 45 ? 'partial' : 'weak';
   } else if (totalScore >= 80) {
@@ -520,6 +573,7 @@ export function evaluateDiscoverFit(input: {
 
   const breakdown: DiscoverFitBreakdown = {
     version,
+    ...(occupation ? { model: 'occupation' as const } : {}),
     components: {
       titleRole: { score: titleScore, max: COMPONENT_MAX.titleRole },
       seniorityLeadership: { score: seniorityScore, max: COMPONENT_MAX.seniorityLeadership },

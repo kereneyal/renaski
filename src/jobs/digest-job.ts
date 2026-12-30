@@ -7,7 +7,8 @@ import { sourceLine } from '../web/pages/attribution';
 import { alertsOff } from '../datasets/map';
 import { QUIET_STREAK } from '../fetchers/source-health';
 import { getSettings, pausedFamilies } from '../settings';
-import { lastSuccessfulRunAt } from './cron-run';
+import { lastStatsWith, lastSuccessfulRunAt } from './cron-run';
+import { quietSourcesKey, quietSourcesReport } from '../notify/repeat-policy';
 import { summarizeSearches, type DigestSearch } from './digest-search';
 import { comeetSkipped } from '../fetchers/comeet';
 import { comeetSwitchedOn } from '../fetchers';
@@ -101,10 +102,27 @@ export async function runDigestJob() {
   // Broadcast, not routed: the digest spans every search, so it goes to every
   // active target rather than to any one search's chat. A send every chat
   // refused throws, and the failed run keeps the mark where it was.
-  const delivery = await sendDigest(alerts, undefined, await quietSources(), undefined, 0, unscored, {
-    search: await searchesSince(since),
-    sent: await prisma.job.count({ where: { alertedAt: { gte: since } } }),
-  });
+  // The failing sources are named in full only when they differ from what the
+  // last digest named, or one changed state (2026-12-29: the same three, in
+  // full, at 18:00, 08:00 and 18:00). Otherwise one short line says they are
+  // still failing. The key rides on this run's stats for the next digest.
+  const quiet = await quietSources();
+  const quietKey = quietSourcesKey(quiet);
+  const lastQuietKey = await lastStatsWith('digest', 'quietKey');
+  const unchanged = quietSourcesReport(quietKey, typeof lastQuietKey?.quietKey === 'string' ? lastQuietKey.quietKey : null) === 'unchanged';
+  const delivery = await sendDigest(
+    alerts,
+    undefined,
+    quiet,
+    undefined,
+    0,
+    unscored,
+    {
+      search: await searchesSince(since),
+      sent: await prisma.job.count({ where: { alertedAt: { gte: since } } }),
+    },
+    unchanged,
+  );
   const durationMs = Date.now() - started;
   if (delivery.skipped !== null) {
     // Alerts off, or no chat: nothing to recap into. The matches found
@@ -112,8 +130,9 @@ export async function runDigestJob() {
     logger.info({ reason: delivery.skipped, durationMs }, 'digest-job: nothing sent');
     return { stats: { skipped: 1, reason: delivery.skipped, durationMs } };
   }
-  logger.info({ count: alerts.length, unscored, durationMs }, 'digest-job: done');
-  return { stats: { count: alerts.length, unscored, durationMs } };
+  logger.info({ count: alerts.length, unscored, quiet: quiet.length, quietUnchanged: unchanged, durationMs }, 'digest-job: done');
+  // A skipped digest above writes no key: what it would have said was never read.
+  return { stats: { count: alerts.length, unscored, durationMs, quietKey } };
 }
 
 /**

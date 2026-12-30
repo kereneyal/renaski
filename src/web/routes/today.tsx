@@ -19,8 +19,13 @@ import { loadGreetingNames } from '../greeting-source';
 import { needsWelcome } from '../welcome-steps';
 import { TimelinePage } from '../pages/timeline';
 import { loadBoard } from './applications';
-import { getSettings, skipWelcomeStep } from '../../settings';
+import { getSettings, getTelemetryConsent, skipWelcomeStep } from '../../settings';
 import { loadSetupChecklist } from '../setup-checklist-store';
+import os from 'node:os';
+import { countBackups } from '../../backup/count';
+import { RECOVERY_REMINDER_DONE, remindRecoveryCode } from '../../backup/listing';
+import { dataDirFor } from '../../local/data-dir';
+import { localInstall } from '../../local/install';
 import { speakAppConnectionStatus } from '../../speakapp/connection';
 import { getRefreshedAt, pendingInboxCount } from '../../speakapp/inbox-store';
 import { speakAppRefreshFailed } from '../../speakapp/session';
@@ -129,13 +134,14 @@ async function renderToday(c: Context) {
   const now = board.now;
   const zone = displayZone();
   const today = dayIn(now, zone);
-  const [rounds, weekly, names, setupChecklist, activeSourcesCount, failingSourcesCount] = await Promise.all([
+  const [rounds, weekly, names, setupChecklist, activeSourcesCount, failingSourcesCount, telemetryConsent] = await Promise.all([
     upcomingRounds(now, new Date(now.getTime() + ROUND_DAYS * DAY_MS), ROUNDS_SHOWN),
     loadWeeklySummary(now, today, zone, unmuted),
     loadGreetingNames(),
     loadSetupChecklist(settings),
     prisma.company.count({ where: { active: true } }),
     prisma.company.count({ where: { active: true, consecutiveFailures: { gte: 3 } } }),
+    getTelemetryConsent(),
   ]);
   const upcoming: UpcomingRound[] = rounds.flatMap((r) =>
     r.scheduledAt
@@ -159,6 +165,12 @@ async function renderToday(c: Context) {
       fetchingEnabled={settings.fetchingEnabled}
       sourceHealth={{ active: activeSourcesCount, failing: failingSourcesCount }}
       setupChecklist={setupChecklist}
+      backupReminder={remindRecoveryCode({
+        // A folder listing only: Today opens no file and asks no secret store (ADR 1082, ADR 1054).
+        backups: localInstall() ? countBackups(dataDirFor(process.platform, process.env, os.homedir())) : 0,
+        dismissed: settings.welcomeSkipped.includes(RECOVERY_REMINDER_DONE),
+      })}
+      telemetryConsent={telemetryConsent}
       greeting={greeting(dayPart(hourIn(now, zone)), greetingName(names.typed, names.fromResume))}
       flash={parseFlashCookie(c.req.header('cookie'))}
     />,

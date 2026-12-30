@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkDashboardUrl, dashboardLink } from './dashboard-link';
+import { checkDashboardUrl, dashboardLink, isLoopbackAddress } from './dashboard-link';
 
 test('the dashboard address is kept as a link can start with it (#487)', () => {
   assert.deepEqual(checkDashboardUrl(' http://127.0.0.1:4747/ '), { ok: true, url: 'http://127.0.0.1:4747' });
@@ -32,5 +32,17 @@ test('a link into the dashboard exists only with an address, and only with a goo
   assert.equal(dashboardLink('', '/jobs/12'), null);
   // A row edited by hand is read as the form would have read it.
   assert.equal(dashboardLink('https://me:secret@home.example.com', '/jobs/12'), null);
-  assert.equal(dashboardLink('http://127.0.0.1:4747/', '/jobs/12'), 'http://127.0.0.1:4747/jobs/12');
+  assert.equal(dashboardLink('http://192.168.1.20:4747/', '/jobs/12'), 'http://192.168.1.20:4747/jobs/12');
+});
+
+test('a loopback address never becomes a link in a message: it opens nothing on a phone (2026-12-29)', () => {
+  // The live channel carried http://127.0.0.1:4747/jobs/339.
+  for (const address of ['http://127.0.0.1:4747', 'http://127.1.2.3:4748/', 'localhost:4747', 'http://app.localhost:4747', 'http://[::1]:4747', 'http://0.0.0.0:4747']) {
+    assert.equal(dashboardLink(address, '/jobs/339'), null, address);
+    assert.equal(isLoopbackAddress(checkDashboardUrl(address).ok ? (checkDashboardUrl(address) as { url: string }).url : address), true, address);
+  }
+  // A private network or a private VPN name is the person's choice and stays.
+  assert.equal(isLoopbackAddress('http://192.168.1.20:4747'), false);
+  assert.equal(isLoopbackAddress('https://mac.tail1234.ts.net'), false);
+  assert.equal(isLoopbackAddress('http://127.example.com'), false);
 });

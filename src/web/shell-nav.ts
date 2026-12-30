@@ -13,6 +13,7 @@ import type { MessageKey } from '../i18n/catalog';
 export type NavKey =
   | 'today'
   | 'followUps'
+  | 'assistant'
   | 'digest'
   | 'notifications'
   | 'jobs'
@@ -76,6 +77,7 @@ const TODAY: NavArea = {
   label: 'nav.today',
   sections: [
     section('today', '/', 'nav.today'),
+    section('assistant', '/assistant', 'nav.assistant'),
     section('followUps', '/follow-ups', 'nav.followUps'),
     section('notifications', '/notifications', 'nav.notifications'),
     section('digest', '/digest', 'nav.digest'),

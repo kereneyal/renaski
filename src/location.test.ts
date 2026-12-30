@@ -248,3 +248,68 @@ describe('parseLocation — hints from the source', () => {
     });
   });
 });
+
+describe('parseLocation — a city that shares its name with one elsewhere', () => {
+  it('a state or country spelled after the city says where it is', () => {
+    assert.deepEqual(countries('London (Ontario, Canada)'), ['CA']);
+    assert.deepEqual(countries('London, Ontario'), ['CA']);
+    assert.deepEqual(countries('Valencia, Venezuela'), ['VE']);
+    assert.deepEqual(countries('Dublin, Ohio'), ['US']);
+    assert.deepEqual(countries('Paris, Texas'), ['US']);
+  });
+
+  it('a list of places is still a list', () => {
+    assert.deepEqual(countries('Berlin; London; New York'), ['DE', 'GB', 'US']);
+    assert.deepEqual(countries('London, Singapore'), ['GB', 'SG']);
+    assert.deepEqual(countries('London / Ontario'), ['GB', 'CA']);
+    assert.deepEqual(countries('London, Ontario; Berlin'), ['GB', 'CA', 'DE']);
+    assert.deepEqual(countries('Berlin, London, Germany'), ['DE', 'GB']);
+    assert.deepEqual(countries('Valencia, Spain'), ['ES']);
+  });
+
+  it('a code the city country owns stays in that country', () => {
+    assert.deepEqual(countries('Perth, WA'), ['AU']);
+    assert.deepEqual(countries('Seattle, WA'), ['US']);
+    assert.deepEqual(countries('Perth, Western Australia'), ['AU']);
+  });
+
+  it('a state named like the city country is that country', () => {
+    assert.deepEqual(countries('Tbilisi, GA'), ['GE']);
+    assert.deepEqual(countries('Atlanta, GA'), ['US']);
+  });
+
+  it('the longer city name wins', () => {
+    assert.deepEqual(countries('Santiago de Compostela'), ['ES']);
+    assert.deepEqual(countries('Santiago, Chile'), ['CL']);
+  });
+});
+
+describe('parseLocation — a code that is a country and a state', () => {
+  const withSource = (text: string, known: string[]) => parseLocation(text, { countries: known }).countries;
+
+  it('the source country breaks the tie', () => {
+    assert.deepEqual(withSource('Remote - IL', ['US']), ['US']);
+    assert.deepEqual(withSource('Remote - IL', ['IL']), ['IL']);
+    assert.deepEqual(withSource('Remote, CA', ['US']), ['US']);
+    assert.deepEqual(withSource('Remote IN', ['US']), ['US']);
+  });
+
+  it('with no source country the country stands, as before', () => {
+    assert.deepEqual(countries('Remote - IL'), ['IL']);
+    assert.deepEqual(withSource('Remote · DE', ['US', 'DE']), ['US', 'DE']);
+  });
+});
+
+describe('parseLocation — Canada, Australia, Singapore and India as postings write them', () => {
+  it('reads each market', () => {
+    assert.deepEqual(countries('Toronto, ON'), ['CA']);
+    assert.deepEqual(countries('Vancouver, BC, Canada'), ['CA']);
+    assert.deepEqual(countries('Montreal, Quebec'), ['CA']);
+    assert.deepEqual(countries('Sydney, NSW'), ['AU']);
+    assert.deepEqual(countries('Melbourne, Australia'), ['AU']);
+    assert.deepEqual(countries('Brisbane, Queensland'), ['AU']);
+    assert.deepEqual(countries('Singapore'), ['SG']);
+    assert.deepEqual(countries('Remote - India'), ['IN']);
+    assert.deepEqual(countries('Bengaluru, Karnataka, India'), ['IN']);
+  });
+});

@@ -40,17 +40,19 @@ import {
   resolveDiscoveryLocation,
 } from './location-primary';
 import { normalizeDiscoveryCandidate } from './normalize';
+import { profileAcceptsTitle } from './occupation-fit';
+import { matchTitle } from './titles';
 import {
   discoverProfileLockKey,
   finalizeInterruptedDiscoverRun,
   getDiscoverProfile,
   getDiscoverRun,
   ingestDiscoverySourceBatch,
+  readListingOccupations,
   recoverStaleDiscoverRunsForProfile,
   type DiscoverRunWithSources,
   type IngestCandidateEntry,
 } from './store';
-import { matchTitle } from './titles';
 
 const DEFAULT_CONCURRENCY = 5;
 
@@ -166,7 +168,7 @@ export interface BoardCoordinatorHooks {
   profile: Pick<
     DiscoverProfile,
     'id' | 'includedTitles' | 'excludedTerms' | 'countries' | 'regions' | 'cities' | 'workplace'
-  >;
+  > & { occupationIds?: readonly string[] };
   runId: number;
   targets: readonly { target: DiscoveryBoardTarget; adapter: JobSourceAdapter }[];
   adapterCtx: DiscoveryAdapterContext;
@@ -255,7 +257,8 @@ export async function runDiscoveryBoardCoordinator(hooks: BoardCoordinatorHooks)
               includedTitles: hooks.profile.includedTitles,
               excludedTerms: hooks.profile.excludedTerms,
             });
-            if (!titleVerdict.accepted) continue;
+            // ADR 1083: a title read as one of the profile's occupations is taken too.
+            if (!titleVerdict.accepted && !profileAcceptsTitle(rawCandidate.title, hooks.profile)) continue;
 
             const normalized = normalizeDiscoveryCandidate(rawCandidate);
             const locMatches = matchesDiscoveryLocation(
@@ -358,6 +361,9 @@ export async function runManualDiscovery(
     );
   }
 
+  // Listings stored before ADR 1083, or under an older taxonomy: read by code, bounded.
+  await readListingOccupations().catch(() => 0);
+
   const appSettings = await prisma.appSettings.findUnique({
     where: { id: 1 },
     select: { disabledSources: true, discoverComeetEnabled: true },
@@ -398,11 +404,7 @@ export async function runManualDiscovery(
     comeetEnabled,
     disabledSources,
     shouldFetchDetail: (preview) => {
-      const titleHit = matchTitle(preview.title, {
-        includedTitles: profile.includedTitles,
-        excludedTerms: profile.excludedTerms,
-      });
-      if (!titleHit.accepted) return false;
+      if (!profileAcceptsTitle(preview.title, profile)) return false;
       const locResolved = resolveDiscoveryLocation({
         primaryLocation: preview.primaryLocation,
         structuredCountries: preview.structuredCountries,

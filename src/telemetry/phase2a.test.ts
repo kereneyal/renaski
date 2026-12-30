@@ -4,9 +4,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PSEUDO_LOCALE, withLocale } from '../i18n/locale';
 import { hardcodedText } from '../i18n/pseudo';
-import { defaultTelemetryConsent, grantPurposeConsent } from './consent';
+import { defaultTelemetryConsent, declineTelemetryPrompt, grantPurposeConsent, hasLiveTransportConsent, shouldShowTelemetryPrompt } from './consent';
 import { buildTelemetryEvent, type TelemetryContext } from './registry';
-import { TelemetryConsentCard, PreOnboardingConsentDisclosure } from '../web/pages/telemetry-consent-card';
+import { TelemetryConsentCard, PreOnboardingConsentDisclosure, FirstLaunchConsentPrompt } from '../web/pages/telemetry-consent-card';
 import { FeedbackWidget } from '../web/pages/feedback-widget';
 import { emitFetchTelemetry, emitAiTaskTelemetry } from './hooks';
 import { telemetryRuntimeDiagnostics } from './runtime';
@@ -81,6 +81,55 @@ describe('Phase 2A event contracts, pseudo-locale, and RTL UI', () => {
       assert.equal(heConsent.includes('כברירת מחדל הכול נשאר במחשב שלך'), true);
       assert.equal(heFb.includes('האם זה עזר לך?'), true);
     });
+  });
+
+  it('renders FirstLaunchConsentPrompt in all 5 languages + RTL and never re-prompts after decline', () => {
+    const initial = defaultTelemetryConsent();
+    assert.equal(shouldShowTelemetryPrompt(initial), true);
+
+    for (const loc of ['en', 'he', 'es', 'fr', 'uk'] as const) {
+      const html = withLocale(loc, () =>
+        String(
+          FirstLaunchConsentPrompt({
+            consent: initial,
+            returnTo: '/welcome?step=profile',
+            externalDeliveryActive: true,
+          }) ?? '',
+        ),
+      );
+      assert.ok(html.includes('/settings/telemetry/grant'));
+      assert.ok(html.includes('/settings/telemetry/decline'));
+      assert.ok(html.length > 100);
+      if (loc === 'he') {
+        assert.ok(html.includes('עזרו לנו לשפר את Renaski'));
+      }
+    }
+
+    const declined = declineTelemetryPrompt(initial);
+    assert.equal(shouldShowTelemetryPrompt(declined), false);
+    assert.equal(declined.purposes.product_analytics.enabled, false);
+    assert.equal(declined.purposes.product_analytics.telemetryInstallId, null);
+    assert.equal(
+      String(FirstLaunchConsentPrompt({ consent: declined, returnTo: '/', externalDeliveryActive: true }) ?? ''),
+      '',
+    );
+  });
+
+  it('hides external sharing prompts under SyntheticTransport and blocks preview grants from authorizing live transport', () => {
+    const initial = defaultTelemetryConsent();
+    // Default runtime uses SyntheticTransport -> externalDeliveryActive is false.
+    assert.equal(String(FirstLaunchConsentPrompt({ consent: initial, returnTo: '/' }) ?? ''), '');
+    const settingsHtml = withLocale('en', () => String(TelemetryConsentCard({ consent: initial })));
+    assert.equal(settingsHtml.includes('/settings/telemetry/grant'), false);
+
+    // Defense-in-depth: a grant recorded without liveTransport=true never authorizes live Gateway transport.
+    const previewGrant = grantPurposeConsent(initial, 'product_analytics');
+    assert.equal(hasLiveTransportConsent(previewGrant.state, 'product_analytics'), false);
+
+    const liveGrant = grantPurposeConsent(initial, 'product_analytics', new Date(), undefined, undefined, {
+      liveTransport: true,
+    });
+    assert.equal(hasLiveTransportConsent(liveGrant.state, 'product_analytics'), true);
   });
 
   it('hooks never emit external events when consent is OFF and scheduled cron ticks are excluded', async () => {

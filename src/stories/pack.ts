@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { askForJson } from '../ai-json';
+import { askForJson, type JsonCallFailure } from '../ai-json';
 import { getAiRuntime, type AiRuntime } from '../ai-runtime';
 import { fence, untrustedDirective } from '../prompt-fence';
 import { readJsonReply } from '../json-reply';
@@ -232,6 +232,14 @@ export const HEBREW_STYLE_RULES: readonly string[] = [
   'Keep company names, product names and technical terms in Latin letters inside the Hebrew sentence, and write everything else in Hebrew; do not mix a Hebrew word and an English word for the same thing in one answer.',
 ];
 
+/**
+ * A phrase quoted with a straight double quote inside a JSON string breaks the
+ * reply; one followed by a colon ("the "north star": …") cannot be repaired
+ * by code without guessing, so the model is asked not to write it, in every
+ * language (the reader still repairs what it safely can).
+ */
+const QUOTE_RULE = "Inside a JSON string never write a straight double quote: quote a phrase with single quotes ('like this') or escape it as \\\".";
+
 function languageRules(language: PackLanguage): string[] {
   const name = LANGUAGE_NAME[language];
   if (language === 'en') return ['OUTPUT LANGUAGE: English.'];
@@ -298,6 +306,7 @@ export function buildStoryPackPrompt(input: PackInput): { system: string; user: 
     'CANDIDATE STORIES (the only facts about the candidate):',
     storiesBlock(input.candidates, input.evidence),
     '',
+    QUOTE_RULE,
     `Return raw JSON only, its text in ${LANGUAGE_NAME[input.language]}.`,
   ]
     .filter((l) => l !== '')
@@ -342,12 +351,15 @@ export function proseInLanguage(texts: Iterable<string>, language: PackLanguage)
  * the wrong language fails like one that did not parse, so it is asked once
  * more and never stored under the language the person chose.
  */
+const INVALID_PACK = 'invalid story pack';
+const NOT_IN_LANGUAGE = 'story pack not in ';
+
 export function parseStoryPack(text: string, language: PackLanguage = 'en'): ParseResult<PackReply> {
   const json = readJsonReply(text);
   if (!json.ok) return json;
   const parsed = ReplySchema.safeParse(json.value);
-  if (!parsed.success) return { ok: false, error: 'invalid story pack' };
-  if (!inPackLanguage(parsed.data, language)) return { ok: false, error: `story pack not in ${LANGUAGE_NAME[language]}` };
+  if (!parsed.success) return { ok: false, error: INVALID_PACK };
+  if (!inPackLanguage(parsed.data, language)) return { ok: false, error: `${NOT_IN_LANGUAGE}${LANGUAGE_NAME[language]}` };
   return { ok: true, data: parsed.data };
 }
 
@@ -434,15 +446,34 @@ function packHasContent(pack: StoryPackContent): boolean {
 }
 
 /**
+ * Why no pack came back, as far as the code can tell (never a word of the
+ * reply): no engine answered; the reply stopped inside the JSON; it was not
+ * JSON the reader could repair; it did not have the pack's shape; it was not
+ * in the language asked for; or it parsed and nothing in it survived the
+ * grounding. The page words each one.
+ */
+export type PackFailure = 'no_answer' | 'cut_off' | 'malformed' | 'shape' | 'language' | 'empty';
+
+/** A failed JSON call's reason, read off the parser's own fixed error sentences. */
+export function packFailureOf(failure: JsonCallFailure): PackFailure {
+  if (failure.kind === 'no_answer') return 'no_answer';
+  if (failure.cutOff) return 'cut_off';
+  if (failure.error === INVALID_PACK) return 'shape';
+  if (failure.error.startsWith(NOT_IN_LANGUAGE)) return 'language';
+  return 'malformed';
+}
+
+/**
  * The pack, in one gated AI call (task `analysis`, ADR 0060). Null when the
- * model gives nothing usable. The caller refuses before calling when no
- * candidate story has evidence: no stories, no call.
+ * model gives nothing usable, and `onFailure` hears why. The caller refuses
+ * before calling when no candidate story has evidence: no stories, no call.
  */
 export async function draftStoryPack(
   input: PackInput,
   postingTerms: readonly string[],
   ai?: AiRuntime,
   subject?: { jobId: number },
+  onFailure?: (reason: PackFailure) => void,
 ): Promise<{ brief: StoryBrief; pack: StoryPackContent; model: string } | null> {
   if (input.candidates.length === 0) return null;
   const answer = await askForJson(
@@ -450,10 +481,13 @@ export async function draftStoryPack(
     { ...buildStoryPackPrompt(input), ...packBudget(input.language), label: 'interview-story-pack', role: 'resume', subject },
     (text) => parseStoryPack(text, input.language),
     { source: 'interview-story-pack', language: input.language },
+    (failure) => onFailure?.(packFailureOf(failure)),
   );
   if (!answer) return null;
   const grounded = groundPack(answer.data, input, postingTerms);
-  return packHasContent(grounded.pack) ? { ...grounded, model: answer.model } : null;
+  if (packHasContent(grounded.pack)) return { ...grounded, model: answer.model };
+  onFailure?.('empty');
+  return null;
 }
 
 /** Re-assess one story's variants after the person edits them. */

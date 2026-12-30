@@ -54,6 +54,7 @@ import { MAX_ADZUNA_ROWS, adzunaOverflowIds, fetchAdzuna } from './adzuna';
 import { fetchFranceTravail } from './francetravail';
 import { fetchFeed } from './feed';
 import { fetchCareerPage } from './career-page';
+import { readContentWatch } from '../watchlist/page-hash';
 import { fetchFolder } from './folder';
 import { alertsOff } from '../datasets/map';
 import { currentFolderRules } from '../datasets/folder-io';
@@ -371,6 +372,7 @@ export async function fetchOne(
     /** §17 stage C — read by CAREER_PAGE only. */
     lastContentHash?: string | null;
     lastContentAlertAt?: Date | null;
+    contentWatch?: unknown;
     /** ADR 0062 — read by FOLDER only. */
     sourceConfig?: unknown;
   },
@@ -460,6 +462,7 @@ export async function fetchOne(
         atsToken: company.atsToken,
         lastContentHash: company.lastContentHash ?? null,
         lastContentAlertAt: company.lastContentAlertAt ?? null,
+        contentWatch: readContentWatch(company.contentWatch ?? null),
       });
     case AtsType.MANUAL:
       // Pasted by hand on /jobs/new — nothing to fetch (and the row is inactive).

@@ -4,6 +4,12 @@ import { alertChannel, sendPageChangeAlert, type Delivery } from '../notifier';
 import { checkPostingUrl } from './posting-url';
 import { pageStats, takePageChanges } from '../watchlist/page-changes';
 import { shouldDeliverHeld, type Schedule } from '../user-schedule';
+import { readContentWatch, type ContentWatch } from '../watchlist/page-hash';
+import type { Prisma } from '../generated/prisma/client';
+
+function asJson(watch: ContentWatch): Prisma.InputJsonValue {
+  return watch as unknown as Prisma.InputJsonValue;
+}
 
 /**
  * Delivery for the change watch (TASKS §17 stage C, ADR 0036).
@@ -35,12 +41,30 @@ export async function recordPageChanges(): Promise<ReturnType<typeof pageStats>>
     if (change.kind === 'held') continue;
     if (change.kind === 'changed') {
       // Seeing the same pending hash again must not make an old change new.
+      const row = await prisma.company.findUnique({ where: { id: change.companyId }, select: { contentWatch: true } });
+      const watch = readContentWatch(row?.contentWatch ?? null);
+      if (watch === null) continue;
       await prisma.company.updateMany({
         where: { id: change.companyId, OR: [{ pendingContentHash: null }, { pendingContentHash: { not: change.hash } }] },
-        data: { pendingContentHash: change.hash, pendingContentChangedAt: new Date() },
+        data: {
+          pendingContentHash: change.hash,
+          pendingContentChangedAt: new Date(),
+          contentWatch: asJson({ lines: watch.lines, pending: change.change }),
+        },
       });
+    } else if (change.kind === 'reverted') {
+      const row = await prisma.company.findUnique({ where: { id: change.companyId }, select: { contentWatch: true } });
+      const watch = readContentWatch(row?.contentWatch ?? null);
+      await prisma.company.update({
+        where: { id: change.companyId },
+        data: { pendingContentHash: null, pendingContentChangedAt: null, ...(watch && { contentWatch: asJson({ lines: watch.lines }) }) },
+      });
+      logger.info({ company: change.companyName }, 'page-change: back to the reported version; the waiting notice is dropped');
     } else {
-      await prisma.company.update({ where: { id: change.companyId }, data: { lastContentHash: change.hash } });
+      await prisma.company.update({
+        where: { id: change.companyId },
+        data: { lastContentHash: change.hash, contentWatch: asJson({ lines: change.lines }) },
+      });
     }
   }
   return pageStats(changes);
@@ -56,7 +80,7 @@ export async function deliverPageChanges(now: Date, schedule: Schedule): Promise
   if (channel === 'alerts-off' || (channel === 'open' && !shouldDeliverHeld(now, schedule))) return { alerted: 0 };
   const pending = await prisma.company.findMany({
     where: { pendingContentHash: { not: null }, active: true },
-    select: { id: true, name: true, atsToken: true, pendingContentHash: true },
+    select: { id: true, name: true, atsToken: true, pendingContentHash: true, contentWatch: true },
     orderBy: { name: 'asc' },
   });
   // The link the fetcher reads (`career-page.ts:careerPageUrl`). A URL the
@@ -64,14 +88,21 @@ export async function deliverPageChanges(now: Date, schedule: Schedule): Promise
   // than failing everyone else's notice.
   const linked = pending.flatMap((c) => {
     const checked = checkPostingUrl(c.atsToken);
-    return checked.ok ? [{ ...c, url: checked.url.toString() }] : [];
+    return checked.ok ? [{ ...c, url: checked.url.toString(), watch: readContentWatch(c.contentWatch) }] : [];
   });
   if (linked.length === 0) return { alerted: 0 };
 
   if (channel === 'open') {
     let delivery: Delivery;
     try {
-      delivery = await sendPageChangeAlert(linked.map((c) => ({ companyName: c.name, url: c.url })));
+      delivery = await sendPageChangeAlert(
+        linked.map((c) => ({
+          companyName: c.name,
+          url: c.url,
+          // A change recorded before the watch went line by line has nothing to say beyond "changed".
+          ...(c.watch?.pending && { added: c.watch.pending.added, addedCount: c.watch.pending.addedCount, removedCount: c.watch.pending.removedCount }),
+        })),
+      );
     } catch (err) {
       // Every chat refused it; the rows keep their pending hash for the next heartbeat.
       logger.error({ err, pages: linked.length }, 'page-change: send failed, leaving them pending');
@@ -91,6 +122,8 @@ export async function deliverPageChanges(now: Date, schedule: Schedule): Promise
         lastContentAlertAt: now,
         pendingContentHash: null,
         pendingContentChangedAt: null,
+        // The reported version is the one the next read compares with.
+        ...(company.watch?.pending && { contentWatch: asJson({ lines: company.watch.pending.lines }) }),
       },
     });
   }

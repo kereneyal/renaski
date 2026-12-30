@@ -54,6 +54,13 @@ import type {
   DiscoverRunWithSources,
 } from '../../discover/store';
 import { ResultFitCell } from './discover-fit';
+import { OccupationFilterControls, OccupationLine, SeekerFields } from './discover-occupation';
+import {
+  NO_OCCUPATION_FILTER,
+  occupationFilterActive,
+  occupationParams,
+  type OccupationFilter,
+} from '../../discover/occupation-filter';
 import { DailyReviewCard, REASON_KEY } from './discover-review';
 import type { DeepEvalPreviewResult } from '../../discover/deep-eval-service';
 
@@ -110,6 +117,7 @@ export interface DiscoverPageProps {
     workplace: string;
     provider: string;
     sort: 'newest' | 'posted' | 'company';
+    occupation: OccupationFilter;
   };
   flash?: FlashMessage | null;
   deepEvaluations?: Map<number, DiscoverFitEvaluation>;
@@ -138,6 +146,7 @@ function buildDiscoverHref(
   if (merged.query) params.set('q', merged.query);
   if (merged.workplace) params.set('workplace', merged.workplace);
   if (merged.provider) params.set('provider', merged.provider);
+  if (merged.occupation) occupationParams(merged.occupation, params);
   if (merged.sort && merged.sort !== 'newest') params.set('sort', merged.sort);
   if (merged.page && merged.page > 1) params.set('page', String(merged.page));
   return `/discover?${params.toString()}`;
@@ -191,6 +200,7 @@ const ResultRow: FC<{
               </span>
             )}
           </div>
+          <OccupationLine listing={listing} />
           {listing.candidateDupOf && (
             <div class="pt-0.5">
               <Badge tone="warn" wrap>
@@ -962,10 +972,12 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
             </option>
           </Select>
 
+          <OccupationFilterControls filter={filter.occupation} />
+
           <Button variant="secondary" size="md">
             {t('discover.filter.apply')}
           </Button>
-          {(filter.query || filter.workplace || filter.provider || filter.sort !== 'newest') && (
+          {(filter.query || filter.workplace || filter.provider || filter.sort !== 'newest' || occupationFilterActive(filter.occupation)) && (
             <Button
               href={buildDiscoverHref(activeProfile.id, {
                 state: filter.state,
@@ -973,6 +985,7 @@ export const DiscoverPage: FC<DiscoverPageProps> = ({
                 workplace: '',
                 provider: '',
                 sort: 'newest',
+                occupation: NO_OCCUPATION_FILTER,
               })}
               variant="ghost"
               size="md"
@@ -1168,6 +1181,8 @@ export const DiscoverProfileFormPage: FC<DiscoverProfileFormPageProps> = ({
               ))}
             </Select>
           </Field>
+
+          <SeekerFields profile={profile} />
 
           <div class="grid gap-4 sm:grid-cols-2">
             <Field

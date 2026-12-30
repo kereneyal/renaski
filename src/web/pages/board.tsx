@@ -6,7 +6,8 @@ import type { FlashMessage } from '../flash';
 import { formatPostedShort } from '../format';
 import { boardHref, boardMoves, columnStatus, isAppliedColumn, type BoardColumnKey, type BoardFilters, type BoardLaneKey, type EndedOutcome } from '../jobs-board';
 import { columnLabel, laneLabel, outcomeLabel } from '../board-labels';
-import { daysSince } from '../no-response';
+import { calendarDaysSince, type CardDate } from '../board-dates';
+import { displayZone } from '../display-zone';
 import { t } from '../../i18n/t';
 
 export interface BoardCard {
@@ -29,7 +30,7 @@ export interface BoardCard {
   /** The applications board's column, worded; null when the job holds no stage. */
   stage: string | null;
   /** When the card entered its column (web/board-dates.ts); null when nothing on record says. */
-  since: Date | null;
+  since: CardDate;
   /** An application quiet for a month: offer the move to No response (web/no-response.ts). */
   noResponse: boolean;
 }
@@ -80,11 +81,21 @@ const Moves: FC<{ card: BoardCard; from: BoardColumnKey; back: string; work: rea
   </div>
 );
 
-/** When the card entered its column, as a date only, and how many days ago; never guessed. */
-const Since: FC<{ since: Date | null; now: Date }> = ({ since, now }) =>
-  since ? (
+/**
+ * When the card entered its column, as a date only, and how many days ago; or,
+ * when that is not on record, the day the job was stored, said as such. Never
+ * guessed, and the storing day is never worded as a status change.
+ */
+const Since: FC<{ since: CardDate; column: BoardColumnKey; now: Date }> = ({ since, column, now }) =>
+  since?.kind === 'entered' ? (
     <p class="mt-1.5 text-meta text-ink-faint">
-      <time datetime={since.toISOString()}>{t('board.since', { date: formatPostedShort(since), days: daysSince(since, now) })}</time>
+      <time datetime={since.at.toISOString()}>
+        {t('board.since', { column: columnLabel(column), date: formatPostedShort(since.at), days: calendarDaysSince(since.at, now, displayZone()) })}
+      </time>
+    </p>
+  ) : since?.kind === 'added' ? (
+    <p class="mt-1.5 text-meta text-ink-faint" title={t('board.addedOnHint')}>
+      <time datetime={since.at.toISOString()}>{t('board.addedOn', { date: formatPostedShort(since.at) })}</time>
     </p>
   ) : (
     <p class="mt-1.5 text-meta text-ink-faint">{t('board.sinceUnknown')}</p>
@@ -145,7 +156,7 @@ const Card: FC<{ card: BoardCard; back: string; work: readonly string[]; now: Da
               </span>
               <FitBadge score={card.fitScore} stale={card.scoreStale} />
             </div>
-            <Since since={card.since} now={now} />
+            <Since since={card.since} column={card.from} now={now} />
           </a>
         </div>
       </div>

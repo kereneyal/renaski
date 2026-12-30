@@ -98,7 +98,10 @@ function acceptsRemote(workplace: readonly string[]): boolean {
 
 function reasonsFor(board: MeasuredBoard, search: BoardSearch): BoardReason[] {
   const m = deriveUserMarkets([search]);
-  const places = new Set([...m.residence, ...m.searched, ...m.regionCountries]);
+  // A search that names only a broad group ("Europe", "EU") hunts in all of
+  // it; one that also names a country or a narrow group keeps to those.
+  const broadOnly = m.searched.length === 0 && m.regionCountries.length === 0;
+  const places = new Set([...m.residence, ...m.searched, ...m.regionCountries, ...(broadOnly ? m.broadCountries : [])]);
   const families = searchFamilies(search);
   const tagged = families.length > 0 ? { families } : {};
   const roles = (all: number, byFamily: Record<string, number> | undefined) => (families.length > 0 ? inFamilies(byFamily, families) : all);

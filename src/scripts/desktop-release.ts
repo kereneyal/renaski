@@ -80,6 +80,7 @@ import {
   appleAcceptedRecord,
   artifactSetProblems,
   type AppleAcceptanceFacts,
+  parseAcceptanceLog,
   type AppleAcceptedRecord,
   buildManifest,
   buildPublicationLedger,
@@ -686,11 +687,15 @@ function archPaths(flag: string): Partial<Record<ReleaseArch, string>> {
 }
 const archRuns = (): Partial<Record<ReleaseArch, string>> => archPaths('arch-run');
 
-/** The image in a run folder whose digest its ledger measured (notarized in a release, signed in a rehearsal or an RC run). */
-function measuredImage(run: string, ledger: Ledger, arch: ReleaseArch): string {
+/** The image in a run folder whose digest its ledger measured (notarized in a release, signed in a rehearsal or an RC run), or null. */
+function findMeasuredImage(run: string, ledger: Ledger): string | null {
   const want = imageOf(ledger);
   const images = ['notarized-dmg', 'signed-dmg'].flatMap((d) => (fs.existsSync(path.join(run, d)) ? fs.readdirSync(path.join(run, d)).filter((n) => n.endsWith('.dmg')).map((n) => path.join(run, d, n)) : []));
-  const image = images.find((f) => sha256Hex(readRegular(f)) === want);
+  return images.find((f) => sha256Hex(readRegular(f)) === want) ?? null;
+}
+
+function measuredImage(run: string, ledger: Ledger, arch: ReleaseArch): string {
+  const image = findMeasuredImage(run, ledger);
   if (!image) throw new Error(`the ${arch} run has no image whose digest its ledger measured`);
   return image;
 }
@@ -701,27 +706,41 @@ function codeDirectoryHash(file: string): string | null {
   return r.status === 0 ? (/^CDHash=([0-9a-f]{40,64})$/m.exec(r.stderr)?.[1] ?? null) : null;
 }
 
-/** Reads, without changing anything, what ties a stapled image to the signed image its run measured (artifact-set.ts judges it). */
-function readAcceptance(stapled: string, signed: string, logFile: string): AppleAcceptanceFacts {
+/**
+ * Reads, without changing anything, what ties a stapled image to the signed image its run measured (artifact-set.ts
+ * judges it). `signed` is that signed image, or, when it was stapled in place and is gone, the digest its run ledger
+ * measured: then the signed image's code directory is the one Apple's log lists for the file it judged, and the stapled
+ * app's own code directory is read so it can be held to the app Apple's log lists.
+ */
+function readAcceptance(stapled: string, signed: { file: string } | { ledgerDigest: string }, logFile: string): AppleAcceptanceFacts {
   const logBytes = readRegular(logFile);
-  let log: AppleAcceptanceFacts['log'] = null;
-  try {
-    const j = JSON.parse(logBytes.toString('utf8')) as { jobId?: unknown; status?: unknown; sha256?: unknown; issues?: unknown };
-    if (typeof j.jobId === 'string' && typeof j.status === 'string' && typeof j.sha256 === 'string') log = { jobId: j.jobId, status: j.status, sha256: j.sha256, issues: Array.isArray(j.issues) ? j.issues.length : 0 };
-  } catch {
-    log = null;
-  }
+  const log = parseAcceptanceLog(logBytes);
   const gk = spawnSync('spctl', ['-a', '-t', 'open', '--context', 'context:primary-signature', '-v', stapled], { encoding: 'utf8' });
-  return {
+  const common = {
     stapledSha256: sha256Hex(readRegular(stapled)),
-    signedSha256: sha256Hex(readRegular(signed)),
     stapledCodeDirectoryHash: codeDirectoryHash(stapled),
-    signedCodeDirectoryHash: codeDirectoryHash(signed),
     log,
     logSha256: sha256Hex(logBytes),
     stapleValidates: spawnSync('xcrun', ['stapler', 'validate', stapled], { encoding: 'utf8' }).status === 0,
     gatekeeperNotarized: gk.status === 0 && /^source=Notarized Developer ID$/m.test(gk.stderr),
   };
+  if ('file' in signed) return { ...common, signedFrom: 'file', signedSha256: sha256Hex(readRegular(signed.file)), signedCodeDirectoryHash: codeDirectoryHash(signed.file) };
+  return {
+    ...common,
+    signedFrom: 'apple-log',
+    signedSha256: signed.ledgerDigest,
+    signedCodeDirectoryHash: log?.dmgCodeDirectoryHash ?? null,
+    stapledAppCodeDirectoryHash: withMounted(stapled, (m) => codeDirectoryHash(path.join(m, 'Renaski.app'))),
+  };
+}
+
+/** The signed image of a run for the acceptance check: the file when it is still there, else the digest its ledger measured. */
+function signedOf(run: string, ledger: Ledger): { file: string } | { ledgerDigest: string } {
+  const file = findMeasuredImage(run, ledger);
+  if (file) return { file };
+  const ledgerDigest = imageOf(ledger);
+  if (!ledgerDigest) throw new Error('the run ledger measured no image');
+  return { ledgerDigest };
 }
 
 const runLedger = (run: string): Ledger => JSON.parse(readRegular(path.join(run, 'release-ledger.json')).toString('utf8')) as Ledger;
@@ -762,11 +781,13 @@ function mainArtifactSet(): number {
       if (Boolean(acceptedImages[arch]) !== Boolean(acceptanceLogs[arch])) throw new Error(`--accepted-image and --acceptance-log go together, for ${arch}`);
       if (!runs[arch]) continue;
       const ledger = runLedger(runs[arch]!);
-      const measured = measuredImage(runs[arch]!, ledger, arch);
-      chosen[arch] = measured;
-      if (!acceptedImages[arch]) continue;
-      const facts = readAcceptance(acceptedImages[arch]!, measured, acceptanceLogs[arch]!);
-      const refused = appleAcceptanceProblems(arch, facts, imageOf(ledger));
+      if (!acceptedImages[arch]) {
+        chosen[arch] = measuredImage(runs[arch]!, ledger, arch);
+        continue;
+      }
+      // The signed image may have been stapled in place: then Apple's log, not the file, carries its code directory.
+      const facts = readAcceptance(acceptedImages[arch]!, signedOf(runs[arch]!, ledger), acceptanceLogs[arch]!);
+      const refused = appleAcceptanceProblems(arch, facts, imageOf(ledger), dmgName(checkout.version, arch));
       if (refused.length > 0) throw new Error(`the ${arch} stapled image is refused: ${refused.join('; ')}`);
       accepted[arch] = appleAcceptedRecord(facts);
       chosen[arch] = acceptedImages[arch]!;
@@ -817,7 +838,7 @@ function mainArtifactSet(): number {
     acceptance: Object.fromEntries(
       RELEASE_ARCHES.flatMap((a) => {
         const img = path.join(candidate, dmgName(checkout.version, a));
-        return runs[a] && acceptanceLogs[a] && listing.some((f) => f.name === dmgName(checkout.version, a) && f.kind === 'file') ? [[a, readAcceptance(img, measuredImage(runs[a]!, runLedger(runs[a]!), a), acceptanceLogs[a]!)]] : [];
+        return runs[a] && acceptanceLogs[a] && listing.some((f) => f.name === dmgName(checkout.version, a) && f.kind === 'file') ? [[a, readAcceptance(img, signedOf(runs[a]!, runLedger(runs[a]!)), acceptanceLogs[a]!)]] : [];
       }),
     ),
   });

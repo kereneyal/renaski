@@ -6,6 +6,8 @@ import { dataDirFor } from '../local/data-dir';
 import { dumpDatabase, restoreDatabase } from '../backup/database';
 import { backupKey, existingBackupKey } from '../backup/key';
 import { openBackup, readHeader, recoveryCode, sealBackup } from '../backup/format';
+import { swapPending } from '../backup/restore-swap';
+import { config } from '../config';
 
 /*
  * Encrypted backup and restore (ADR 1005):
@@ -54,7 +56,7 @@ async function create(out: string | undefined, label = 'backup'): Promise<string
   const now = new Date();
   const dump = await dumpDatabase(prisma);
   const file = out ?? path.join(backupsDir(), `${label}-${stamp(now)}.jcbk`);
-  writePrivate(file, sealBackup(dump.tables, { schema: dump.schema, createdAt: now }, key));
+  writePrivate(file, sealBackup(dump.tables, { schema: dump.schema, migrations: dump.migrations, createdAt: now }, key));
   const rows = dump.tables.reduce((n, t) => n + t.rows.length, 0);
   say(`Backup written: ${file}`);
   say(`  ${dump.tables.length} tables, ${rows} rows, schema ${dump.schema}`);
@@ -75,7 +77,36 @@ async function load(file: string) {
   return openBackup(bytes, key);
 }
 
+/**
+ * `--finish-restore [--safety <file>]`: the launcher's step at a start when a
+ * restore staged on the page is waiting (ADR 1082). Run after the copy of the
+ * live data and before the worker or the dashboard. Exit 0 when there was
+ * nothing to do or the switch is done, 2 when the waiting restore was set
+ * aside, 1 when it failed and still waits. Prints no row, key or code.
+ */
+async function finishRestore(): Promise<void> {
+  const safety = argAfter('--safety') ?? null;
+  const outcome = await swapPending({ databaseUrl: config.DATABASE_URL, dataDir: dataDirFor(process.platform, process.env, os.homedir()), safetyCopy: safety });
+  if (outcome.kind === 'none') return;
+  if (outcome.kind === 'swapped' || outcome.kind === 'finished') {
+    say(
+      outcome.pending.kind === 'undo'
+        ? 'The restore is undone: your earlier data is back. The restored data is kept until you delete it on Settings, Your data.'
+        : `The restore is done: the backup from ${outcome.pending.backup.createdAt} is now your data. What was there before is kept until you choose on Settings, Your data.`,
+    );
+    return;
+  }
+  if (outcome.kind === 'busy') {
+    process.stderr.write(`The restore is still waiting: ${outcome.sessions} other connection(s) to the database were open. Nothing was changed.\n`);
+    process.exitCode = 1;
+    return;
+  }
+  process.stderr.write(`The waiting restore was set aside (${outcome.why}). Your data was not changed.\n`);
+  process.exitCode = 2;
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('--finish-restore')) return finishRestore();
   if (process.argv.includes('--show-key')) {
     const { key, created } = await backupKey();
     say(recoveryCode(key));

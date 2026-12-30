@@ -492,7 +492,9 @@ describe('links into the dashboard (#487)', () => {
   });
 
   it('links a posting with no page of its own, and nothing for a message that names no stored posting', () => {
-    assert.ok(formatJobMessage({ ...job, url: '' }, 'http://127.0.0.1:4747').endsWith('\nOpen in Renaski → http://127\\.0\\.0\\.1:4747/jobs/42'));
+    assert.ok(formatJobMessage({ ...job, url: '' }, 'http://192.168.1.20:4747').endsWith('\nOpen in Renaski → http://192\\.168\\.1\\.20:4747/jobs/42'));
+    // 127.0.0.1 opens nothing on the phone the alert is read on: no such line (2026-12-29, job 339).
+    assert.doesNotMatch(formatJobMessage(job, 'http://127.0.0.1:4747'), /Open in Renaski|127/);
     assert.doesNotMatch(formatJobMessage({ ...job, jobId: undefined }, address), /Renaski/);
     assert.match(formatTelegramDigest([job], [], 'Daily digest', 0, 0, address)[0]!, /Open in Renaski → https:\/\/home\\\.example/);
   });

@@ -156,6 +156,7 @@ describe('telemetry consent and capability separation (ADR 1075)', () => {
     const okOld = await dispatcher.requestDeletion('product_analytics', g2.state, g1.deletionToken);
     assert.deepEqual(okOld, {
       acknowledged: true,
+      status: 'completed',
       deletionRequestId: '55555555-5555-4555-8555-555555555555',
     });
 

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { BackupFormatError, keyFromRecoveryCode, keyId, newBackupKey, openBackup, readHeader, recoveryCode, sealBackup, tableHash } from './format';
+import { BackupFormatError, BackupTooLargeError, headerSpan, keyFromRecoveryCode, keyId, newBackupKey, openBackup, readHeader, readHeaderPrefix, recoveryCode, sealBackup, tableHash } from './format';
 
 const TABLES = [
   { name: 'job', rows: [{ id: 1, title: 'משרת פיתוח בכירה', salary: null }, { id: 2, title: 'Backend Engineer', tags: ['a', 'b'] }] },
@@ -115,4 +115,45 @@ describe('exact integers (BigInt defect)', () => {
     const rounded = [{ name: 'job', rows: [{ id: 1234567890123456800 }] }];
     assert.throws(() => openBackup(sealVersion1(rounded, key), key), (err: unknown) => err instanceof BackupFormatError && /made before large integers/.test(err.message));
   });
+
+  it('opens on another computer from the recovery code alone: the code is the key, nothing of this machine', () => {
+    // The first computer: a key in its secret store, a backup sealed with it, and the code shown to the person.
+    const here = newBackupKey();
+    const file = sealBackup(TABLES, META, here);
+    const written = recoveryCode(here);
+    // The second computer holds only the file and the words the person wrote down.
+    const there = keyFromRecoveryCode(written);
+    assert.deepEqual(openBackup(Buffer.from(file), there).tables, TABLES);
+    assert.equal(readHeader(file).header.keyId, keyId(there));
+    // And no other machine's key opens it, nor a code one character off.
+    assert.throws(() => openBackup(file, newBackupKey()), /another key/);
+    const last = written.at(-2) === 'A' ? 'B' : 'A';
+    assert.throws(() => openBackup(file, keyFromRecoveryCode(`${written.slice(0, -2)}${last}${written.at(-1)}`)), BackupFormatError);
+  });
+
+  it('a list reads the header from the first bytes and the size, never the rows', () => {
+    const file = sealBackup(TABLES, META, newBackupKey());
+    const span = headerSpan(file.subarray(0, 10));
+    const { header } = readHeaderPrefix(file.subarray(0, span), file.length);
+    assert.equal(header.schema, META.schema);
+    assert.deepEqual(header.tables.map((t) => t.rows), [2, 1, 0]);
+    assert.throws(() => readHeaderPrefix(file.subarray(0, span), span), /cut short/);
+    const huge = Buffer.from(file.subarray(0, 10));
+    huge.writeUInt32BE(0xffffffff, 6);
+    assert.throws(() => headerSpan(huge), /damaged/);
+  });
+});
+
+describe('the unpacked rows are bounded (ADR 1082)', () => {
+it('a file that unpacks past the limit is refused before it fills memory', () => {
+  const open = openBackup;
+  const seal = sealBackup;
+  const key = newBackupKey();
+  // A small file that unpacks large: 4 MB of one character compresses to a few kilobytes.
+  const file = seal([{ name: 'job', rows: [{ id: 1, text: 'a'.repeat(4 * 1024 * 1024) }] }], { schema: 's', createdAt: new Date() }, key);
+  assert.ok(file.length < 64 * 1024, `the file is small (${file.length} bytes)`);
+  assert.throws(() => open(file, key, { maxTextBytes: 1024 * 1024 }), (err: unknown) => err instanceof BackupTooLargeError && err.limitBytes === 1024 * 1024);
+  assert.equal(open(file, key, { maxTextBytes: 8 * 1024 * 1024 }).tables[0]?.rows.length, 1);
+  assert.equal(open(file, key).tables.length, 1, 'no limit unless the caller sets one');
+});
 });

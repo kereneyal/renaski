@@ -24,8 +24,20 @@ import {
   resetFeedbackSessionForTest,
   submitServiceFeedback,
 } from './feedback';
-import { emitDiscoveryTelemetry, emitErrorTelemetry } from './hooks';
-import { flushTelemetry, grantTelemetryPurpose, requestTelemetryPurposeDeletion, revokeTelemetryPurpose, telemetryRuntimeDiagnostics } from './runtime';
+import { emitDiscoveryTelemetry, emitErrorTelemetry, emitOnboardingTelemetry } from './hooks';
+import { sha256HexWeb } from './gateway-contract';
+import { GatewayHttpTransport } from './gateway-transport';
+import { createTelemetryGatewayHandler, MemoryGatewayStateStore } from './gateway-worker';
+import { getDeletionToken } from './deletion-store';
+import {
+  configureTelemetryTransportForTest,
+  flushTelemetry,
+  grantTelemetryPurpose,
+  isExternalTelemetryDeliveryActive,
+  requestTelemetryPurposeDeletion,
+  revokeTelemetryPurpose,
+  telemetryRuntimeDiagnostics,
+} from './runtime';
 
 const DB_READY = process.env.SMOKE_DISPOSABLE_DATABASE === '1' && Boolean(process.env.TELEMETRY_TEST_DATABASE_URL);
 
@@ -273,5 +285,88 @@ describe('telemetry foundation DB persistence & upgrade safety', { skip: !DB_REA
     const after = await flushTelemetry('product_analytics');
     assert.equal(after.aborted, false);
     assert.equal(telemetryRuntimeDiagnostics().deliveredCount >= before, true);
+  });
+
+  it('proves real runtime + GatewayHttpTransport E2E: pre-consent silence, core event delivery, revocation, deletion, and KILL_SWITCH=1', async () => {
+    await assertDisposableTestDatabase(prisma);
+    await prisma.telemetryOutbox.deleteMany();
+    await prisma.appSettings.updateMany({
+      where: { id: SETTINGS_ID },
+      data: { telemetryConsent: defaultTelemetryConsent() as never },
+    });
+
+    let killSwitch: '0' | '1' = '0';
+    const mixpanelTracks: string[] = [];
+    const mixpanelDeletes: string[] = [];
+    const gwStore = new MemoryGatewayStateStore();
+    const gw = createTelemetryGatewayHandler(
+      {
+        GATEWAY_MODE: 'public',
+        MIXPANEL_PROJECT_TOKEN: 'mp-proj',
+        MIXPANEL_GDPR_OAUTH_TOKEN: 'mp-gdpr',
+        get KILL_SWITCH() {
+          return killSwitch;
+        },
+      },
+      {
+        store: gwStore,
+        fetchImpl: async (input, init) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes('/track')) {
+            mixpanelTracks.push(String(init?.body ?? ''));
+            return new Response(JSON.stringify({ status: 1, error: null }), { status: 200 });
+          }
+          mixpanelDeletes.push(String(init?.body ?? ''));
+          return new Response(JSON.stringify({ status: 'ok', results: { task_id: 'e2e-del-1' } }), { status: 202 });
+        },
+      },
+    );
+
+    const gwTransport = new GatewayHttpTransport({
+      baseUrl: 'https://gw.test',
+      fetchImpl: async (input, init) => gw(new Request(input, init)),
+      getDeletionTokenHash: async (installId) => {
+        const tok = await getDeletionToken(installId);
+        return tok ? sha256HexWeb(tok) : null;
+      },
+    });
+
+    configureTelemetryTransportForTest(gwTransport);
+    try {
+      assert.equal(isExternalTelemetryDeliveryActive(), true);
+
+      // 1. Before consent: zero events queued or sent.
+      await emitOnboardingTelemetry('onboarding.started', { is_resumed: false }, 'first_use');
+      const preConsentFlush = await flushTelemetry('product_analytics');
+      assert.equal(preConsentFlush.sent, 0);
+      assert.equal(mixpanelTracks.length, 0);
+
+      // 2. Explicit live consent: core event reaches Mixpanel mock via Gateway.
+      await grantTelemetryPurpose('product_analytics');
+      await emitOnboardingTelemetry('onboarding.started', { is_resumed: false }, 'first_use');
+      const liveFlush = await flushTelemetry('product_analytics');
+      assert.equal(liveFlush.sent, 1);
+      assert.equal(mixpanelTracks.length, 1);
+
+      // 3. With KILL_SWITCH='1': new event ingestion is blocked (503), while deletion remains available!
+      killSwitch = '1';
+      await emitErrorTelemetry('web', 'route_500');
+      const killFlush = await flushTelemetry('product_analytics');
+      assert.equal(killFlush.sent, 0);
+      assert.equal(mixpanelTracks.length, 1);
+
+      // 4. Revocation stops future sends and purges outbox, and deletion request succeeds even with KILL_SWITCH='1'.
+      await revokeTelemetryPurpose('product_analytics');
+      await emitErrorTelemetry('web', 'route_500');
+      const postRevokeFlush = await flushTelemetry('product_analytics');
+      assert.equal(postRevokeFlush.sent, 0);
+
+      const del = await requestTelemetryPurposeDeletion('product_analytics');
+      assert.equal(del.acknowledged, true);
+      assert.equal(del.trackingId, 'e2e-del-1');
+      assert.equal(mixpanelDeletes.length, 1);
+    } finally {
+      configureTelemetryTransportForTest(undefined);
+    }
   });
 });

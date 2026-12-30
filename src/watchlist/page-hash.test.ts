@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANGE_ALERT_GAP_MS, decideChange, normalisePageText, pageHash } from './page-hash';
+import { CHANGE_ALERT_GAP_MS, compareLines, decideChange, lineKey, normalisePageText, pageHash, pageLines, readContentWatch } from './page-hash';
 
 const NOW = new Date('2026-09-04T12:00:00Z');
 const page = (body: string) => `<!doctype html><html><body>${body}</body></html>`;
@@ -42,52 +42,108 @@ describe('normalisePageText', () => {
 });
 
 describe('decideChange', () => {
-  const seen = (hash: string | null, alertedAt: Date | null = null) => ({
-    lastContentHash: hash,
+  /** A row whose last reported version is `body`, alerted at `alertedAt`. */
+  const seen = (body: string | null, alertedAt: Date | null = null) => ({
+    lastContentHash: body === null ? null : pageHash(page(body)),
     lastContentAlertAt: alertedAt,
+    contentWatch: body === null ? null : { lines: pageLines(page(body)).map(lineKey) },
   });
 
   it('says nothing the first time — there is no change yet', () => {
     const d = decideChange(seen(null), page('<p>Careers</p>'), NOW);
     assert.equal(d.kind, 'first');
     assert.equal((d as { hash: string }).hash, pageHash(page('<p>Careers</p>')));
+    assert.deepEqual((d as { lines: string[] }).lines, [lineKey('Careers')]);
+  });
+
+  // A row from before the line-by-line watch: its next read is a baseline, so
+  // the update does not report every watched page as changed on one morning.
+  it('takes a silent baseline on a row that has a hash and no lines yet', () => {
+    const legacy = { lastContentHash: 'f'.repeat(32), lastContentAlertAt: null, contentWatch: null };
+    assert.equal(decideChange(legacy, page('<p>Anything at all</p>'), NOW).kind, 'first');
   });
 
   it('is quiet while the text is what we last reported', () => {
-    const html = page('<p>Careers</p>');
-    assert.equal(decideChange(seen(pageHash(html)), html, NOW).kind, 'unchanged');
+    assert.equal(decideChange(seen('<p>Careers</p>'), page('<p>Careers</p>'), NOW).kind, 'unchanged');
   });
 
-  it('reports a change when we have not said so today', () => {
-    const d = decideChange(seen('old', new Date(NOW.getTime() - CHANGE_ALERT_GAP_MS)), page('<p>New</p>'), NOW);
+  // The same blocks in another order — a carousel, a shuffled "featured" list —
+  // changed the whole-text hash every time (2026-12-29, Airwallex).
+  it('is quiet when the page only shows the same lines in another order', () => {
+    const before = '<p>Senior Counsel</p><p>Sales Manager</p><p>Head of Startups</p>';
+    const after = '<p>Head of Startups</p><p>Senior Counsel</p><p>Sales Manager</p>';
+    assert.notEqual(pageHash(page(before)), pageHash(page(after)));
+    assert.equal(decideChange(seen(before), page(after), NOW).kind, 'unchanged');
+  });
+
+  it('is quiet when only a number or a bullet on a line of its own moves', () => {
+    assert.equal(decideChange(seen('<p>Open roles</p><p>05</p>'), page('<p>Open roles</p><p>19</p>'), NOW).kind, 'unchanged');
+  });
+
+  it('reports a change when we have not said so today, and names the line that arrived', () => {
+    const d = decideChange(seen('<p>Careers</p><p>Senior Counsel</p>', new Date(NOW.getTime() - CHANGE_ALERT_GAP_MS)), page('<p>Careers</p><p>Staff Engineer</p>'), NOW);
     assert.equal(d.kind, 'changed');
-    assert.equal((d as { hash: string }).hash, pageHash(page('<p>New</p>')));
+    const { change, hash } = d as { change: { added: string[]; addedCount: number; removedCount: number }; hash: string };
+    assert.equal(hash, pageHash(page('<p>Careers</p><p>Staff Engineer</p>')));
+    assert.deepEqual(change.added, ['Staff Engineer']);
+    assert.equal(change.addedCount, 1);
+    assert.equal(change.removedCount, 1);
+  });
+
+  it('keeps the counts a careers page publishes as a change', () => {
+    assert.equal(decideChange(seen('<p>92 positions</p>'), page('<p>93 positions</p>'), NOW).kind, 'changed');
+  });
+
+  it('quotes at most three lines, each cut short', () => {
+    const many = ['A role one', 'A role two', 'A role three', 'A role four', `Long ${'x'.repeat(300)}`].map((l) => `<p>${l}</p>`).join('');
+    const d = decideChange(seen('<p>Careers</p>'), page(`<p>Careers</p>${many}`), NOW) as { change: { added: string[]; addedCount: number } };
+    assert.equal(d.change.addedCount, 5);
+    assert.deepEqual(d.change.added, ['A role one', 'A role two', 'A role three']);
+    assert.ok(compareLines([], [`Long ${'x'.repeat(300)}`]).added[0]!.length <= 120);
   });
 
   it('reports a change when we have never alerted', () => {
-    assert.equal(decideChange(seen('old', null), page('<p>New</p>'), NOW).kind, 'changed');
+    assert.equal(decideChange(seen('<p>Old</p>', null), page('<p>New</p>'), NOW).kind, 'changed');
   });
 
-  // The hash is only advanced on an alert, so a change inside the quiet
+  // The lines are only advanced on an alert, so a change inside the quiet
   // window is still pending at the next allowed check rather than swallowed.
   it('holds a change that lands less than a day after the last alert', () => {
     const anHourAgo = new Date(NOW.getTime() - 60 * 60 * 1000);
-    assert.equal(decideChange(seen('old', anHourAgo), page('<p>New</p>'), NOW).kind, 'held');
+    assert.equal(decideChange(seen('<p>Old</p>', anHourAgo), page('<p>New</p>'), NOW).kind, 'held');
   });
 
   it('releases it once a full day has passed', () => {
     const justOver = new Date(NOW.getTime() - CHANGE_ALERT_GAP_MS - 1);
-    assert.equal(decideChange(seen('old', justOver), page('<p>New</p>'), NOW).kind, 'changed');
+    assert.equal(decideChange(seen('<p>Old</p>', justOver), page('<p>New</p>'), NOW).kind, 'changed');
   });
 
   it('a page that changes twice inside the window still alerts once, on the newest text', () => {
     const recent = new Date(NOW.getTime() - 60 * 60 * 1000);
-    // First change is held; the row keeps 'old'.
-    assert.equal(decideChange(seen('old', recent), page('<p>Second</p>'), NOW).kind, 'held');
-    // A day later the row still holds 'old', so the newest text is reported.
+    assert.equal(decideChange(seen('<p>Old</p>', recent), page('<p>Second</p>'), NOW).kind, 'held');
     const tomorrow = new Date(NOW.getTime() + CHANGE_ALERT_GAP_MS);
-    const d = decideChange(seen('old', recent), page('<p>Third</p>'), tomorrow);
+    const d = decideChange(seen('<p>Old</p>', recent), page('<p>Third</p>'), tomorrow);
     assert.equal(d.kind, 'changed');
-    assert.equal((d as { hash: string }).hash, pageHash(page('<p>Third</p>')));
+    assert.deepEqual((d as { change: { added: string[] } }).change.added, ['Third']);
+  });
+
+  // Two mornings in a row (the Airwallex notices of 2026-12-28 and 29): the
+  // second notice comes only when the page differs from what the first reported.
+  it('says nothing the day after a notice when the page is still the reported version', () => {
+    const reported = seen('<p>Careers</p><p>Staff Engineer</p>', NOW);
+    const tomorrow = new Date(NOW.getTime() + CHANGE_ALERT_GAP_MS + 1);
+    assert.equal(decideChange(reported, page('<p>Staff Engineer</p><p>Careers</p>'), tomorrow).kind, 'unchanged');
+  });
+});
+
+describe('readContentWatch', () => {
+  it('reads what the row stores and refuses anything else', () => {
+    const lines = [lineKey('Careers')];
+    const pending = { lines, added: ['Careers'], addedCount: 1, removedCount: 0 };
+    assert.deepEqual(readContentWatch({ lines, pending }), { lines, pending });
+    assert.deepEqual(readContentWatch({ lines, pending: { lines: 'x' } }), { lines });
+    assert.equal(readContentWatch(null), null);
+    assert.equal(readContentWatch({ lines: ['not a key'] }), null);
+    assert.equal(readContentWatch([lines]), null);
   });
 });

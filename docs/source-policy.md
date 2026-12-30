@@ -107,6 +107,16 @@ One synthetic row each; the employer comes from the feed's own field, or is
 | ADZUNA | `api.adzuna.com/v1/api/jobs/{market}/search`, the person's key, four times a day, ten markets at most | snippets, not whole postings; "Jobs by Adzuna" shown | ADR 0034 |
 | FRANCETRAVAIL | `api.francetravail.io` offers API, the person's client id; daily mirror and withdrawal | France only; licence obligations in code | ADR 0034, `docs/france-travail-reuse.md` |
 
+Remotive and Remote OK ask, in their API terms (read 2026-12-30), to be named
+as the source of each posting and linked back to. Every alert from them says
+`Source: Remotive` / `Source: Remote OK` (`web/pages/attribution.tsx`), and the
+row's link is the posting's page on that board. A job keeps one link, so the
+employer's application is one click further, on the board's page. **Not fully
+met:** a Remote OK row whose feed gives no usable page keeps the employer's
+`apply_url` instead (`fetchers/remoteok.ts:postingLink`), and then has no link
+back; how often that happens has not been measured on the live feed. A Remote
+OK logo needs written permission and is never shown.
+
 ### Pages the person points at (watchlist)
 
 | AtsType | Access | Coverage limits | Basis |

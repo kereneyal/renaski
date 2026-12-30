@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapAshbyJob, type AshbyJob } from './ashby';
+import { ashbyWorkplace, mapAshbyJob, type AshbyJob } from './ashby';
 
 const COMPANY_ID = 7;
 
@@ -152,5 +152,28 @@ describe('mapAshbyJob — location hints (ADR 0031)', () => {
     assert.equal(job.location, 'Remote, EMEA');
     assert.deepEqual(job.locationHints, { countries: [], workplace: 'UNKNOWN' });
     assert.equal(mapAshbyJob(baseJob({ workplaceType: 'OnSite' }), COMPANY_ID).locationHints?.workplace, 'ONSITE');
+  });
+
+  it('a Hybrid role Ashby also marks isRemote stays Hybrid', () => {
+    // Recorded from the April board on 2026-12-30: Tel Aviv, Hybrid, isRemote true.
+    const job = mapAshbyJob(
+      baseJob({
+        location: 'Tel Aviv',
+        isRemote: true,
+        workplaceType: 'Hybrid',
+        address: { postalAddress: { addressCountry: 'Israel' } },
+      }),
+      COMPANY_ID,
+    );
+    assert.equal(job.location, 'Tel Aviv (Hybrid)');
+    assert.deepEqual(job.locationHints, { countries: ['IL'], workplace: 'HYBRID' });
+  });
+
+  it('isRemote decides only when workplaceType says nothing', () => {
+    assert.equal(ashbyWorkplace(null, true), 'REMOTE');
+    assert.equal(ashbyWorkplace('', false), 'UNKNOWN');
+    assert.equal(ashbyWorkplace(undefined, null), 'UNKNOWN');
+    assert.equal(ashbyWorkplace('OnSite', true), 'ONSITE');
+    assert.equal(ashbyWorkplace('Remote', false), 'REMOTE');
   });
 });

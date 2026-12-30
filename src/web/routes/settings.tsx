@@ -238,7 +238,7 @@ import { recommendLocal } from '../../adaptive-ai/select';
 import { AdaptiveCheckPage } from '../pages/adaptive-ai';
 import { getAdaptiveAi, getTelemetryConsent, setAdaptiveAi } from '../../settings';
 import { TELEMETRY_PURPOSES, type TelemetryPurpose } from '../../telemetry/consent';
-import { grantTelemetryPurpose, requestTelemetryPurposeDeletion, revokeTelemetryPurpose } from '../../telemetry/runtime';
+import { declineTelemetryPromptChoice, grantTelemetryPurpose, isExternalTelemetryDeliveryActive, requestTelemetryPurposeDeletion, revokeTelemetryPurpose } from '../../telemetry/runtime';
 function safeReturnPath(raw: unknown, fallback: string): string {
   return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : fallback;
 }
@@ -2258,9 +2258,22 @@ function isTelemetryPurpose(v: unknown): v is TelemetryPurpose {
 settingsRoute.post('/settings/telemetry/grant', async (c) => {
   const form = await c.req.parseBody();
   const returnTo = safeReturnPath(typeof form.returnTo === 'string' ? form.returnTo : '/settings?tab=general#privacy', '/settings?tab=general#privacy');
+  if (!isExternalTelemetryDeliveryActive()) {
+    return c.redirect(returnTo, 303);
+  }
   if (isTelemetryPurpose(form.purpose)) {
     await grantTelemetryPurpose(form.purpose);
   }
+  return c.redirect(returnTo, 303);
+});
+
+settingsRoute.post('/settings/telemetry/decline', async (c) => {
+  const form = await c.req.parseBody();
+  const returnTo = safeReturnPath(typeof form.returnTo === 'string' ? form.returnTo : '/settings?tab=general#privacy', '/settings?tab=general#privacy');
+  if (!isExternalTelemetryDeliveryActive()) {
+    return c.redirect(returnTo, 303);
+  }
+  await declineTelemetryPromptChoice();
   return c.redirect(returnTo, 303);
 });
 

@@ -115,4 +115,23 @@ describe('mapRemoteokFeed', () => {
     );
     assert.equal(out[0]!.externalId, '42');
   });
+
+  it("links to Remote OK's own page, and to apply_url only when there is no page", () => {
+    const both = mapRemoteokFeed(
+      [META, { id: 7, position: 'p', description: '', url: 'https://remoteok.com/remote-jobs/p-7', apply_url: 'https://employer.example/apply/7' }],
+      9,
+    );
+    assert.equal(both[0]!.url, 'https://remoteok.com/remote-jobs/p-7');
+    const applyOnly = mapRemoteokFeed([META, { id: 8, position: 'p', description: '', apply_url: 'https://employer.example/apply/8' }], 9);
+    assert.equal(applyOnly[0]!.url, 'https://employer.example/apply/8');
+  });
+
+  it('falls back to apply_url when the page link is empty or no address, and to nothing when neither is', () => {
+    const row = (extra: Record<string, unknown>) => mapRemoteokFeed([META, { id: 9, position: 'p', description: '', ...extra }], 9)[0]!.url;
+    assert.equal(row({ url: '', apply_url: 'https://employer.example/apply/9' }), 'https://employer.example/apply/9');
+    assert.equal(row({ url: '/remote-jobs/p-9', apply_url: 'https://employer.example/apply/9' }), 'https://employer.example/apply/9');
+    assert.equal(row({ url: 'javascript:alert(1)', apply_url: 'https://employer.example/apply/9' }), 'https://employer.example/apply/9');
+    assert.equal(row({ url: 'not a link' }), '');
+    assert.equal(row({}), '');
+  });
 });

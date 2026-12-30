@@ -8,6 +8,8 @@ import {
   appleAcceptedRecord,
   artifactSetProblems,
   type AppleAcceptanceFacts,
+  appleAcceptanceProblems,
+  parseAcceptanceLog,
   buildManifest,
   buildPublicationLedger,
   canonicalJson,
@@ -331,6 +333,113 @@ test('artifact set: a stapled image is refused unless every link to the measured
   // Without the stapled record, the same set is held to the measured image as before: the stapled bytes are not it.
   const plain = sealed('release');
   assert.equal(problems(plain.input), '');
+});
+
+/** A notarization log as `notarytool log` writes it (invented ids and hashes), for one architecture's image. */
+const APP_CD = { arm64: 'a'.repeat(40), x64: 'b'.repeat(40) };
+const DMG_CD = { arm64: 'c'.repeat(40), x64: 'e'.repeat(40) };
+const appleLog = (arch: ReleaseArch, edit: (j: Record<string, unknown>) => void = () => {}): Buffer => {
+  const name = dmgName(CHECKOUT.version, arch);
+  const machO = arch === 'x64' ? 'x86_64' : 'arm64';
+  const j: Record<string, unknown> = {
+    logFormatVersion: 1,
+    jobId: arch === 'arm64' ? '28f9e327-5b2b-4053-8f36-86abdda11460' : '0b4eaf1a-4ba0-45ec-ad9b-f18d789be0de',
+    status: 'Accepted',
+    statusSummary: 'Ready for distribution',
+    archiveFilename: name,
+    sha256: SIGNED(arch),
+    issues: null,
+    ticketContents: [
+      { path: `${name}/Renaski.app/Contents/Frameworks/Renaski Helper.app`, digestAlgorithm: 'SHA-256', cdhash: '1'.repeat(40), arch: machO },
+      { path: `${name}/Renaski.app`, digestAlgorithm: 'SHA-256', cdhash: APP_CD[arch], arch: machO },
+      { path: `${name}/Renaski.app/Contents/MacOS/Renaski`, digestAlgorithm: 'SHA-256', cdhash: APP_CD[arch], arch: machO },
+      { path: name, digestAlgorithm: 'SHA-256', cdhash: DMG_CD[arch] },
+    ],
+  };
+  edit(j);
+  return Buffer.from(JSON.stringify(j));
+};
+/** What desktop-release.ts reads when the signed image was stapled in place: the ledger's digest and Apple's log stand for it. */
+const byLog = (arch: ReleaseArch, stapledSha256: string, logBytes = appleLog(arch)): AppleAcceptanceFacts => {
+  const log = parseAcceptanceLog(logBytes);
+  return {
+    stapledSha256,
+    signedFrom: 'apple-log',
+    signedSha256: SIGNED(arch),
+    stapledCodeDirectoryHash: DMG_CD[arch],
+    signedCodeDirectoryHash: log?.dmgCodeDirectoryHash ?? null,
+    stapledAppCodeDirectoryHash: APP_CD[arch],
+    log,
+    logSha256: sha(logBytes.toString('utf8')),
+    stapleValidates: true,
+    gatekeeperNotarized: true,
+  };
+};
+
+test('artifact set: Apple\'s log is read into the submission, the file it judged and the app of one architecture', () => {
+  const log = parseAcceptanceLog(appleLog('arm64'))!;
+  assert.equal(log.status, 'Accepted');
+  assert.equal(log.sha256, SIGNED('arm64'));
+  assert.equal(log.issues, 0);
+  assert.equal(log.archiveFilename, dmgName(CHECKOUT.version, 'arm64'));
+  assert.equal(log.dmgCodeDirectoryHash, DMG_CD.arm64);
+  assert.equal(log.appArch, 'arm64');
+  assert.equal(log.appCodeDirectoryHash, APP_CD.arm64);
+  assert.equal(parseAcceptanceLog(Buffer.from('not json')), null);
+  assert.equal(parseAcceptanceLog(Buffer.from('{"status":"Accepted"}')), null, 'no job id, no digest: not a log');
+  // Two entries for the submitted file or the app: nothing is picked, so nothing can be proven.
+  const twice = parseAcceptanceLog(appleLog('arm64', (j) => {
+    const t = j.ticketContents as Record<string, unknown>[];
+    t.push({ ...t[3] }, { ...t[1], arch: 'x86_64' });
+  }))!;
+  assert.equal(twice.dmgCodeDirectoryHash, null);
+  assert.equal(twice.appArch, null);
+  assert.equal(twice.appCodeDirectoryHash, null);
+});
+
+test('artifact set: a stapled image whose signed copy is gone stands on Apple\'s log, and only on every link of it', () => {
+  const f = sealed('release', () => {}, true);
+  const arm = f.files.get(dmgName(CHECKOUT.version, 'arm64'))!.sha256;
+  const x64 = f.files.get(dmgName(CHECKOUT.version, 'x64'))!.sha256;
+  const NAME = (a: ReleaseArch): string => dmgName(CHECKOUT.version, a);
+  const judge = (arch: ReleaseArch, facts: AppleAcceptanceFacts): string => appleAcceptanceProblems(arch, facts, SIGNED(arch), NAME(arch)).join('|');
+  // The good case, both architectures.
+  assert.equal(judge('arm64', byLog('arm64', arm)), '');
+  assert.equal(judge('x64', byLog('x64', x64)), '');
+  // A wrong log: another file than the one the run measured.
+  assert.match(judge('arm64', byLog('arm64', arm, appleLog('arm64', (j) => (j.sha256 = 'e'.repeat(64))))), /arm64 acceptance log is for another file than the signed image/);
+  assert.match(judge('arm64', byLog('arm64', arm, appleLog('arm64', (j) => (j.status = 'Invalid')))), /says "Invalid", not Accepted/);
+  assert.match(judge('arm64', byLog('arm64', arm, Buffer.from('{}'))), /arm64 acceptance log could not be read/);
+  // The architectures swapped: x64's log given for the arm64 image.
+  const swapped = judge('arm64', byLog('arm64', arm, appleLog('x64')));
+  assert.match(swapped, /arm64 acceptance log is for another file than the signed image/);
+  assert.match(swapped, /arm64 image is of "Renaski-[^"]+-x64\.dmg", not Renaski-[^ ]+-arm64\.dmg/);
+  assert.match(swapped, /lists the app as "x86_64", not arm64/);
+  // Even with the digest forged to match, the other architecture's log is refused by its name and its app.
+  const forged = judge('arm64', byLog('arm64', arm, appleLog('x64', (j) => (j.sha256 = SIGNED('arm64')))));
+  assert.match(forged, /is of "Renaski-[^"]+-x64\.dmg"/);
+  assert.match(forged, /not arm64/);
+  // The final image is checked on its own: its code directory, its app, its staple, Gatekeeper.
+  assert.match(judge('arm64', { ...byLog('arm64', arm), stapledCodeDirectoryHash: 'f'.repeat(40) }), /code directory differs/);
+  assert.match(judge('arm64', { ...byLog('arm64', arm), stapledAppCodeDirectoryHash: 'f'.repeat(40) }), /arm64 stapled image's app is not the app Apple's log lists/);
+  assert.match(judge('arm64', { ...byLog('arm64', arm), stapledAppCodeDirectoryHash: null }), /app is not the app Apple's log lists/);
+  assert.match(judge('arm64', { ...byLog('arm64', arm), stapleValidates: false }), /staple does not validate/);
+  assert.match(judge('arm64', { ...byLog('arm64', arm), gatekeeperNotarized: false }), /Gatekeeper does not accept the arm64 image/);
+  assert.match(judge('arm64', { ...byLog('arm64', arm), stapledSha256: SIGNED('arm64') }), /is the signed image itself, with no ticket/);
+  // A log that does not name its file or its app proves nothing in this mode.
+  assert.match(judge('arm64', byLog('arm64', arm, appleLog('arm64', (j) => delete j.archiveFilename))), /is of null, not/);
+  assert.match(judge('arm64', byLog('arm64', arm, appleLog('arm64', (j) => (j.ticketContents = [])))), /code directory differs/);
+  // The digest is the run ledger's: a log that matches some other digest is refused against it.
+  assert.match(appleAcceptanceProblems('arm64', byLog('arm64', arm), 'e'.repeat(64), NAME('arm64')).join('|'), /not the one its run ledger measured/);
+  // The whole set, sealed on log-only acceptance, checks clean, and the record carries the log's code directory.
+  const set = sealed('release', () => {}, true);
+  const acceptance = { arm64: byLog('arm64', arm), x64: byLog('x64', x64) };
+  const sealedOnLog = { ...set.input, acceptance };
+  const v = artifactSetProblems(sealedOnLog);
+  // The fixture sealed its records with goodAcceptance; the check holds the set to the record it was sealed with.
+  assert.match(v.problems.join('|'), /acceptance is not the one the set was sealed with/);
+  assert.equal(appleAcceptedRecord(acceptance.arm64).codeDirectoryHash, DMG_CD.arm64);
+  assert.equal(appleAcceptedRecord(acceptance.arm64).signedDmgSha256, SIGNED('arm64'));
 });
 
 test('artifact set: a stapled image does not make a run that did not authorize it publishable', () => {

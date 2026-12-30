@@ -19,6 +19,8 @@ const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const RECOVERY_PREFIX = 'jcbk-';
+/** A header is table names and counts: far under this. A larger length is a damaged file, never an allocation. */
+const MAX_HEADER_BYTES = 4 * 1024 * 1024;
 /** The version this build writes. Version 1 files are still read, and refused when they hold a rounded integer. */
 const FORMAT_VERSION = 2;
 
@@ -39,6 +41,12 @@ export interface BackupHeader {
   keyId: string;
   nonce: string;
   tables: TableSummary[];
+  /**
+   * Every migration the database had applied, with its checksum (ADR 1082). Written since 2.65.0; a
+   * backup from 2.64.x and before has none, and is identified by `schema` and its tables' columns.
+   * Optional and ignored by an older reader, so the format stays version 2.
+   */
+  migrations?: { name: string; checksum: string }[];
 }
 
 export interface DumpedTable {
@@ -86,7 +94,11 @@ export function summarize(tables: readonly DumpedTable[]): TableSummary[] {
   return tables.map((t) => ({ name: t.name, rows: t.rows.length, hash: tableHash(t.rows) }));
 }
 
-export function sealBackup(tables: readonly DumpedTable[], meta: { schema: string; createdAt: Date }, key: Buffer): Buffer {
+export function sealBackup(
+  tables: readonly DumpedTable[],
+  meta: { schema: string; createdAt: Date; migrations?: readonly { name: string; checksum: string }[] },
+  key: Buffer,
+): Buffer {
   if (key.length !== KEY_BYTES) throw new BackupFormatError('a backup key is 32 bytes');
   const nonce = randomBytes(NONCE_BYTES);
   const header: BackupHeader = {
@@ -96,6 +108,7 @@ export function sealBackup(tables: readonly DumpedTable[], meta: { schema: strin
     keyId: keyId(key),
     nonce: nonce.toString('base64'),
     tables: summarize(tables),
+    ...(meta.migrations ? { migrations: meta.migrations.map((m) => ({ name: m.name, checksum: m.checksum })) } : {}),
   };
   const headerBytes = Buffer.from(JSON.stringify(header), 'utf8');
   const length = Buffer.alloc(4);
@@ -107,13 +120,22 @@ export function sealBackup(tables: readonly DumpedTable[], meta: { schema: strin
   return Buffer.concat([MAGIC, length, headerBytes, sealed, cipher.getAuthTag()]);
 }
 
-/** The header alone — no key needed. */
-export function readHeader(file: Buffer): { header: BackupHeader; headerBytes: Buffer; rest: Buffer } {
-  if (file.length < MAGIC.length + 4 || !file.subarray(0, MAGIC.length).equals(MAGIC)) throw new BackupFormatError('not a Renaski backup file');
-  const length = file.readUInt32BE(MAGIC.length);
-  const start = MAGIC.length + 4;
-  if (file.length < start + length + TAG_BYTES) throw new BackupFormatError('the backup file is cut short');
-  const headerBytes = file.subarray(start, start + length);
+/** How many leading bytes hold the header, read off the first ten; a file that is not a backup is refused. */
+export function headerSpan(prefix: Buffer): number {
+  if (prefix.length < MAGIC.length + 4 || !prefix.subarray(0, MAGIC.length).equals(MAGIC)) throw new BackupFormatError('not a Renaski backup file');
+  const length = prefix.readUInt32BE(MAGIC.length);
+  if (length > MAX_HEADER_BYTES) throw new BackupFormatError('the backup header is damaged');
+  return MAGIC.length + 4 + length;
+}
+
+/**
+ * The header from the file's first bytes and its size, so a list of backups
+ * reads a few kilobytes of each file and never the rows. No key needed.
+ */
+export function readHeaderPrefix(prefix: Buffer, size: number): { header: BackupHeader; headerBytes: Buffer } {
+  const span = headerSpan(prefix);
+  if (size < span + TAG_BYTES || prefix.length < span) throw new BackupFormatError('the backup file is cut short');
+  const headerBytes = prefix.subarray(MAGIC.length + 4, span);
   let header: BackupHeader;
   try {
     header = JSON.parse(headerBytes.toString('utf8')) as BackupHeader;
@@ -121,10 +143,29 @@ export function readHeader(file: Buffer): { header: BackupHeader; headerBytes: B
     throw new BackupFormatError('the backup header is damaged');
   }
   if ((header.v !== 1 && header.v !== 2) || typeof header.nonce !== 'string' || !Array.isArray(header.tables)) throw new BackupFormatError('unknown backup version');
-  return { header, headerBytes, rest: file.subarray(start + length) };
+  return { header, headerBytes };
 }
 
-export function openBackup(file: Buffer, key: Buffer): { header: BackupHeader; tables: DumpedTable[] } {
+/** The header alone — no key needed. */
+export function readHeader(file: Buffer): { header: BackupHeader; headerBytes: Buffer; rest: Buffer } {
+  const { header, headerBytes } = readHeaderPrefix(file, file.length);
+  return { header, headerBytes, rest: file.subarray(headerSpan(file)) };
+}
+
+/** A backup larger than the caller allows to unpack in memory: refused before it can exhaust the process (ADR 1082). */
+export class BackupTooLargeError extends BackupFormatError {
+  constructor(readonly limitBytes: number) {
+    super(`the backup unpacks to more than ${limitBytes} bytes, more than may be opened here`);
+    this.name = 'BackupTooLargeError';
+  }
+}
+
+/**
+ * Decrypt and unpack a backup. `maxTextBytes` bounds what the rows may unpack
+ * to: zlib stops at that size, so a file that unpacks to gigabytes (a large
+ * database or a crafted one) is refused instead of filling memory.
+ */
+export function openBackup(file: Buffer, key: Buffer, options: { maxTextBytes?: number } = {}): { header: BackupHeader; tables: DumpedTable[] } {
   const { header, headerBytes, rest } = readHeader(file);
   if (header.keyId !== keyId(key)) throw new BackupFormatError('this backup was made with another key');
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(header.nonce, 'base64'));
@@ -136,7 +177,14 @@ export function openBackup(file: Buffer, key: Buffer): { header: BackupHeader; t
   } catch {
     throw new BackupFormatError('the backup file was changed or damaged: it does not decrypt');
   }
-  const text = gunzipSync(body).toString('utf8');
+  let unpacked: Buffer;
+  try {
+    unpacked = options.maxTextBytes === undefined ? gunzipSync(body) : gunzipSync(body, { maxOutputLength: options.maxTextBytes });
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE' && options.maxTextBytes !== undefined) throw new BackupTooLargeError(options.maxTextBytes);
+    throw new BackupFormatError('the backup file does not unpack: it is damaged');
+  }
+  const text = unpacked.toString('utf8');
   const tables = text.length === 0 ? [] : text.split('\n').map((line) => JSON.parse(line) as DumpedTable);
   if (header.v === 1 && tables.some((t) => hasUnsafeInteger(t.rows))) {
     throw new BackupFormatError('this backup was made before large integers were kept exactly: some of its numbers past 2^53 are already rounded, so it cannot be restored without changing them');

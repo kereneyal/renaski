@@ -37,6 +37,14 @@ export interface JsonAnswer<T> {
 }
 
 /**
+ * Why `askForJson` returned null, for a caller that tells the person more
+ * than "nothing usable": no engine answered (an engine error, a refusal, a
+ * reply the API itself cut off at its budget — the ledger says which), or
+ * the last reply did not parse, with the parser's own error.
+ */
+export type JsonCallFailure = { kind: 'no_answer' } | { kind: 'unparsed'; error: string; cutOff: boolean };
+
+/**
  * One AI call whose reply is JSON: complete, parse, retry once on a reply
  * that did not parse. Null when no engine answered or both replies failed.
  * A reply that did not parse is `unparsed` on the ledger, not `ok` (#463).
@@ -50,13 +58,22 @@ export async function askForJson<T>(
   req: AiCallRequest,
   parse: (text: string) => ParseResult<T>,
   context: Record<string, unknown> = {},
+  onFailure?: (failure: JsonCallFailure) => void,
 ): Promise<JsonAnswer<T> | null> {
+  let last: JsonCallFailure = { kind: 'no_answer' };
+  const fail = (): null => {
+    try { onFailure?.(last); } catch { /* a report never changes the outcome */ }
+    return null;
+  };
   // Strict single-attempt mode: one reply, parsed once, never asked again.
   const attempts = req.singleAttempt ? 1 : PARSE_ATTEMPTS;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const started = Date.now();
     const out = await ai.complete({ ...req, json: true });
-    if (out === null) return null;
+    if (out === null) {
+      last = { kind: 'no_answer' };
+      return fail();
+    }
     const parsed = parse(out.text);
     if (parsed.ok) {
       return {
@@ -74,7 +91,8 @@ export async function askForJson<T>(
       'ai: reply did not parse',
     );
     await ai.unparsed(out);
-    if (parsed.cutOff) return null;
+    last = { kind: 'unparsed', error: parsed.error, cutOff: parsed.cutOff === true };
+    if (parsed.cutOff) return fail();
   }
-  return null;
+  return fail();
 }

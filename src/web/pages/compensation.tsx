@@ -25,6 +25,7 @@ import {
   Checkbox,
   Code,
   ConfirmAction,
+  Notice,
   Empty,
   Field,
   Flash,
@@ -173,6 +174,9 @@ export interface CompensationPageProps {
   summary: CompanyCompSummary | null;
   config: CompSyncConfig;
   tokenOrigin: ApifyTokenOrigin;
+  /** Stored rows that are certainly Levels.fyi's, shown or hidden. */
+  levelsFyiRows: number;
+  inferredLevelsFyi: { rows: number; jobs: number };
   flash: FlashMessage | null;
 }
 
@@ -184,16 +188,27 @@ export const CompensationPage: FC<CompensationPageProps> = ({
   summary,
   config,
   tokenOrigin,
+  levelsFyiRows,
+  inferredLevelsFyi,
   flash,
 }) => {
   const activeCompanyName =
     companies.find((c) => c.employerKey === selectedCompany)?.companyName ?? selectedCompany ?? '';
+  const snippet = mcpConfigSnippet(config.apifyActor);
 
   return (
     <Layout title={t('comp.title')} active="compensation">
       <PageHeader title={t('comp.title')}>
         <Hint>{t('comp.intro')}</Hint>
       </PageHeader>
+      {levelsFyiRows > 0 && config.hideLevelsFyi ? (
+        <Notice tone="warn">{t('comp.levelsFyi.hiddenNotice', { count: formatNumber(levelsFyiRows) })}</Notice>
+      ) : null}
+      {inferredLevelsFyi.rows + inferredLevelsFyi.jobs > 0 && config.hideInferredLevelsFyi ? (
+        <Notice tone="warn">
+          {t('comp.levelsFyi.inferredNotice', { rows: formatNumber(inferredLevelsFyi.rows), jobs: formatNumber(inferredLevelsFyi.jobs) })}
+        </Notice>
+      ) : null}
       <Flash flash={flash} />
 
       <Card class="mb-4">
@@ -412,6 +427,12 @@ export const CompensationPage: FC<CompensationPageProps> = ({
             <Checkbox name="importJobs" value="1" checked={config.importJobs}>
               {t('comp.settings.importJobs')}
             </Checkbox>
+            <Checkbox name="hideLevelsFyi" value="1" checked={config.hideLevelsFyi}>
+              {t('comp.settings.hideLevelsFyi')}
+            </Checkbox>
+            <Checkbox name="hideInferredLevelsFyi" value="1" checked={config.hideInferredLevelsFyi}>
+              {t('comp.settings.hideInferredLevelsFyi')}
+            </Checkbox>
           </div>
 
           <Field label={t('comp.settings.ratelysUrl')}>
@@ -449,12 +470,14 @@ export const CompensationPage: FC<CompensationPageProps> = ({
           </div>
         </form>
 
-        <div class="mt-5 border-t border-line pt-4">
-          <div class="mb-2 text-label text-ink">{t('comp.settings.mcpSnippet')}</div>
-          <pre class="overflow-x-auto rounded-md border border-line bg-surface-overlay p-3 font-mono text-meta text-ink" translate="no">
-            <Code>{mcpConfigSnippet(config.apifyActor)}</Code>
-          </pre>
-        </div>
+        {snippet ? (
+          <div class="mt-5 border-t border-line pt-4">
+            <div class="mb-2 text-label text-ink">{t('comp.settings.mcpSnippet')}</div>
+            <pre class="overflow-x-auto rounded-md border border-line bg-surface-overlay p-3 font-mono text-meta text-ink" translate="no">
+              <Code>{snippet}</Code>
+            </pre>
+          </div>
+        ) : null}
       </Card>
     </Layout>
   );

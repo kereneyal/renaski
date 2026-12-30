@@ -39,6 +39,9 @@ import {
   type ListingLifecycle,
 } from './lifecycle';
 import { normalizeTitleText } from './titles';
+import { occupationColumns } from '../occupations/listing';
+import { occupationWhere, type OccupationFilter } from './occupation-filter';
+import { TAXONOMY } from '../occupations/taxonomy';
 import {
   buildDailyReview,
   FINISHED_RUN_STATES,
@@ -47,6 +50,9 @@ import {
   type ReviewWindow,
 } from './daily-review';
 import type { NormalizedDiscoveryCandidate } from './normalize';
+import { cleanLicenses, cleanOccupationIds } from './occupation-fit';
+
+const MAX_EXPERIENCE_YEARS = 60;
 
 export interface DiscoverProfileInput {
   name: string;
@@ -61,6 +67,25 @@ export interface DiscoverProfileInput {
   workplace?: readonly string[];
   seniority?: readonly string[];
   enabledSources?: readonly string[];
+  /** ADR 1083: occupation ids, and what the seeker brings; null = not stated. */
+  occupationIds?: readonly string[];
+  experienceYears?: number | null;
+  hasDegree?: boolean | null;
+  licenses?: readonly string[];
+}
+
+/** A stated number of years, whole and in range; anything else is "not stated". */
+function cleanYears(v: number | null | undefined): number | null {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_EXPERIENCE_YEARS ? v : null;
+}
+
+function seekerData(input: DiscoverProfileInput) {
+  return {
+    occupationIds: cleanOccupationIds(input.occupationIds ?? []),
+    experienceYears: cleanYears(input.experienceYears),
+    hasDegree: input.hasDegree ?? null,
+    licenses: cleanLicenses(input.licenses ?? []),
+  };
 }
 
 function cleanPhrases(items: readonly string[]): string[] {
@@ -136,6 +161,7 @@ export async function createDiscoverProfile(input: DiscoverProfileInput): Promis
       workplace: cleanWorkplaces(input.workplace),
       seniority: cleanCodes(input.seniority, false),
       enabledSources: cleanCodes(input.enabledSources, true),
+      ...seekerData(input),
       active: true,
     },
   });
@@ -192,6 +218,8 @@ export async function updateDiscoverProfile(
         input.enabledSources !== undefined
           ? cleanCodes(input.enabledSources, true)
           : existing.enabledSources,
+      // The editor always posts these four; a caller that leaves them out keeps what is stored.
+      ...(input.occupationIds !== undefined ? seekerData(input) : {}),
     },
   });
 
@@ -438,6 +466,12 @@ export async function ingestDiscoverySourceBatch(
                 canonicalUrlKey: preferredUrl.canonicalUrlKey,
                 descriptionText: richerDescription,
                 descriptionSimhash: toDbBigInt(nextSimhash),
+                ...occupationColumns({
+                  title: existingInPool.title,
+                  department: candidate.department,
+                  descriptionText: richerDescription,
+                  employmentType: candidate.employmentType,
+                }),
                 postedAt: earliestPosted.postedAt,
                 postedAtKnown: earliestPosted.postedAtKnown,
                 lastSeenAt: now,
@@ -528,6 +562,7 @@ export async function ingestDiscoverySourceBatch(
                 descriptionText: candidate.descriptionText,
                 contentHash: candidate.contentHash,
                 descriptionSimhash: toDbBigInt(candidate.descriptionSimhash),
+                ...occupationColumns(candidate),
                 postedAt: candidate.postedAt,
                 postedAtKnown: candidate.postedAtKnown,
                 firstSeenAt: now,
@@ -786,6 +821,8 @@ export interface DiscoverResultsFilter {
   provider?: string;
   query?: string;
   includeStale?: boolean;
+  /** Occupation, employment type, no experience, no degree (ADR 1083). */
+  occupation?: OccupationFilter;
   sort?: 'newest' | 'posted' | 'company';
   page?: number;
   pageSize?: number;
@@ -858,6 +895,11 @@ export async function listDiscoverResults(
       { employerName: { contains: q, mode: 'insensitive' } },
       { primaryLocation: { contains: q, mode: 'insensitive' } },
     ];
+  }
+
+  if (filter.occupation) {
+    const and = occupationWhere(filter.occupation);
+    if (and.length > 0) listingWhere.AND = and;
   }
 
   const where: Prisma.DiscoverResultWhereInput = {
@@ -1310,4 +1352,25 @@ export async function finalizeInterruptedDiscoverRun(
   }
 
   return finalized.record;
+}
+
+/** At most this many listings are read again per run: the backfill is CPU only, and bounded. */
+const OCCUPATION_BACKFILL_LIMIT = 500;
+
+/**
+ * Listings stored before the occupation columns existed, or read under an
+ * older taxonomy version, read again by code (ADR 1083). No AI, no request.
+ * Returns how many were updated.
+ */
+export async function readListingOccupations(limit = OCCUPATION_BACKFILL_LIMIT): Promise<number> {
+  const rows = await prisma.discoverListing.findMany({
+    where: { OR: [{ taxonomyVersion: null }, { taxonomyVersion: { lt: TAXONOMY.version } }] },
+    select: { id: true, title: true, department: true, descriptionText: true, employmentType: true },
+    orderBy: { id: 'asc' },
+    take: limit,
+  });
+  for (const row of rows) {
+    await prisma.discoverListing.update({ where: { id: row.id }, data: occupationColumns(row) });
+  }
+  return rows.length;
 }

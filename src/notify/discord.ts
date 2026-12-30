@@ -7,10 +7,13 @@ import {
   formatSalary,
   hasApplyLink,
   jobPageLink,
+  messageText,
+  pageChangeDetail,
   type MessageLine,
   type PageChangeNotice,
   type QuietSourceAlert,
   quietSourceList,
+  quietSourceNames,
 } from './lines';
 import { tMarkup, type ChannelMarkup } from './markup';
 import { digestActivityLines, type DigestActivity } from '../jobs/digest-search';
@@ -60,7 +63,7 @@ export function formatDiscordAlert(job: AlertJob, address: string | null = null)
       : discordText('notify.alert.header', { score });
   const lines = [
     `**${headline}**`,
-    `**${escapeDiscord(job.title)}** @ ${escapeDiscord(job.companyName)}`,
+    `**${escapeDiscord(messageText(job.title))}** @ ${escapeDiscord(messageText(job.companyName))}`,
     `📍 ${escapeDiscord(formatPlaceLine(job))} | 💰 ${escapeDiscord(
       formatSalary(job.salaryMin, job.salaryMax, job.salaryCurrency, job.salaryPeriod),
     )}`,
@@ -69,7 +72,7 @@ export function formatDiscordAlert(job: AlertJob, address: string | null = null)
   if (job.redFlags.length > 0) lines.push(`⚠️ ${discordText('notify.alert.flags', { list: job.redFlags.join(', ') })}`);
   if (job.crossListedAt) lines.push(`🔁 ${discordText('notify.alert.alsoListed', { where: job.crossListedAt })}`);
   if (job.profileScores) lines.push(`🎯 ${escapeDiscord(job.profileScores)}`);
-  if (job.summary) lines.push(`_${escapeDiscord(job.summary)}_`);
+  if (job.summary) lines.push(`_${escapeDiscord(messageText(job.summary))}_`);
   if (job.attribution) lines.push(escapeDiscord(job.attribution));
   // Angle brackets keep Discord from unfurling the posting into an embed.
   if (hasApplyLink(job)) lines.push(`${discordText('notify.alert.apply')} <${job.url}>`);
@@ -78,8 +81,9 @@ export function formatDiscordAlert(job: AlertJob, address: string | null = null)
   return lines.join('\n');
 }
 
-export function formatDiscordHealthLine(quiet: readonly QuietSourceAlert[]): string {
+export function formatDiscordHealthLine(quiet: readonly QuietSourceAlert[], unchanged = false): string {
   if (quiet.length === 0) return '';
+  if (unchanged) return `⚠️ ${discordText('sourceHealth.unchanged', { n: quiet.length, sources: quietSourceNames(quiet) })}`;
   return `⚠️ ${discordText('sourceHealth.line', { n: quiet.length, sources: quietSourceList(quiet) })}`;
 }
 
@@ -92,8 +96,9 @@ export function formatDiscordDigest(
   unscored = 0,
   address: string | null = null,
   activity: DigestActivity | null = null,
+  quietUnchanged = false,
 ): string[] {
-  const health = formatDiscordHealthLine(quiet);
+  const health = formatDiscordHealthLine(quiet, quietUnchanged);
   const waiting = unscored > 0 ? discordText('digest.unscored', { n: unscored }) : '';
   const extra = activity === null ? null : digestActivityLines(activity, jobs.length);
   const searched = extra === null ? '' : extra.lines.map((line) => discordText(...line)).join('\n');
@@ -110,13 +115,18 @@ export function formatDiscordDigest(
 
 export function formatDiscordPageChanges(pages: readonly PageChangeNotice[]): string {
   const header = `**★ ${discordText('pageChange.header', { n: pages.length })}**`;
-  const lines = pages.map((p) => `• **${escapeDiscord(p.companyName)}** — <${p.url}>`);
+  const lines = pages.map((p) => {
+    const link = `• **${escapeDiscord(messageText(p.companyName))}** — <${p.url}>`;
+    const detail = pageChangeDetail(p);
+    if (detail === null) return link;
+    return [`${link} — ${discordText('pageChange.lines', detail.counts)}`, ...detail.quotes.map((q) => `  “${escapeDiscord(q)}”`)].join('\n');
+  });
   return [header, ...lines, discordText('pageChange.footer')].join('\n');
 }
 
 /** The packs message in Discord's markup: each line escaped, under a pack's line its tab, packed under the 2000-character limit. */
 export function formatDiscordPackNotice(lines: readonly MessageLine[]): string[] {
-  const blocks = lines.map((l) => escapeDiscord(l.text) + (l.link ? `\n  <${l.link}>` : ''));
+  const blocks = lines.map((l) => escapeDiscord(messageText(l.text)) + (l.link ? `\n  <${l.link}>` : ''));
   return packMessages('', blocks, '\n', DISCORD_MAX_LENGTH);
 }
 

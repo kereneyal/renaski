@@ -89,7 +89,7 @@ test('replyShape describes a reply without a character of it', () => {
   assert.equal(shape.errorChar, 'quote');
   assert.equal(shape.repairs, false);
   assert.doesNotMatch(JSON.stringify(shape), /PRIVATE|json|"a"/);
-  assert.deepEqual(replyShape('{"a": "x'), { replyChars: 8, opens: 'object', closed: false, repairs: false });
+  assert.deepEqual(replyShape('{"a": "x'), { replyChars: 8, opens: 'object', closed: false, ending: 'other', cutOff: true, repairs: false });
   assert.equal(replyShape('Sorry, no.').opens, 'prose');
   assert.equal(replyShape(QUOTED_PHRASE).repairs, true);
 });
@@ -139,4 +139,41 @@ test('a repair keeps every number, key and word: only a backslash is added or dr
   const r = readJsonReply('{"count": 12, "z": 0.50, "t": "he said "yes", then 3 left", "u": "it\\\'s"}');
   assert.ok(r.ok && r.repaired);
   assert.deepEqual(r.value, { count: 12, z: 0.5, t: 'he said "yes", then 3 left', u: "it's" });
+});
+
+// ── a finished reply is never reported cut off (2026-12-28, the story pack) ──
+// Invented text with the shape that failed: a quoted phrase, unescaped, then a colon.
+const COLON_AFTER_PHRASE_EN =
+  '```json\n{\n  "introduction": "I led the platform work.",\n  "stories": [{"emphasis": "Open with "the north star": one metric", "short": "We shipped."}],\n  "talkingPoints": ["one", "two"]\n}\n```';
+const COLON_AFTER_PHRASE_HE =
+  '```json\n{\n  "introduction": "הובלתי את עבודת הפלטפורמה.",\n  "stories": [{"emphasis": "פתחתי ב"כוכב הצפון": מדד אחד", "short": "השקנו מול המנכ"ל."}],\n  "talkingPoints": ["אחד", "שתיים"]\n}\n```';
+
+test('a finished, fenced reply whose quotes confused the scan is malformed (asked once more), never cut off', () => {
+  for (const text of [COLON_AFTER_PHRASE_EN, COLON_AFTER_PHRASE_HE]) {
+    const r = readJsonReply(text);
+    assert.equal(r.ok, false);
+    if (r.ok) return;
+    assert.equal(r.cutOff, undefined, 'a cut-off verdict would stop the retry');
+    assert.equal(r.error, 'malformed JSON in reply');
+    const shape = replyShape(text);
+    assert.equal(shape.ending, 'fence');
+    assert.equal(shape.cutOff, false);
+  }
+});
+
+test('an unfenced reply whose stray quotes come in pairs still closes by JSON quotes: malformed, not cut off', () => {
+  const text = '{"stories": [{"emphasis": "Open with "the north star": one metric", "short": "x"}], "n": 1}';
+  const r = readJsonReply(text);
+  assert.deepEqual(r, { ok: false, error: 'malformed JSON in reply' });
+});
+
+test('a reply that really stopped is still cut off, fenced or not, in Hebrew and English', () => {
+  for (const text of [
+    '```json\n{"stories": [{"short": "We shipped the',
+    '```json\n{"stories": [{"short": "השקנו את ה',
+    '```json\n{"stories": [{"emphasis": "Open with "the north star": one metric", "short": "x"}], "n": {',
+    '{"a": {"b": 1}',
+  ]) {
+    assert.deepEqual(readJsonReply(text), { ok: false, error: 'reply cut off inside the JSON', cutOff: true }, text.slice(0, 20));
+  }
 });

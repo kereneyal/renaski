@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   CompProviderError,
   apifyActorSlug,
@@ -19,7 +21,7 @@ function mockIo(overrides: Partial<CompProviderIo> = {}): CompProviderIo {
 
 describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', () => {
   it('formats Apify actor slugs and exposes live IO seam', () => {
-    assert.equal(apifyActorSlug('parseforge/levels-fyi-scraper'), 'parseforge~levels-fyi-scraper');
+    assert.equal(apifyActorSlug('example/comp-actor'), 'example~comp-actor');
     assert.equal(typeof liveCompProviderIo.http, 'function');
   });
 
@@ -61,7 +63,7 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
   it('fetches Apify actor dataset via REST API and redacts token on errors', async () => {
     const io = mockIo({
       http: async (url, init) => {
-        assert.ok(url.includes('parseforge~levels-fyi-scraper'));
+        assert.ok(url.includes('example~comp-actor'));
         const headers = init?.headers as Record<string, string>;
         assert.equal(headers.Authorization, 'Bearer secret_apify_tok');
         return {
@@ -86,13 +88,13 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
 
     const res = await fetchApifyComp('Anthropic', {
       token: 'secret_apify_tok',
-      actor: 'parseforge/levels-fyi-scraper',
+      actor: 'example/comp-actor',
       mode: 'rest',
       io,
     });
     assert.equal(res.benchmarks.length, 1);
     assert.equal(res.benchmarks[0]!.totalComp, 750000);
-    assert.equal(res.benchmarks[0]!.source, 'levels_fyi');
+    assert.equal(res.benchmarks[0]!.source, 'apify');
 
     const failingIo = mockIo({
       http: async () => {
@@ -100,7 +102,7 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
       },
     });
     await assert.rejects(
-      fetchApifyComp('Anthropic', { token: 'secret_apify_tok', mode: 'rest', io: failingIo }),
+      fetchApifyComp('Anthropic', { token: 'secret_apify_tok', actor: 'example/comp-actor', mode: 'rest', io: failingIo }),
       (err: unknown) => {
         assert.ok(err instanceof CompProviderError);
         assert.ok(!err.message.includes('secret_apify_tok'));
@@ -112,7 +114,7 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
   it('fetches Apify actor via MCP server and falls back to @apify/cli --pipe', async () => {
     const mcpIo = mockIo({
       callMcp: async (actor, token, args) => {
-        assert.equal(actor, 'parseforge/levels-fyi-scraper');
+        assert.equal(actor, 'example/comp-actor');
         assert.equal(token, 'tok_123');
         assert.equal(args.company, 'Snowflake');
         return JSON.stringify([
@@ -132,6 +134,7 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
 
     const mcpRes = await fetchApifyComp('Snowflake', {
       token: 'tok_123',
+      actor: 'example/comp-actor',
       mode: 'mcp',
       io: mcpIo,
     });
@@ -143,7 +146,7 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
         throw new Error('remote mcp unreachable');
       },
       runCliPipe: async (actor, token, inputJson) => {
-        assert.equal(actor, 'parseforge/levels-fyi-scraper');
+        assert.equal(actor, 'example/comp-actor');
         assert.equal(token, 'tok_123');
         assert.ok(inputJson.includes('Databricks'));
         return {
@@ -167,6 +170,7 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
 
     const pipeRes = await fetchApifyComp('Databricks', {
       token: 'tok_123',
+      actor: 'example/comp-actor',
       mode: 'mcp',
       io: pipeIo,
     });
@@ -175,3 +179,51 @@ describe('compensation providers (Ratelys Public API, Apify REST, Apify MCP)', (
   });
 });
 
+describe('compensation providers never read Levels.fyi', () => {
+  const refused = (provider: 'ratelys' | 'apify') => (err: unknown) => {
+    assert.ok(err instanceof CompProviderError);
+    assert.equal(err.provider, provider);
+    assert.equal(err.code, 'refused');
+    assert.ok(err.refusal);
+    return true;
+  };
+  const untouched = (): { io: CompProviderIo; calls: () => number } => {
+    let n = 0;
+    const count = async (): Promise<never> => {
+      n++;
+      throw new Error('no request may be made');
+    };
+    return { io: { http: count, runCliPipe: count, callMcp: count }, calls: () => n };
+  };
+
+  it('asks nothing with the preset public endpoint: that path read Levels.fyi', async () => {
+    await assert.rejects(fetchRatelysComp('Riskified'), (err: unknown) => {
+      assert.ok(err instanceof CompProviderError);
+      assert.equal(err.refusal, 'no-endpoint');
+      return true;
+    });
+  });
+
+  it('refuses a public endpoint on a Levels.fyi host before any request', async () => {
+    const probe = untouched();
+    for (const baseUrl of ['https://mcp.levels.fyi/', 'https://www.levels.fyi/companies/x/salaries.md']) {
+      await assert.rejects(fetchRatelysComp('Riskified', { baseUrl, io: probe.io }), refused('ratelys'));
+    }
+    assert.equal(probe.calls(), 0);
+  });
+
+  it('refuses an Apify actor that reads Levels.fyi, and one not named, before any request', async () => {
+    const probe = untouched();
+    for (const mode of ['rest', 'mcp'] as const) {
+      for (const actor of ['parseforge/levels-fyi-scraper', 'someone/LevelsFyi-salaries', '']) {
+        await assert.rejects(fetchApifyComp('Stripe', { token: 't0k3n', actor, mode, io: probe.io }), refused('apify'));
+      }
+    }
+    assert.equal(probe.calls(), 0);
+  });
+
+  it('keeps no Levels.fyi address in the providers', () => {
+    const source = readFileSync(join(__dirname, 'providers.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(source, /mcp\.levels\.fyi|levels\.fyi\/companies|levels-fyi-scraper/i);
+  });
+});

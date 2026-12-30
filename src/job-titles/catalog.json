@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "families": [
     { "id": "product", "en": "Product Management", "he": "ניהול מוצר" },
     { "id": "engineering", "en": "Engineering and Software Development", "he": "הנדסה ופיתוח תוכנה" },
@@ -141,13 +141,13 @@
 
     { "id": "security-engineer", "family": "security", "seniority": "mid", "en": "Security Engineer", "he": "מהנדס סייבר", "aliases": ["Cyber Security Engineer", "Cybersecurity Engineer", "מהנדסת סייבר", "מהנדס אבטחת מידע", "מהנדסת אבטחת מידע"] },
     { "id": "senior-security-engineer", "family": "security", "seniority": "senior", "en": "Senior Security Engineer", "aliases": ["Senior Cyber Security Engineer"] },
-    { "id": "security-analyst", "family": "security", "seniority": "mid", "en": "Security Analyst", "he": "אנליסט סייבר", "aliases": ["SOC Analyst", "Cyber Security Analyst", "אנליסטית סייבר", "אנליסט SOC", "אנליסטית SOC"] },
-    { "id": "penetration-tester", "family": "security", "seniority": "mid", "en": "Penetration Tester", "aliases": ["Pentester", "Pen Tester"] },
-    { "id": "security-researcher", "family": "security", "seniority": "mid", "en": "Security Researcher", "he": "חוקר סייבר", "aliases": ["Vulnerability Researcher", "חוקרת סייבר", "חוקר אבטחה", "חוקרת אבטחה"] },
-    { "id": "application-security-engineer", "family": "security", "seniority": "mid", "en": "Application Security Engineer", "aliases": ["AppSec Engineer"] },
+    { "id": "security-analyst", "family": "security", "seniority": "mid", "en": "Security Analyst", "he": "אנליסט סייבר", "aliases": ["SOC Analyst", "Cyber Security Analyst", "אנליסטית סייבר", "אנליסט SOC", "אנליסטית SOC", { "text": "אנליסט אבטחת מידע", "since": 2 }, { "text": "אנליסטית אבטחת מידע", "since": 2 }] },
+    { "id": "penetration-tester", "family": "security", "seniority": "mid", "en": "Penetration Tester", "aliases": ["Pentester", "Pen Tester", { "text": "בודק חוסן", "since": 2 }, { "text": "בודקת חוסן", "since": 2 }, { "text": "בודק חדירות", "since": 2 }, { "text": "בודקת חדירות", "since": 2 }] },
+    { "id": "security-researcher", "family": "security", "seniority": "mid", "en": "Security Researcher", "he": "חוקר סייבר", "aliases": ["Vulnerability Researcher", "חוקרת סייבר", "חוקר אבטחה", "חוקרת אבטחה", { "text": "חוקר אבטחת מידע", "since": 2 }, { "text": "חוקרת אבטחת מידע", "since": 2 }, { "text": "חוקר חולשות", "since": 2 }, { "text": "חוקרת חולשות", "since": 2 }] },
+    { "id": "application-security-engineer", "family": "security", "seniority": "mid", "en": "Application Security Engineer", "aliases": ["AppSec Engineer", { "text": "מהנדס אבטחת אפליקציות", "since": 2 }, { "text": "מהנדסת אבטחת אפליקציות", "since": 2 }] },
     { "id": "security-architect", "family": "security", "seniority": null, "en": "Security Architect", "he": "ארכיטקט אבטחת מידע", "aliases": ["Cyber Security Architect", "ארכיטקטית אבטחת מידע"] },
     { "id": "security-manager", "family": "security", "seniority": "manager", "en": "Information Security Manager", "he": "מנהל אבטחת מידע", "aliases": ["Security Manager", "Cyber Security Manager", "מנהלת אבטחת מידע"] },
-    { "id": "head-of-security", "family": "security", "seniority": "head", "en": "Head of Security", "aliases": ["Head of Cyber Security", "Head of Information Security"] },
+    { "id": "head-of-security", "family": "security", "seniority": "head", "en": "Head of Security", "aliases": ["Head of Cyber Security", "Head of Information Security", { "text": "ראש תחום אבטחת מידע", "since": 2 }, { "text": "ראשת תחום אבטחת מידע", "since": 2 }, { "text": "ראש תחום סייבר", "since": 2 }, { "text": "ראשת תחום סייבר", "since": 2 }] },
     { "id": "chief-information-security-officer", "family": "security", "seniority": "c-level", "en": "Chief Information Security Officer", "aliases": ["CISO"] },
 
     { "id": "qa-engineer", "family": "qa", "seniority": "mid", "en": "QA Engineer", "he": "מהנדס QA", "aliases": ["Quality Assurance Engineer", "Test Engineer", "Software Test Engineer", "מהנדסת QA", "בודק תוכנה", "בודקת תוכנה"] },

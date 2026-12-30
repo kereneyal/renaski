@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildStoryPackPrompt, carryEdits, draftStoryPack, groundPack, inPackLanguage, packBudget, parseStoryPack, storyIdOf, type PackCandidate, type PackInput } from './pack';
+import { buildStoryPackPrompt, carryEdits, draftStoryPack, groundPack, inPackLanguage, packBudget, packFailureOf, parseStoryPack, storyIdOf, type PackCandidate, type PackFailure, type PackInput } from './pack';
 import type { AiCallRequest, AiCallResult, AiRuntime } from '../ai-runtime';
 import type { StoryEvidence } from './model';
 
@@ -209,4 +209,64 @@ test('a cut-off reply is not asked again, and a reply with nothing usable return
   assert.equal(cut.calls.length, 1, 'the same budget would cut it off the same way');
   const empty = scripted(['{"answer": "nothing here"}']);
   assert.equal(await draftStoryPack(input(), [], empty.ai), null, 'the route saves no version, so the last one stands');
+});
+
+// ── 2026-12-28: a finished pack reported "cut off" and never asked again ──
+// Invented text with the failing shape: a phrase quoted with straight quotes, then a colon,
+// in the last field of a story (the one the old reader turned into "cut off").
+const colonPhrase = (language: 'he' | 'en'): string =>
+  language === 'he'
+    ? hebrewReply().replace(`${HE_DEEP}"}`, `${HE_DEEP} פתחתי ב"כוכב הצפון": מדד אחד."}`)
+    : englishOf(hebrewReply().replace(`${HE_DEEP}"}`, `${HE_DEEP} Open with "the north star": one metric."}`));
+
+function reasons(): { seen: PackFailure[]; hear: (r: PackFailure) => void } {
+  const seen: PackFailure[] = [];
+  return { seen, hear: (r) => seen.push(r) };
+}
+
+test('a finished reply with a quoted phrase and a colon is asked once more, not given up as cut off (Hebrew and English)', async () => {
+  for (const language of ['he', 'en'] as const) {
+    const good = language === 'he' ? hebrewReply() : englishOf(hebrewReply());
+    const first = parseStoryPack(colonPhrase(language), language);
+    assert.equal(first.ok, false);
+    if (first.ok) return;
+    assert.notEqual(first.cutOff, true, `${language}: the reply ends in its brace and fence`);
+    const run = scripted([colonPhrase(language), good]);
+    const heard = reasons();
+    const draft = await draftStoryPack(input({ language }), ['checkout'], run.ai, undefined, heard.hear);
+    assert.equal(run.calls.length, 2, `${language}: the second call is made`);
+    assert.ok(draft, `${language}: the second reply makes the pack`);
+    assert.deepEqual(heard.seen, []);
+  }
+});
+
+test('a long Hebrew pack inside its budget is read whole', () => {
+  const long = HE_DEEP.repeat(60);
+  const text = hebrewReply({ intro: long.replace(/\n/g, ' ') });
+  assert.ok(text.length > 13_000, 'the size of the reply that failed');
+  const r = parseStoryPack(text, 'he');
+  assert.ok(r.ok, JSON.stringify(!r.ok && r));
+});
+
+test('the page hears why no pack came back, one reason per way it fails', async () => {
+  const cases: [string[], PackFailure][] = [
+    [[], 'no_answer'],
+    [[hebrewReply().slice(0, 300)], 'cut_off'],
+    [['```json\n{"brief": {} "stories": []}\n```', '{"a": 1 "b": 2}'], 'malformed'],
+    [[englishOf(hebrewReply()), englishOf(hebrewReply())], 'language'],
+    [['{"answer": "nothing here"}'], 'empty'],
+  ];
+  for (const [replies, want] of cases) {
+    const heard = reasons();
+    assert.equal(await draftStoryPack(input({ language: 'he' }), [], scripted(replies).ai, undefined, heard.hear), null);
+    assert.deepEqual(heard.seen, [want], want);
+  }
+  assert.equal(packFailureOf({ kind: 'unparsed', error: 'invalid story pack', cutOff: false }), 'shape');
+  assert.equal(packFailureOf({ kind: 'unparsed', error: 'story pack not in Ukrainian', cutOff: false }), 'language');
+});
+
+test('every prompt asks for no straight double quote inside a JSON string', () => {
+  for (const language of ['en', 'he', 'es', 'fr', 'uk'] as const) {
+    assert.match(buildStoryPackPrompt(input({ language })).user, /never write a straight double quote/);
+  }
 });

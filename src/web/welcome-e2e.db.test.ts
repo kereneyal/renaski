@@ -14,6 +14,8 @@ import { assertDisposableTestDatabase, disposableRunUrl } from '../isolation/db-
 
 const TEST_URL = disposableRunUrl(process.env.WELCOME_TEST_DATABASE_URL);
 const ENABLED = Boolean(TEST_URL) && process.env.SMOKE_DISPOSABLE_DATABASE === '1';
+/** Polls of 100 ms each: sixty seconds for one fetch run. */
+const RUN_WAIT_POLLS = 600;
 
 type MockMode = 'jobs' | 'many' | 'empty' | 'partial' | 'fail' | 'slow';
 
@@ -118,8 +120,11 @@ describe('Guided Quick Start E2E (disposable DB)', { skip: !ENABLED && 'set SMOK
     if (prisma) await prisma.$disconnect();
   });
 
+  // A run walks every chosen source with the polite one-second gap between them
+  // (fetchers/source-order.ts), so nine sources take nine seconds before any CI
+  // slowness: a ten-second budget failed main on 2026-12-29. Sixty leaves room.
   async function waitForRun(runId: string): Promise<void> {
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < RUN_WAIT_POLLS; i++) {
       const res = await app.request(`/runs/fetch-now/${runId}/state`);
       const st = (await res.json()) as { stage: string };
       if (st.stage === 'done' || st.stage === 'error') return;

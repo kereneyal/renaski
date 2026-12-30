@@ -63,6 +63,9 @@ import {
   DiscoverProfileFormPage,
 } from '../pages/discover';
 import { isProfileWorkplace } from '../../location';
+import { occupationFilterActive, readOccupationFilter } from '../../discover/occupation-filter';
+import { titlesForOccupations } from '../../discover/occupation-fit';
+import { occupationProfileName, readSeekerForm } from '../discover-seeker-form';
 import { loadGreetingNames } from '../greeting-source';
 import { dayPart, greeting, greetingName, hourIn } from '../greeting';
 import { displayZone } from '../display-zone';
@@ -152,6 +155,7 @@ discoverRoute.get('/discover', async (c) => {
   const sort: 'newest' | 'posted' | 'company' =
     rawSort === 'posted' || rawSort === 'company' ? rawSort : 'newest';
   const page = Math.max(Number(c.req.query('page')) || 1, 1);
+  const occupation = readOccupationFilter((name) => c.req.query(name));
 
   const filterArgs = activeProfile
     ? {
@@ -160,6 +164,7 @@ discoverRoute.get('/discover', async (c) => {
         query: query || undefined,
         workplace: isProfileWorkplace(workplace) ? workplace : undefined,
         provider: provider || undefined,
+        occupation,
         sort,
         page,
       }
@@ -181,7 +186,7 @@ discoverRoute.get('/discover', async (c) => {
 
   // The daily review sits above the default view only: no tab, filter or page asked for.
   const showReview =
-    activeProfile !== null && state === 'ACTIVE' && page === 1 && !query && !workplace && !provider;
+    activeProfile !== null && state === 'ACTIVE' && page === 1 && !query && !workplace && !provider && !occupationFilterActive(occupation);
   let dailyReview = showReview ? await loadDailyReview(activeProfile.id).catch(() => null) : null;
   const unscored = dailyReview?.review.cards.filter((card) => card.fitScore == null) ?? [];
   if (activeProfile && dailyReview && unscored.length > 0) {
@@ -225,7 +230,7 @@ discoverRoute.get('/discover', async (c) => {
       activeProfile={activeProfile}
       latestRun={latestRun}
       resultsPage={resultsPage}
-      filter={{ state, query, workplace, provider, sort }}
+      filter={{ state, query, workplace, provider, sort, occupation }}
       flash={flash}
       deepEvaluations={deepEvaluations}
       deepEvalPreview={deepEvalPreview}
@@ -307,6 +312,13 @@ discoverRoute.post('/discover/profiles', async (c) => {
     typeof body['excludedTerms'] === 'string' ? body['excludedTerms'] : '',
   );
 
+  const seeker = readSeekerForm(body);
+
+  // ADR 1083: occupations picked and no titles typed: start from the taxonomy's names, for review.
+  if (includedTitles.length === 0 && seeker.occupationIds.length > 0) {
+    includedTitles = titlesForOccupations(seeker.occupationIds);
+  }
+
   // If the user provided a seedRole or careerSourceId without typing titles yet, seed deterministic suggestions
   if (includedTitles.length === 0 && (seedRole || careerSourceId)) {
     const { roles } = await loadCareerRolesForSource(careerSourceId);
@@ -325,7 +337,8 @@ discoverRoute.post('/discover/profiles', async (c) => {
   const titlesApproved = body['titlesApproved'] === '1' && includedTitles.length > 0;
 
   const created = await createDiscoverProfile({
-    name: name || seedRole || 'Israel Tech Discovery',
+    ...seeker,
+    name: name || seedRole || occupationProfileName(seeker.occupationIds) || 'Israel Tech Discovery',
     seedRole: seedRole || null,
     careerSourceId,
     includedTitles,
@@ -359,9 +372,13 @@ discoverRoute.post('/discover/profiles/:id', async (c) => {
       ? careerSourceIdRaw
       : null;
 
-  const includedTitles = parseLineList(
+  const seeker = readSeekerForm(body);
+  let includedTitles = parseLineList(
     typeof body['includedTitles'] === 'string' ? body['includedTitles'] : '',
   );
+  if (includedTitles.length === 0 && seeker.occupationIds.length > 0) {
+    includedTitles = titlesForOccupations(seeker.occupationIds);
+  }
   const excludedTerms = parseLineList(
     typeof body['excludedTerms'] === 'string' ? body['excludedTerms'] : '',
   );
@@ -375,6 +392,7 @@ discoverRoute.post('/discover/profiles/:id', async (c) => {
   const titlesApproved = body['titlesApproved'] === '1' && includedTitles.length > 0;
 
   const updated = await updateDiscoverProfile(id, {
+    ...seeker,
     name,
     seedRole: seedRole || null,
     careerSourceId,

@@ -97,8 +97,22 @@ export function sourceLine(
   return source ? attributionLine(source.atsType, source.atsToken) : null;
 }
 
+/**
+ * Feeds whose API terms ask to be named as the source of each posting (read
+ * 2026-12-30): Remotive's README ("mention Remotive as a source") and the
+ * legal note at the head of Remote OK's /api ("mention Remote OK as a
+ * source"). The message's link is already the posting's page on the board.
+ * Remote OK's name only: its logo needs written permission.
+ */
+const NAMED_FEEDS: Readonly<Record<string, string>> = {
+  REMOTIVE: 'Source: Remotive',
+  REMOTEOK: 'Source: Remote OK',
+};
+
 /** The plain-text form for a Telegram line, where an image cannot go. */
 function attributionLine(atsType: string, atsToken: string): string | null {
+  const named = NAMED_FEEDS[atsType];
+  if (named) return named;
   if (atsType === 'FRANCETRAVAIL') return `Source: France Travail — licence: ${FRANCE_TRAVAIL_LICENCE_URL}`;
   if (atsType !== 'ADZUNA') return null;
   try {

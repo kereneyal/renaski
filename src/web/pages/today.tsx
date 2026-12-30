@@ -1,4 +1,6 @@
 /** @jsxImportSource hono/jsx */
+import type { TelemetryConsentState } from '../../telemetry/consent';
+import { FirstLaunchConsentPrompt } from './telemetry-consent-card';
 import type { FC } from 'hono/jsx';
 import { Layout } from '../layout';
 import { ActionForm, Button, Card, CardHeader, CardLink, ConfirmAction, Field, Flash, Hint, Input, Notice, PageHeader, When, latinLang } from '../ui';
@@ -127,8 +129,11 @@ export interface TodayPageProps {
   sourceHealth?: { active: number; failing: number };
   /** Optional post-onboarding setup checklist (null when dismissed or complete). */
   setupChecklist?: SetupChecklistView | null;
+  telemetryConsent?: TelemetryConsentState;
   /** "Good morning, Dana", already worded (web/greeting.ts). */
   greeting: string;
+  /** Keep the backup's recovery code (ADR 1082): shown once a backup exists, until the person says it is kept. */
+  backupReminder?: boolean;
   flash: FlashMessage | null;
 }
 
@@ -352,7 +357,26 @@ const SetupChecklistCard: FC<{ view: SetupChecklistView }> = ({ view }) => (
   </Card>
 );
 
-export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn, recommendation, approvals, rounds, waiting, packsTotal, weekly, speakApp, fetchingEnabled, sourceHealth, setupChecklist, greeting, flash }) => (
+/** The reminder to keep the recovery code (ADR 1082). Both buttons are the person's own: one shows the code, one says it is kept. */
+const BackupReminderCard: FC = () => (
+  <Card>
+    <CardHeader title={t('data.backup.reminder.title')} />
+    <p class="text-note text-ink-muted">{t('data.backup.reminder.body')}</p>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <form method="post" action="/settings/data/backup/code">
+        <input type="hidden" name="step" value="confirm" />
+        <Button size="sm">{t('data.backup.reminder.open')}</Button>
+      </form>
+      <form method="post" action="/settings/data/backup/reminder/done">
+        <Button size="sm" variant="secondary">
+          {t('data.backup.reminder.done')}
+        </Button>
+      </form>
+    </div>
+  </Card>
+);
+
+export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn, recommendation, approvals, rounds, waiting, packsTotal, weekly, speakApp, fetchingEnabled, sourceHealth, setupChecklist, telemetryConsent, greeting, backupReminder, flash }) => (
   <Layout title={t('nav.today')} active="today">
     <PageHeader
       title={greeting}
@@ -363,6 +387,7 @@ export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn,
       {t('today.intro')}
     </PageHeader>
     <Flash flash={flash} />
+    {telemetryConsent && <FirstLaunchConsentPrompt consent={telemetryConsent} returnTo="/" />}
     {!fetchingEnabled && (
       <Notice tone="warn" class="mb-4">
         {t('overview.pausedNotice')}
@@ -372,6 +397,7 @@ export const TodayPage: FC<TodayPageProps> = ({ attention: a, today, trackingOn,
       <div class="flex min-w-0 flex-col gap-4">
         <RecommendedCard step={recommendation} />
         {setupChecklist && <SetupChecklistCard view={setupChecklist} />}
+        {backupReminder && <BackupReminderCard />}
         <PrioritiesCard attention={a} today={today} approvals={approvals} />
         <WaitingCard waiting={waiting} packsTotal={packsTotal} />
       </div>

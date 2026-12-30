@@ -459,7 +459,8 @@ const DISCLOSURE_SUMMARY = {
  */
 export const Disclosure: FC<
   PropsWithChildren<{
-    summary: string;
+    /** Words, or an element when they are data in another language (`lang`). */
+    summary: Child;
     variant?: keyof typeof DISCLOSURE_SUMMARY;
     count?: number;
     open?: boolean;

@@ -269,6 +269,12 @@ jobs:
         env:
           AI_PROVIDER: claude_code
 
+      - name: Telemetry DB tests
+        if: env.CI_HEAVY == 'true'
+        env:
+          TELEMETRY_TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/smoke
+        run: node --import tsx --test src/telemetry/telemetry.db.test.ts
+
       # ADR 1005: the rows the smoke wrote, backed up encrypted, restored into
       # a scratch database from the same migrations and compared table by
       # table; a tampered file and a wrong key refused.
