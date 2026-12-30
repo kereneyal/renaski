@@ -34,6 +34,7 @@ const DeletionCapabilitySchema = z.object({
   telemetryInstallId: z.string().uuid(),
   deletionTokenHash: z.string().regex(/^[0-9a-f]{64}$/),
   deletionRequestId: z.string().uuid().nullable(),
+  trackingId: z.string().min(1).nullable().default(null),
   createdAt: z.string().datetime(),
   status: DeletionCapabilityStatusSchema,
 }).strict();
@@ -46,12 +47,14 @@ const PurposeConsentSchema = z.object({
   grantedAt: z.string().datetime().nullable(),
   revokedAt: z.string().datetime().nullable(),
   telemetryInstallId: z.string().uuid().nullable(),
+  grantedUnderLiveTransport: z.boolean().optional(),
 }).strict();
 
 export type PurposeConsent = z.infer<typeof PurposeConsentSchema>;
 
 const TelemetryConsentStateSchema = z.object({
   version: z.literal(1),
+  promptDismissedAt: z.string().datetime().nullable().default(null),
   purposes: z.object({
     product_analytics: PurposeConsentSchema,
     quality_feedback: PurposeConsentSchema,
@@ -81,6 +84,7 @@ function emptyPurposeConsent(): PurposeConsent {
 export function defaultTelemetryConsent(): TelemetryConsentState {
   return {
     version: 1,
+    promptDismissedAt: null,
     purposes: {
       product_analytics: emptyPurposeConsent(),
       quality_feedback: emptyPurposeConsent(),
@@ -142,6 +146,7 @@ export function grantPurposeConsent(
   now: Date = new Date(),
   generateId: () => string = randomUUID,
   generateToken: () => string = defaultGenerateDeletionToken,
+  options?: { liveTransport?: boolean },
 ): GrantConsentResult {
   const iso = now.toISOString();
   const telemetryInstallId = generateId();
@@ -158,6 +163,7 @@ export function grantPurposeConsent(
 
   const next: TelemetryConsentState = {
     version: 1,
+    promptDismissedAt: state.promptDismissedAt ?? iso,
     purposes: {
       ...state.purposes,
       [purpose]: {
@@ -166,6 +172,7 @@ export function grantPurposeConsent(
         grantedAt: iso,
         revokedAt: null,
         telemetryInstallId,
+        grantedUnderLiveTransport: options?.liveTransport === true,
       },
     },
     deletionCapabilities: {
@@ -175,6 +182,7 @@ export function grantPurposeConsent(
         telemetryInstallId,
         deletionTokenHash,
         deletionRequestId: null,
+        trackingId: null,
         createdAt: iso,
         status: 'active',
       },
@@ -208,6 +216,7 @@ export function revokePurposeConsent(
 
   return {
     version: 1,
+    promptDismissedAt: state.promptDismissedAt ?? iso,
     purposes: {
       ...state.purposes,
       [purpose]: {
@@ -260,6 +269,37 @@ export function findDeletionCapability(
   return current ?? state.pendingDeletions.find((p) => p.purpose === purpose) ?? null;
 }
 
+/** Records a queued external deletion job tracking ID without marking deletion complete. */
+export function recordDeletionTrackingId(
+  state: TelemetryConsentState,
+  purpose: TelemetryPurpose,
+  trackingId: string,
+  deletionRequestId?: string,
+): TelemetryConsentState {
+  const current = state.deletionCapabilities[purpose];
+  const nextCurrent =
+    current && (!deletionRequestId || current.deletionRequestId === deletionRequestId)
+      ? { ...current, trackingId, status: 'pending_deletion' as const }
+      : current;
+
+  const nextPending = state.pendingDeletions.map((p) => {
+    if (p.purpose !== purpose) return p;
+    if (deletionRequestId && p.deletionRequestId !== deletionRequestId) return p;
+    return { ...p, trackingId, status: 'pending_deletion' as const };
+  });
+
+  return {
+    version: 1,
+    promptDismissedAt: state.promptDismissedAt,
+    purposes: state.purposes,
+    deletionCapabilities: {
+      ...state.deletionCapabilities,
+      [purpose]: nextCurrent,
+    },
+    pendingDeletions: nextPending,
+  };
+}
+
 /** Marks a pending deletion capability as confirmed and clears its tracking metadata. */
 export function markDeletionConfirmed(
   state: TelemetryConsentState,
@@ -280,6 +320,7 @@ export function markDeletionConfirmed(
 
   return {
     version: 1,
+    promptDismissedAt: state.promptDismissedAt,
     purposes: state.purposes,
     deletionCapabilities: {
       ...state.deletionCapabilities,
@@ -287,4 +328,39 @@ export function markDeletionConfirmed(
     },
     pendingDeletions: nextPending,
   };
+}
+
+/** Records a user's one-time "Continue without sharing" choice without creating any tracking IDs. */
+export function declineTelemetryPrompt(
+  state: TelemetryConsentState,
+  now: Date = new Date(),
+): TelemetryConsentState {
+  return {
+    ...state,
+    promptDismissedAt: state.promptDismissedAt ?? now.toISOString(),
+  };
+}
+
+/** True only when the user has not yet answered, granted, or revoked the one-time consent prompt. */
+/**
+ * Returns true only if the purpose is enabled AND was granted under live external transport
+ * (prevents a preview-mode SyntheticTransport grant from silently authorizing live uploads).
+ */
+export function hasLiveTransportConsent(
+  state: TelemetryConsentState,
+  purpose: TelemetryPurpose,
+): boolean {
+  const entry = state.purposes[purpose];
+  return entry.enabled && entry.grantedUnderLiveTransport === true;
+}
+
+export function shouldShowTelemetryPrompt(
+  state: TelemetryConsentState,
+  options?: { externalDeliveryActive?: boolean },
+): boolean {
+  if (options?.externalDeliveryActive === false) return false;
+  if (state.promptDismissedAt !== null) return false;
+  const pa = state.purposes.product_analytics;
+  if (pa.enabled || pa.grantedAt !== null || pa.revokedAt !== null) return false;
+  return true;
 }

@@ -299,3 +299,19 @@ describe('another discipline after a subject-ending title (ADR 1078, Windows acc
     assert.equal(titleGate('Director, Product Design', own).pass, true);
   });
 });
+
+describe('Hebrew construct forms in the security family (catalog v2)', () => {
+  it('a search saved now matches "חוקר אבטחת מידע" and its siblings', () => {
+    const profile = picked(['security-researcher', 'penetration-tester']);
+    assert.equal(passes('חוקר אבטחת מידע', profile), true);
+    assert.equal(passes('חוקרת אבטחת מידע', profile), true);
+    assert.equal(passes('בודק חוסן', profile), true);
+  });
+
+  it('a search saved against v1 is not broadened until the person ticks the new forms', () => {
+    const v1 = picked(['security-researcher'], { titleCatalogVersion: 1 });
+    assert.equal(passes('חוקר אבטחת מידע', v1), false);
+    const states = variationStates(catalogTitle('security-researcher')!, v1);
+    assert.equal(states.find((s) => s.text === 'חוקר אבטחת מידע')?.active, false);
+  });
+});

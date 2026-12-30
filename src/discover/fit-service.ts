@@ -14,7 +14,7 @@ import { prisma } from '../db';
 import { loadLinkableClaims } from '../fit/store';
 import {
   computeDiscoverFitFingerprint,
-  DISCOVER_FIT_VERSION,
+  fitVersionFor,
   evaluateDiscoverFit,
   type FitCareerItemInput,
   type FitListingInput,
@@ -113,7 +113,12 @@ export async function scoreDiscoverResultsForProfile(
       excludedTerms: profile.excludedTerms,
       seniority: profile.seniority,
       careerSourceId: profile.careerSourceId,
+      occupationIds: profile.occupationIds,
+      experienceYears: profile.experienceYears,
+      hasDegree: profile.hasDegree,
+      licenses: profile.licenses,
     };
+    const fitVersion = fitVersionFor(profileInput);
 
     const listingIds = options.listingIds?.filter((id) => Number.isInteger(id) && id > 0);
     if (options.listingIds && (!listingIds || listingIds.length === 0)) {
@@ -153,7 +158,7 @@ export async function scoreDiscoverResultsForProfile(
         };
 
         const fingerprint = computeDiscoverFitFingerprint({
-          version: DISCOVER_FIT_VERSION,
+          version: fitVersion,
           profile: profileInput,
           listing: listingInput,
           careerItems: careerInputs,
@@ -172,7 +177,7 @@ export async function scoreDiscoverResultsForProfile(
         }
 
         const evaluation = evaluateDiscoverFit({
-          version: DISCOVER_FIT_VERSION,
+          version: fitVersion,
           profile: profileInput,
           listing: listingInput,
           careerItems: careerInputs,

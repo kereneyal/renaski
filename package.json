@@ -1,6 +1,6 @@
 {
   "name": "renaski",
-  "version": "2.64.1",
+  "version": "2.65.0",
   "private": true,
   "description": "A private, local-first career navigation system with 33 kinds of job source, evidence-backed applications, Career Master, and controlled interview follow-up.",
   "license": "MIT",
@@ -54,6 +54,7 @@
     "backup": "tsx src/scripts/backup.ts",
     "data": "tsx src/scripts/data.ts",
     "drill:restore": "tsx src/scripts/restore-drill.ts",
+    "drill:restore-forward": "npm run build && tsx src/scripts/disposable-db.ts run --migrate -- node dist/scripts/restore-forward-drill.js",
     "drill:bigint": "tsx src/scripts/bigint-drill.ts",
     "drill:approvals": "tsx src/scripts/approval-drill.ts",
     "duplicates:link": "tsx src/scripts/link-duplicates.ts",

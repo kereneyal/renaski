@@ -9,6 +9,8 @@ import {
 } from '../../compensation/model';
 import {
   compCompanies,
+  countInferredLevelsFyi,
+  countLevelsFyiRows,
   createManualBenchmark,
   deleteCompBenchmark,
   getApifyToken,
@@ -48,7 +50,7 @@ compensationRoute.get('/compensation', async (c) => {
   const selectedCompany = rawCompany ? employerKey(rawCompany) || rawCompany.toLowerCase() : null;
   const searchQuery = (c.req.query('q') ?? '').trim();
 
-  const [items, companies, summary, config, tokenInfo] = await Promise.all([
+  const [items, companies, summary, config, tokenInfo, levelsFyiRows, inferred] = await Promise.all([
     listCompBenchmarks({
       employerKey: selectedCompany ?? undefined,
       q: searchQuery || undefined,
@@ -58,6 +60,8 @@ compensationRoute.get('/compensation', async (c) => {
     selectedCompany ? getCompanyCompSummary(selectedCompany) : Promise.resolve(null),
     getCompSyncConfig(),
     getApifyToken(),
+    countLevelsFyiRows(),
+    countInferredLevelsFyi(),
   ]);
 
   return c.html(
@@ -69,6 +73,8 @@ compensationRoute.get('/compensation', async (c) => {
       summary={summary}
       config={config}
       tokenOrigin={tokenInfo.origin}
+      levelsFyiRows={levelsFyiRows}
+      inferredLevelsFyi={inferred}
       flash={flashOf(c)}
     />,
     200,
@@ -87,6 +93,13 @@ compensationRoute.post('/compensation/sync', async (c) => {
   const res = await syncCompanyCompensation(companyName, { actor: 'user' });
   const key = employerKey(companyName) || companyName.toLowerCase();
   const dest = returnTo ?? `/compensation?company=${encodeURIComponent(key)}`;
+
+  const nothingSaved = res.benchmarksAdded === 0 && res.benchmarksUpdated === 0 && res.jobsImported === 0;
+  // A provider that asked nothing says why, and what to do, on its own.
+  if (nothingSaved && res.errors.length === 0 && res.refusals.length > 0) {
+    return flashRedirect(dest, 'err', res.refusals.join(' '));
+  }
+  res.errors.push(...res.refusals);
 
   if (res.errors.length > 0 && res.benchmarksAdded === 0 && res.benchmarksUpdated === 0 && res.jobsImported === 0) {
     return flashRedirect(
@@ -206,6 +219,8 @@ compensationRoute.post('/compensation/settings', async (c) => {
     apifyMode,
     apifyActor: strField(form, 'apifyActor') || defaults.apifyActor,
     importJobs: strField(form, 'importJobs') === '1',
+    hideLevelsFyi: strField(form, 'hideLevelsFyi') === '1',
+    hideInferredLevelsFyi: strField(form, 'hideInferredLevelsFyi') === '1',
     maxItemsPerSync,
   });
 

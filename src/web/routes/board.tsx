@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../db';
 import { companyForPage, withoutMuted } from '../../employer';
 import { mutedKeys } from '../../jobs/employer-store';
+import { hiddenInferredJobs } from '../../compensation/store';
 import { getSettings } from '../../settings';
 import { getActiveProfile, listActiveProfiles } from '../../profiles';
 import { placeUnverifiedReason } from '../place-unverified';
@@ -16,7 +17,7 @@ import { statusLabel } from '../format';
 import { columnLabel } from '../board-labels';
 import { labelFor, parseStageConfig } from '../stage-config';
 import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, boardLanes, boardHref, boardWhere, appliedColumnOf as appliedColumnOfJob, canMove, columnStatus, endedOutcome, isAppliedColumn, parseBoardFilters, stageForColumn, type BoardColumnKey } from '../jobs-board';
-import { columnEntry } from '../board-dates';
+import { cardDate } from '../board-dates';
 import { lastProgress, snoozeUntil, suggestsNoResponse } from '../no-response';
 import { stageChangeEvent } from '../stage-events';
 import { asPersonsChange, personsChangeMark } from '../../jobs/status-history';
@@ -30,7 +31,7 @@ export const boardRoute = new Hono();
 
 boardRoute.get('/board', async (c) => {
   const filters = parseBoardFilters({ q: c.req.query('q'), fit: c.req.query('fit'), dismissed: c.req.query('dismissed'), tracked: c.req.query('tracked'), hideEnded: c.req.query('hideEnded') });
-  const [settings, hidden, activeProfile, searches] = await Promise.all([getSettings(), mutedKeys(), getActiveProfile(), listActiveProfiles()]);
+  const [settings, hidden, activeProfile, searches, inferred] = await Promise.all([getSettings(), mutedKeys(), getActiveProfile(), listActiveProfiles(), hiddenInferredJobs()]);
   const profileId = activeProfile?.id ?? null;
   const minFitScore = filters.minFit ?? activeProfile?.minFitScore ?? 0;
   const work = parseStageConfig(settings.pipelineStages);
@@ -40,7 +41,7 @@ boardRoute.get('/board', async (c) => {
   const historySince = (await prisma.appSettings.findUnique({ where: { id: SETTINGS_ID }, select: { statusHistorySince: true } }))?.statusHistorySince ?? now;
   const columns: BoardColumn[] = await Promise.all(
     boardLanes(filters, workKeys).map(async (lane) => {
-      const where = { AND: [boardWhere(lane, filters, profileId, minFitScore, workKeys), ...(unmuted ? [unmuted] : [])] };
+      const where = { AND: [boardWhere(lane, filters, profileId, minFitScore, workKeys), ...(unmuted ? [unmuted] : []), ...(inferred ? [inferred] : [])] };
       const [rows, total] = await Promise.all([
         prisma.job.findMany({
           where,
@@ -90,7 +91,7 @@ boardRoute.get('/board', async (c) => {
             placeUnverified: placeUnverifiedReason(r, searches),
             copies: r._count.crossListings,
             stage: r.pipelineStage ? labelFor(work, r.pipelineStage) : null,
-            since: columnEntry({ column, fetchedAt: r.fetchedAt, alertedAt: r.alertedAt, appliedAt: r.appliedAt, statusEvents: r.statusEvents, stageEvents: r.stageEvents, historySince, work: workKeys }),
+            since: cardDate({ column, fetchedAt: r.fetchedAt, alertedAt: r.alertedAt, appliedAt: r.appliedAt, statusEvents: r.statusEvents, stageEvents: r.stageEvents, historySince, work: workKeys }, now),
             noResponse: suggestsNoResponse(
               {
                 column,

@@ -23,6 +23,7 @@ const OWN_LIMIT = [
   /^\/welcome\/career\/import$/,
   /^\/screen$/,
   /^\/screen\/\d+\/applicants$/,
+  /^\/settings\/data\/restore\/file$/,
 ];
 
 /** True for a POST whose route carries its own upload ceiling. */

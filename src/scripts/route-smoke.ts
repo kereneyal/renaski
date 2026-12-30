@@ -664,6 +664,20 @@ async function main(): Promise<void> {
       expect: (res) => res.status === 303 && /^\/jobs\/\d+/.test(res.headers.get('location') ?? ''),
     },
     {
+      // ADR 1084: the assistant answers from the records and writes nothing.
+      name: 'POST /assistant (a question answered as a page)',
+      init: form({ question: 'Which applications have I been waiting on for more than two weeks?', context: '' }),
+      expect: async (res) => res.status === 200 && (await res.text()).includes('data-assistant-exchange'),
+    },
+    {
+      name: 'POST /assistant (the same question for the script, as a fragment)',
+      init: (() => {
+        const init = form({ question: 'Smoke Two called me, what is my status?', context: '' });
+        return { ...init, headers: { ...(init.headers as Record<string, string>), Accept: 'application/json' } };
+      })(),
+      expect: async (res) => res.status === 200 && typeof ((await res.json()) as { html?: unknown }).html === 'string',
+    },
+    {
       name: 'POST /discover/profiles (create a discovery profile)',
       init: form({ name: 'Smoke Product Profile', seedRole: 'Head of Product', includedTitles: 'Head of Product\nVP Product', excludedTerms: 'Marketing', countries: 'IL', titlesApproved: '1' }),
       expect: (res) => res.status === 303 && /^\/discover\?profileId=\d+/.test(res.headers.get('location') ?? ''),
@@ -1283,6 +1297,8 @@ async function main(): Promise<void> {
   ];
   const postPaths = [
     '/jobs/new',
+    '/assistant',
+    '/assistant',
     '/discover/profiles',
     '/resumes',
     '/resumes',

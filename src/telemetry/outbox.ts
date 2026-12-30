@@ -2,6 +2,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { prisma } from '../db';
 import {
   findDeletionCapability,
+  hasLiveTransportConsent,
   isPurposeEnabled,
   verifyDeletionToken,
   type TelemetryConsentState,
@@ -66,10 +67,30 @@ export interface DeletionRequest {
   deletionRequestId: string;
 }
 
+export interface DeletionRequestResult {
+  acknowledged: boolean;
+  status: 'pending' | 'completed' | 'failed';
+  trackingId?: string;
+  errorCode?: string;
+}
+
+export interface DeletionStatusRequest {
+  telemetryInstallId: string;
+  deletionToken: string;
+  trackingId: string;
+}
+
+export interface DeletionStatusResult {
+  status: 'pending' | 'completed' | 'failed';
+  mixpanelStatus?: string;
+  errorCode?: string;
+}
+
 export interface TelemetryTransport {
-  readonly mode: 'synthetic';
+  readonly mode: 'synthetic' | 'gateway';
   sendBatch(events: TelemetryEvent[], signal: AbortSignal): Promise<SendBatchResult>;
-  requestDeletion(req: DeletionRequest, signal: AbortSignal): Promise<{ acknowledged: boolean }>;
+  requestDeletion(req: DeletionRequest, signal: AbortSignal): Promise<DeletionRequestResult>;
+  checkDeletionStatus?(req: DeletionStatusRequest, signal: AbortSignal): Promise<DeletionStatusResult>;
 }
 
 /**
@@ -88,6 +109,7 @@ export class SyntheticTransport implements TelemetryTransport {
       simulateFailure?: boolean;
       simulateAbortAwareDelayMs?: number;
       acknowledgeDeletion?: boolean;
+      deletionCompletionStatus?: 'pending' | 'completed';
     } = {},
   ) {}
 
@@ -123,13 +145,19 @@ export class SyntheticTransport implements TelemetryTransport {
     return { acceptedIds, rejectedIds: [], retryable: false };
   }
 
-  async requestDeletion(req: DeletionRequest, signal: AbortSignal): Promise<{ acknowledged: boolean }> {
-    if (signal.aborted) return { acknowledged: false };
+  async requestDeletion(req: DeletionRequest, signal: AbortSignal): Promise<DeletionRequestResult> {
+    if (signal.aborted) return { acknowledged: false, status: 'failed', errorCode: 'aborted' };
     if (!this.seenDeletionIds.has(req.deletionRequestId)) {
       this.seenDeletionIds.add(req.deletionRequestId);
       this.deletionRequests.push(req);
     }
-    return { acknowledged: this.options.acknowledgeDeletion ?? true };
+    const acknowledged = this.options.acknowledgeDeletion ?? true;
+    const status = acknowledged ? (this.options.deletionCompletionStatus ?? 'completed') : 'failed';
+    return {
+      acknowledged,
+      status,
+      trackingId: status === 'pending' ? `syn-${req.deletionRequestId}` : undefined,
+    };
   }
 }
 
@@ -385,6 +413,14 @@ export class TelemetryDispatcher {
     return Boolean(id && this.revokedInstallIds.has(id));
   }
 
+  private isTransportAuthorized(consentState: TelemetryConsentState, purpose: TelemetryPurpose): boolean {
+    if (!isPurposeEnabled(consentState, purpose)) return false;
+    if (this.transport.mode === 'gateway') {
+      return hasLiveTransportConsent(consentState, purpose);
+    }
+    return true;
+  }
+
   async enqueue<N extends TelemetryEventName>(
     eventName: N,
     properties: Parameters<typeof buildTelemetryEvent<N>>[1],
@@ -401,7 +437,7 @@ export class TelemetryDispatcher {
       return 'rejected';
     }
 
-    if (this.isRevokedConsent(built.purpose, consentState)) {
+    if (!this.isTransportAuthorized(consentState, built.purpose) || this.isRevokedConsent(built.purpose, consentState)) {
       this.counters.droppedByConsentCount += 1;
       return 'consent_off';
     }
@@ -437,7 +473,7 @@ export class TelemetryDispatcher {
     consentState: TelemetryConsentState,
     now: Date = new Date(),
   ): Promise<{ sent: number; aborted: boolean; retryScheduled: boolean; skippedConcurrent?: boolean }> {
-    if (!isPurposeEnabled(consentState, purpose) || this.isRevokedConsent(purpose, consentState)) {
+    if (!this.isTransportAuthorized(consentState, purpose) || this.isRevokedConsent(purpose, consentState)) {
       return { sent: 0, aborted: false, retryScheduled: false };
     }
 
@@ -452,10 +488,20 @@ export class TelemetryDispatcher {
     this.controllers.set(purpose, ctrl);
 
     try {
-      const due = await this.store.listDue(purpose, now, this.config.maxBatchSize);
-      if (ctrl.signal.aborted || this.epochOf(purpose) !== epochAtStart || this.isRevokedConsent(purpose, consentState)) {
+      const rawDue = await this.store.listDue(purpose, now, this.config.maxBatchSize);
+      if (ctrl.signal.aborted || this.epochOf(purpose) !== epochAtStart || !this.isTransportAuthorized(consentState, purpose) || this.isRevokedConsent(purpose, consentState)) {
         return { sent: 0, aborted: true, retryScheduled: false };
       }
+      const activeInstallId = consentState.purposes[purpose].telemetryInstallId;
+      const staleIds =
+        this.transport.mode === 'gateway' && activeInstallId
+          ? rawDue.filter((d) => d.payload.envelope.telemetry_install_id !== activeInstallId).map((d) => d.eventId)
+          : [];
+      if (staleIds.length > 0) {
+        await this.store.markDelivered(staleIds);
+      }
+      const staleSet = new Set(staleIds);
+      const due = staleIds.length > 0 ? rawDue.filter((d) => !staleSet.has(d.eventId)) : rawDue;
       if (due.length === 0) {
         return { sent: 0, aborted: false, retryScheduled: false };
       }
@@ -542,7 +588,13 @@ export class TelemetryDispatcher {
     purpose: TelemetryPurpose,
     consentState: TelemetryConsentState,
     deletionToken: string,
-  ): Promise<{ acknowledged: boolean; deletionRequestId?: string; reason?: 'no_capability' | 'invalid_token' }> {
+  ): Promise<{
+    acknowledged: boolean;
+    status?: 'pending' | 'completed' | 'failed';
+    trackingId?: string;
+    deletionRequestId?: string;
+    reason?: 'no_capability' | 'invalid_token';
+  }> {
     const cap = findDeletionCapability(consentState, purpose, deletionToken);
     if (!cap || cap.status === 'deleted') {
       return { acknowledged: false, reason: 'no_capability' };
@@ -561,6 +613,35 @@ export class TelemetryDispatcher {
       },
       ctrl.signal,
     );
-    return { acknowledged: res.acknowledged, deletionRequestId };
+    return {
+      acknowledged: res.acknowledged,
+      status: res.status,
+      ...(res.trackingId ? { trackingId: res.trackingId } : {}),
+      deletionRequestId,
+    };
+  }
+
+  /** Polls external deletion job status when a trackingId was queued. */
+  async checkDeletionStatus(
+    purpose: TelemetryPurpose,
+    consentState: TelemetryConsentState,
+    deletionToken: string,
+  ): Promise<DeletionStatusResult | { status: 'no_capability' | 'unsupported' }> {
+    const cap = findDeletionCapability(consentState, purpose, deletionToken);
+    if (!cap || cap.status === 'deleted' || !cap.trackingId) {
+      return { status: 'no_capability' };
+    }
+    if (!this.transport.checkDeletionStatus) {
+      return { status: 'unsupported' };
+    }
+    const ctrl = new AbortController();
+    return this.transport.checkDeletionStatus(
+      {
+        telemetryInstallId: cap.telemetryInstallId,
+        deletionToken,
+        trackingId: cap.trackingId,
+      },
+      ctrl.signal,
+    );
   }
 }

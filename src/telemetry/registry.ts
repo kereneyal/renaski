@@ -501,3 +501,59 @@ export function buildTelemetryEvent<N extends TelemetryEventName>(
     },
   };
 }
+
+/**
+ * Validates an inbound/outbound `TelemetryEvent` against the registered
+ * strict schemas and sensitive-pattern scrubber (reused by the Phase 2B Gateway).
+ */
+export function validateTelemetryEventPayload(
+  raw: unknown,
+): { ok: true; event: TelemetryEvent } | { ok: false; reason: 'validation_failed' | 'sensitive_rejected' } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, reason: 'validation_failed' };
+  }
+  const candidate = raw as Record<string, unknown>;
+  const eventName = candidate.event_name;
+  if (typeof eventName !== 'string' || !(eventName in EventPayloads)) {
+    return { ok: false, reason: 'validation_failed' };
+  }
+  const typedName = eventName as TelemetryEventName;
+  const expectedPurpose = EVENT_PURPOSE[typedName];
+
+  if (containsSensitivePattern(candidate.properties) || containsSensitivePattern(candidate.envelope)) {
+    return { ok: false, reason: 'sensitive_rejected' };
+  }
+
+  const propParse = EventPayloads[typedName].safeParse(candidate.properties);
+  if (!propParse.success) {
+    return { ok: false, reason: 'validation_failed' };
+  }
+
+  const rawEnv = candidate.envelope;
+  if (!rawEnv || typeof rawEnv !== 'object' || Array.isArray(rawEnv)) {
+    return { ok: false, reason: 'validation_failed' };
+  }
+  if ((rawEnv as Record<string, unknown>).purpose !== expectedPurpose) {
+    return { ok: false, reason: 'validation_failed' };
+  }
+
+  const envParse =
+    expectedPurpose === 'product_analytics'
+      ? ProductEnvelopeSchema.safeParse(rawEnv)
+      : expectedPurpose === 'quality_feedback'
+        ? QualityEnvelopeSchema.safeParse(rawEnv)
+        : MarketEnvelopeSchema.safeParse(rawEnv);
+
+  if (!envParse.success) {
+    return { ok: false, reason: 'validation_failed' };
+  }
+
+  return {
+    ok: true,
+    event: {
+      event_name: typedName,
+      envelope: envParse.data,
+      properties: propParse.data as z.infer<(typeof EventPayloads)[typeof typedName]>,
+    },
+  };
+}

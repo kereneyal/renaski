@@ -9,15 +9,19 @@
  */
 
 import {
+  CITY_LIKE_NAMES,
+  COUNTRIES,
   DEMONYMS,
   PLACE_ALIAS_RE,
   PLACE_ALIASES,
   SUBDIVISION_CODES,
+  SUBDIVISION_OWNERS,
   UPPERCASE_ALIASES,
   codesOfFlags,
   isCountryCode,
   isRegionCode,
   normalizePlace,
+  subdivisionNames,
   type PlaceHit,
 } from './countries';
 
@@ -71,6 +75,11 @@ const ARRANGEMENT_WORDS_RE = new RegExp([REMOTE_RE, HYBRID_RE, ONSITE_RE].map((r
 // words "or" / "and" separate too; a bare hyphen does not (Cluj-Napoca).
 const SEGMENT_SPLIT_RE = /\s*[;/·|,()[\]+&:—–]\s*|\s+-\s+|\s+(?:or|and)\s+/;
 
+// The separators after which a spelled state or country says where the city
+// before it is ("London, Ontario", "London (Ontario, Canada)"). After any
+// other ("London / Ontario", "London or Germany") it is one more place.
+const HOMING_SEPARATOR_RE = /^\s*[,(]\s*$/;
+
 // "(m/w/d)" and its variants: a German-market posting, no country claimed.
 const GERMAN_GENDER_NOTE_RE = /\((?:[mwfdx]\s*\/\s*){2}[mwfdx]\)/i;
 
@@ -116,7 +125,7 @@ export function parseLocation(text: string, hints: LocationHints = {}): ParsedLo
   const hintRegions = unique((hints.regions ?? []).filter(isRegionCode));
   const hintWorkplace = hints.workplace && hints.workplace !== 'UNKNOWN' ? hints.workplace : null;
 
-  const parsed = placesFromText(text);
+  const parsed = placesFromText(text, hintCountries);
   const countries = unique([...hintCountries, ...parsed.countries]);
   const regions = unique([...hintRegions, ...parsed.regions]);
   const workplace = hintWorkplace ?? workplaceFromText(text);
@@ -131,8 +140,12 @@ interface Places {
   regions: string[];
 }
 
-/** Countries and regions named in the text, in order of appearance. */
-export function placesFromText(text: string): Places {
+/**
+ * Countries and regions named in the text, in order of appearance. The
+ * source's own countries only break a tie the text leaves: "Remote - IL" from
+ * a feed that says US is Illinois, from one that says IL is Israel.
+ */
+export function placesFromText(text: string, known: readonly string[] = []): Places {
   const countries: string[] = [];
   const regions: string[] = [];
 
@@ -143,18 +156,70 @@ export function placesFromText(text: string): Places {
     if (code) push(countries, code);
   }
 
-  const segments = text.split(SEGMENT_SPLIT_RE).filter((s) => s.trim().length > 0);
+  const fromMarks = new Set(countries);
+  const read: { result: SegmentResult; separator: string }[] = [];
   let previous: SegmentResult | null = null;
-  for (const segment of segments) {
-    const result = readSegment(segment, previous);
+  for (const { segment, separator } of splitSegments(text)) {
+    const result = readSegment(segment, previous, known);
     if (result.dropsPrevious && previous) {
       for (const code of previous.countries) remove(countries, code);
     }
     for (const code of result.countries) push(countries, code);
     for (const code of result.regions) push(regions, code);
+    read.push({ result, separator });
     previous = result;
   }
+  const rehomed = cityElsewhere(read);
+  if (rehomed && !fromMarks.has(rehomed)) remove(countries, rehomed);
   return { countries, regions };
+}
+
+/** The segments with the separator that came before each ("" for the first). */
+function splitSegments(text: string): { segment: string; separator: string }[] {
+  const out: { segment: string; separator: string }[] = [];
+  const re = new RegExp(SEGMENT_SPLIT_RE.source, 'g');
+  let start = 0;
+  let separator = '';
+  const take = (end: number) => {
+    const segment = text.slice(start, end);
+    if (segment.trim().length > 0) {
+      out.push({ segment, separator });
+      separator = '';
+    }
+  };
+  for (const m of text.matchAll(re)) {
+    take(m.index);
+    // Two separators in a row ("London (Ontario"): the first one is the one that ties.
+    if (separator === '' || out.length === 0) separator = separator || m[0];
+    start = m.index + m[0].length;
+  }
+  take(text.length);
+  return out;
+}
+
+/**
+ * "London, Ontario", "Valencia, Venezuela": the first place is a city, and
+ * the place spelled right after it is a state or a country the city is not
+ * in — so the city is that place's namesake, and its own country goes. Only
+ * when nothing after names anywhere else, and only after a comma or a
+ * parenthesis: "London; Ontario", "Berlin, London, New York" are lists.
+ * Returns the country to take away.
+ */
+function cityElsewhere(read: { result: SegmentResult; separator: string }[]): string | null {
+  const placed = read.filter(({ result }) => result.countries.length > 0 || result.regions.length > 0);
+  const [first, second, ...rest] = placed;
+  if (!first || !second) return null;
+  const home = first.result.countries[0];
+  if (!first.result.city || first.result.countries.length !== 1 || first.result.regions.length > 0 || !home) {
+    return null;
+  }
+  const there = second.result.spelled;
+  if (there === null || there === home) return null;
+  if (read.indexOf(second) !== read.indexOf(first) + 1 || !HOMING_SEPARATOR_RE.test(second.separator)) return null;
+  const elsewhere = rest.some(
+    ({ result }) => result.regions.length > 0 || result.countries.some((code) => code !== there),
+  );
+  return elsewhere ? null : home;
 }
 
 interface SegmentResult {
@@ -166,24 +231,49 @@ interface SegmentResult {
   marker: boolean;
   /** "City, ST": the previous segment was that state's city, whatever it looked like. */
   dropsPrevious: boolean;
+  /**
+   * The country, when the segment is nothing but one country or one of its
+   * states spelled out ("Ontario", "Venezuela") — no city, no code, and no
+   * name that is also a city ("New York", "Singapore").
+   */
+  spelled: string | null;
 }
 
-function readSegment(segment: string, previous: SegmentResult | null): SegmentResult {
-  const result: SegmentResult = { countries: [], regions: [], city: false, marker: false, dropsPrevious: false };
+function readSegment(segment: string, previous: SegmentResult | null, known: readonly string[]): SegmentResult {
+  const result: SegmentResult = {
+    countries: [],
+    regions: [],
+    city: false,
+    marker: false,
+    dropsPrevious: false,
+    spelled: null,
+  };
   // Dots vanish and hyphens become spaces so "U.S." and "US-Remote" read as words.
   const plain = segment.replace(/\./g, '').replace(/[-–—]/g, ' ').replace(/\d+/g, ' ').replace(/\s+/g, ' ').trim();
   const normalized = normalizePlace(segment);
 
   const matched: string[] = [];
+  const spelledHits: PlaceHit[] = [];
   for (const m of normalized.matchAll(PLACE_ALIAS_RE)) {
     if (UPPERCASE_ALIASES.has(m[0]) && !plain.includes(m[0].toUpperCase())) continue;
     matched.push(m[0]);
-    apply(result, PLACE_ALIASES.get(m[0]));
+    const hit = PLACE_ALIASES.get(m[0]);
+    if (hit) spelledHits.push(hit);
+    apply(result, hit);
   }
 
   const codes = [...plain.matchAll(TWO_LETTER_CODE_RE)].map((m) => m[0]);
+  const spelledCode = spelledHits[0]?.code;
+  if (
+    spelledCode &&
+    codes.length === 0 &&
+    spelledHits.every((h) => (h.kind === 'country' || h.kind === 'subdivision') && h.code === spelledCode) &&
+    !matched.some((key) => CITY_LIKE_NAMES.has(key))
+  ) {
+    result.spelled = spelledCode;
+  }
   if (plain.length === 2 && codes.length === 1) {
-    readBareCode(result, codes[0]!, previous);
+    readBareCode(result, codes[0]!, previous, known);
   } else {
     const explicit = CODE_CONTEXT_RE.test(plain);
     for (const code of codes) {
@@ -191,7 +281,10 @@ function readSegment(segment: string, previous: SegmentResult | null): SegmentRe
       if (matched.some((key) => key.split(' ').includes(code.toLowerCase()))) continue;
       const hit = PLACE_ALIASES.get(code.toLowerCase());
       if (hit?.kind === 'region') push(result.regions, hit.code);
-      else if (explicit || !SUBDIVISION_CODES.has(code)) apply(result, countryHit(code, hit));
+      else if (explicit || !SUBDIVISION_CODES.has(code)) {
+        const found = countryHit(code, hit);
+        apply(result, found?.kind === 'country' ? { kind: 'country', code: tieBreak(code, found.code, known) ?? found.code } : found);
+      }
     }
   }
 
@@ -220,7 +313,12 @@ function countryHit(code: string, hit: PlaceHit | undefined): PlaceHit | undefin
  * NL"), then a province. Anywhere else — after "Remote", after another code
  * or a region — it is a country ("Remote · DE", "US, CA, GB", "Europe, DE").
  */
-function readBareCode(result: SegmentResult, code: string, previous: SegmentResult | null): void {
+function readBareCode(
+  result: SegmentResult,
+  code: string,
+  previous: SegmentResult | null,
+  known: readonly string[],
+): void {
   const hit = PLACE_ALIASES.get(code.toLowerCase());
   if (hit && hit.kind !== 'country') return apply(result, hit);
 
@@ -233,6 +331,8 @@ function readBareCode(result: SegmentResult, code: string, previous: SegmentResu
   if (cityCountry !== null) {
     if (cityCountry === country) resolved = country;
     else if (stateOf === cityCountry) resolved = stateOf;
+    else if (SUBDIVISION_OWNERS.get(code)?.includes(cityCountry)) resolved = cityCountry;
+    else if (stateOf && stateNamedLikeCountry(stateOf, code, cityCountry)) resolved = cityCountry;
     else if (stateOf) {
       resolved = stateOf;
       result.dropsPrevious = true;
@@ -240,9 +340,29 @@ function readBareCode(result: SegmentResult, code: string, previous: SegmentResu
   } else if (unknownWord && stateOf === 'US') {
     resolved = 'US';
   } else {
-    resolved = country ?? stateOf;
+    resolved = tieBreak(code, country, known) ?? stateOf;
   }
   if (resolved) push(result.countries, resolved);
+}
+
+/**
+ * A code that is a country and a state ("IL", "CA", "DE") with no city to
+ * decide: the source's own country decides when it names one of the two,
+ * otherwise the country stands, as it always has (ADR 0031).
+ */
+function tieBreak(code: string, country: string | null, known: readonly string[]): string | null {
+  const stateOf = SUBDIVISION_CODES.get(code) ?? null;
+  if (country === null || stateOf === null || stateOf === country) return country;
+  if (known.includes(stateOf) && !known.includes(country)) return stateOf;
+  return country;
+}
+
+/** "Tbilisi, GA": Georgia the state is spelled as Georgia the country the city is in. */
+function stateNamedLikeCountry(state: string, code: string, country: string): boolean {
+  const c = COUNTRIES.find((x) => x.code === country);
+  if (!c) return false;
+  const countryNames = new Set([c.name, ...c.names].map(normalizePlace));
+  return subdivisionNames(state, code).some((n) => countryNames.has(normalizePlace(n)));
 }
 
 function push(list: string[], code: string): void {

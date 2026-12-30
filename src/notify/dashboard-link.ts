@@ -33,11 +33,36 @@ export function checkDashboardUrl(input: string): DashboardUrlCheck {
 }
 
 /**
+ * Whether an address names only the computer it is opened on: localhost, a
+ * `.localhost` name, 127.0.0.0/8, ::1 or 0.0.0.0. Such a link opens nothing on
+ * the phone a message is usually read on (2026-12-29: the live channel carried
+ * http://127.0.0.1:4747/jobs/339), so a message never carries one.
+ */
+export function isLoopbackAddress(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) ||
+    host === '[::1]' ||
+    host === '0.0.0.0'
+  );
+}
+
+/**
  * A page of the dashboard ("/jobs/12?tab=pack") as a link a message can carry,
  * or null with no address set. The stored address is checked again: a row is
  * a row, and a hand-edited one must not put a credential or a script in a chat.
+ * A loopback address is no address for a message: the caller then falls back
+ * to the posting's own link, which opens anywhere.
  */
 export function dashboardLink(address: string | null, path: string): string | null {
   const checked = address ? checkDashboardUrl(address) : null;
-  return checked?.ok ? `${checked.url}${path}` : null;
+  if (!checked?.ok || isLoopbackAddress(checked.url)) return null;
+  return `${checked.url}${path}`;
 }

@@ -6,6 +6,8 @@ import { getSchedule, getSettings } from '../settings';
 import { daysSince } from '../text-utils';
 import { appliedWithLabel } from './applied-with';
 import { formatStaleMessage, type StaleApplicationItem } from './stale-applications-format';
+import { lastStatsWith } from './cron-run';
+import { planStaleReminder, readStaleState, staleStateAfter, staleStateStats } from '../notify/repeat-policy';
 
 const STALE_APPLICATION_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -57,16 +59,29 @@ export async function runStaleApplicationsJob() {
     return { stats: { found: 0 } };
   }
 
+  // The full list once a week; between, only an application that joined it
+  // (notify/repeat-policy.ts). The live channel repeated the same list two
+  // mornings in a row for one new line (2026-12-28/29).
+  const now = new Date();
+  const ids = items.map((i) => i.jobId);
+  const previous = readStaleState(await lastStatsWith('stale-applications', 'reported'));
+  const plan = planStaleReminder(ids, previous, now);
+  if (plan.send === 'none') {
+    logger.info({ found: items.length }, 'stale-applications: nothing new since the last reminder');
+    return { stats: { found: items.length, unchanged: 1, ...staleStateStats(staleStateAfter(ids, previous, plan, false, now)) } };
+  }
+
   const [address, schedule] = await Promise.all([dashboardAddress(), getSchedule()]);
+  const listed = plan.send === 'new' ? items.filter((i) => plan.newIds.includes(i.jobId)) : items;
   const delivery = await sendStaleReminder(
-    formatStaleMessage(items, STALE_APPLICATION_DAYS, { address, timeZone: schedule.timezone }),
+    formatStaleMessage(listed, STALE_APPLICATION_DAYS, { address, timeZone: schedule.timezone }, items.length - listed.length),
   );
 
-  // A snapshot of a standing state: tomorrow's first digest hour asks again.
+  // Not sent: the state stays as the last reminder left it, so nothing is lost.
   if (delivery.skipped !== null) {
     logger.info({ found: items.length, reason: delivery.skipped }, 'stale-applications: nothing sent');
-    return { stats: { skipped: 1, reason: delivery.skipped, found: items.length } };
+    return { stats: { skipped: 1, reason: delivery.skipped, found: items.length, ...staleStateStats(staleStateAfter(ids, previous, plan, false, now)) } };
   }
-  logger.info({ found: items.length }, 'stale-applications: reminder sent');
-  return { stats: { found: items.length } };
+  logger.info({ found: items.length, listed: listed.length, plan: plan.send }, 'stale-applications: reminder sent');
+  return { stats: { found: items.length, ...staleStateStats(staleStateAfter(ids, previous, plan, true, now)) } };
 }

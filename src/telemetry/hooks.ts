@@ -1,7 +1,12 @@
 import { taskOf } from '../ai-tasks';
 import type { SourceStat } from '../jobs/cron-run';
 import type { AiOutcome } from '../ai-usage';
-import { emitTelemetry } from './runtime';
+import {
+  emitTelemetry,
+  getLastConsentChangeMs,
+  resolveTelemetryAiContext,
+  type TelemetryAiMode,
+} from './runtime';
 import type { InstallCohort, TelemetryEventName } from './registry';
 
 /**
@@ -289,4 +294,105 @@ export async function emitOnboardingTelemetry<
   installCohort: InstallCohort,
 ): Promise<void> {
   await emitTelemetry(eventName, properties, { installCohort });
+}
+
+const SESSION_WINDOW_MS = 30 * 60_000;
+let lastSessionActivityMs = 0;
+let currentSessionStartMs = 0;
+const sessionFeaturesEmitted = new Set<string>();
+
+export type RouteGroup = 'today' | 'jobs' | 'insights' | 'welcome' | 'settings' | 'other';
+export type TrackedFeature =
+  | 'today'
+  | 'insights'
+  | 'job_saved'
+  | 'job_applied'
+  | 'tailoring'
+  | 'cover_letter'
+  | 'story_bank'
+  | 'interview_prep'
+  | 'interview_debrief'
+  | 'comp_benchmark'
+  | 'pack_export';
+
+export function mapRouteToGroup(path: string): RouteGroup {
+  if (path === '/' || path === '/today' || path.startsWith('/today/')) return 'today';
+  if (path === '/jobs' || path.startsWith('/jobs/')) return 'jobs';
+  if (path === '/insights' || path.startsWith('/insights/')) return 'insights';
+  if (path === '/welcome' || path.startsWith('/welcome/')) return 'welcome';
+  if (path === '/settings' || path.startsWith('/settings/')) return 'settings';
+  return 'other';
+}
+
+export function mapRouteToFeature(path: string): TrackedFeature | null {
+  if (path === '/' || path === '/today') return 'today';
+  if (path === '/insights') return 'insights';
+  if (/^\/jobs\/[^/]+\/tailoring$/.test(path)) return 'tailoring';
+  if (/^\/interviews\/[^/]+\/stories$/.test(path)) return 'story_bank';
+  if (/^\/interviews\/[^/]+$/.test(path)) return 'interview_prep';
+  if (path === '/compensation') return 'comp_benchmark';
+  return null;
+}
+
+function isSessionWindowExpired(nowMs: number): boolean {
+  return (
+    currentSessionStartMs === 0 ||
+    currentSessionStartMs < getLastConsentChangeMs() ||
+    nowMs - lastSessionActivityMs > SESSION_WINDOW_MS
+  );
+}
+
+function touchSessionWindow(nowMs: number, resetFeatures: boolean): void {
+  if (resetFeatures) {
+    currentSessionStartMs = nowMs;
+    sessionFeaturesEmitted.clear();
+  }
+  lastSessionActivityMs = nowMs;
+}
+
+export async function emitSessionStartedTelemetry(
+  path: string,
+  aiMode?: TelemetryAiMode,
+  nowMs: number = Date.now(),
+  emitFn: typeof emitTelemetry = emitTelemetry,
+): Promise<boolean> {
+  if (!isSessionWindowExpired(nowMs)) {
+    lastSessionActivityMs = nowMs;
+    return false;
+  }
+  const resolvedAiMode = aiMode ?? (await resolveTelemetryAiContext()).aiMode;
+  const outcome = await emitFn('app.session_started', {
+    entry_route_group: mapRouteToGroup(path),
+    ai_mode: resolvedAiMode,
+  });
+  if (outcome === 'queued' || outcome === 'duplicate') {
+    touchSessionWindow(nowMs, true);
+    return true;
+  }
+  return false;
+}
+
+export async function emitFeatureUsedTelemetry(
+  feature: TrackedFeature,
+  nowMs: number = Date.now(),
+  emitFn: typeof emitTelemetry = emitTelemetry,
+): Promise<boolean> {
+  if (isSessionWindowExpired(nowMs)) {
+    // Do not mark features as emitted in an unstarted/expired window if emit fails.
+  } else if (sessionFeaturesEmitted.has(feature)) {
+    return false;
+  }
+  const outcome = await emitFn('feature.used', { feature });
+  if (outcome === 'queued' || outcome === 'duplicate') {
+    touchSessionWindow(nowMs, isSessionWindowExpired(nowMs));
+    sessionFeaturesEmitted.add(feature);
+    return true;
+  }
+  return false;
+}
+
+export function resetTelemetryHookStateForTest(): void {
+  lastSessionActivityMs = 0;
+  currentSessionStartMs = 0;
+  sessionFeaturesEmitted.clear();
 }

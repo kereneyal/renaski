@@ -1,4 +1,5 @@
 import { flagOf } from '../countries';
+import { decodeHtmlEntities } from '../http';
 import { formatSalaryRange } from '../currency';
 import { workplaceName } from '../i18n/places';
 import { t } from '../i18n/t';
@@ -32,6 +33,24 @@ export function jobPageLink(job: Pick<AlertJob, 'jobId'>, address: string | null
   return job.jobId === undefined ? null : dashboardLink(address, jobHref(job.jobId));
 }
 
+/** An entity a feed escaped twice ("&amp;middot;") survives one decode as "&middot;". */
+const ENTITY_LEFT = /&(?:#x[0-9a-f]+|#\d+|[a-z]{2,8});/i;
+/** Enough for "&amp;amp;middot;"; a text still holding an entity after that is left as it is. */
+const ENTITY_PASSES = 3;
+
+/**
+ * Text a message carries, without the HTML entities a feed left in it. The
+ * live channel showed a title with "&amp;middot;" in it (2026-12-29): the feed
+ * escaped it twice and `stripHtml` decodes once, on purpose (gotcha 12). A
+ * message escapes every character for its own markup afterwards, so decoding
+ * here can never make a tag: it only turns "&middot;" into "·".
+ */
+export function messageText(text: string): string {
+  let out = text;
+  for (let i = 0; i < ENTITY_PASSES && ENTITY_LEFT.test(out); i++) out = decodeHtmlEntities(out);
+  return out;
+}
+
 /** A line of a plain message, and the page of the dashboard it points at when the address is set (#487). */
 export interface MessageLine {
   text: string;
@@ -57,7 +76,7 @@ const MAX_QUIET_NAMED = 8;
 export function formatPlaceLine(job: AlertJob): string {
   const flags = (job.countries ?? []).map(flagOf).filter((f) => f.length > 0).join('');
   const workplace = job.workplace && job.workplace !== 'UNKNOWN' ? job.workplace : null;
-  const words = job.location.trim();
+  const words = messageText(job.location).trim();
   const said = words.length > 0 && new RegExp(WORKPLACE_WORDS, 'i').test(words);
   const place =
     words.length === 0
@@ -99,7 +118,24 @@ export function quietSourceList(sources: readonly QuietSourceAlert[]): string {
   return [...named, ...(hidden > 0 ? [t('sourceHealth.more', { n: hidden })] : [])].join(', ');
 }
 
+/** The quiet sources by name only — "365scores, Alice, Artlist" — for a digest that says they are still failing as before. */
+export function quietSourceNames(sources: readonly QuietSourceAlert[]): string {
+  const named = sources.slice(0, MAX_QUIET_NAMED).map((s) => messageText(s.name));
+  const hidden = sources.length - named.length;
+  return [...named, ...(hidden > 0 ? [t('sourceHealth.more', { n: hidden })] : [])].join(', ');
+}
+
 export interface PageChangeNotice {
   companyName: string;
   url: string;
+  /** What the line-by-line watch saw (watchlist/page-hash.ts): absent for a change recorded before it. */
+  added?: string[];
+  addedCount?: number;
+  removedCount?: number;
+}
+
+/** "+3 / −2 lines", then up to three of the lines that arrived, in quotes; null when the notice has no detail. */
+export function pageChangeDetail(page: PageChangeNotice): { counts: { added: number; removed: number }; quotes: string[] } | null {
+  if (page.addedCount === undefined || page.removedCount === undefined) return null;
+  return { counts: { added: page.addedCount, removed: page.removedCount }, quotes: (page.added ?? []).map(messageText) };
 }

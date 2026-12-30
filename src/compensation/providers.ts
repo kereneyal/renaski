@@ -3,29 +3,29 @@ import { homedir } from 'node:os';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { employerKey } from '../employer';
 import { redactSecrets } from '../source-keys';
-import type { NormalizedJob } from '../types';
 import {
-  DEFAULT_APIFY_ACTOR,
   DEFAULT_RATELYS_URL,
   extractObjectList,
+  namesLevelsFyi,
   parseExternalCompText,
   parseExternalRecords,
-  parseLevelsMarkdown,
-  resolveCompanySlugCandidates,
   type ApifyMode,
   type CompSource,
   type ParsedExternalPayload,
-  type PreparedCompBenchmark,
 } from './model';
 
 /*
  * External compensation & open-job providers:
- * 1. Public Keyless Pipeline: Levels.fyi Official Free MCP (`https://mcp.levels.fyi/`) +
- *    Levels.fyi Official LLM Markdown endpoints (`/companies/{slug}/salaries.md`) +
- *    Ratelys / Custom Public JSON API
+ * 1. Ratelys / a custom public JSON endpoint the person sets
  * 2. Apify REST API (v2 Actor run-sync-get-dataset-items / last run dataset)
  * 3. Apify MCP Server & CLI pipe (`https://mcp.apify.com` via MCP Client or
  *    `npx -y @apify/cli actor:run <actor> --pipe`)
+ *
+ * Nothing here reads Levels.fyi: not its MCP server, not its pages, not an
+ * actor that scrapes it (`namesLevelsFyi`). Its terms allow the free MCP for a
+ * person's own non-commercial use only and forbid automated access or building
+ * a dataset without a written agreement (sections 1(d), 2(b)(c)); a connection
+ * that fits them is a separate decision (ADR 1053).
  *
  * All network and process I/O is injectable so tests verify every branch
  * without touching external hosts. Secrets are redacted on every error path.
@@ -33,13 +33,16 @@ import {
 
 const PROVIDER_TIMEOUT_MS = 25_000;
 const APIFY_MCP_URL = 'https://mcp.apify.com';
-const LEVELS_PUBLIC_MCP_URL = 'https://mcp.levels.fyi/';
+
+/** Why a provider asked nothing: the person's next step differs for each. */
+export type CompRefusal = 'no-endpoint' | 'levels-fyi' | 'no-actor';
 
 export class CompProviderError extends Error {
   constructor(
     message: string,
     readonly provider: 'ratelys' | 'apify',
-    readonly code: 'auth' | 'network' | 'bad_payload',
+    readonly code: 'auth' | 'network' | 'bad_payload' | 'refused',
+    readonly refusal: CompRefusal | null = null,
   ) {
     super(message);
     this.name = 'CompProviderError';
@@ -135,128 +138,15 @@ export const liveCompProviderIo: CompProviderIo = {
   callMcp: defaultCallMcp,
 };
 
-/** Converts `parseforge/levels-fyi-scraper` to `parseforge~levels-fyi-scraper` for Apify v2 URLs. */
+/** Converts `owner/actor-name` to `owner~actor-name` for Apify v2 URLs. */
 export function apifyActorSlug(actor: string): string {
-  const trimmed = actor.trim() || DEFAULT_APIFY_ACTOR;
-  return trimmed.replace(/\//g, '~');
-}
-
-function extractMcpText(result: { content?: unknown }): string {
-  const content = Array.isArray(result.content) ? result.content : [];
-  return content
-    .map((item) => (item && typeof item === 'object' && 'text' in item && typeof item.text === 'string' ? item.text : ''))
-    .filter(Boolean)
-    .join('\n');
-}
-
-async function fetchLevelsPublicMcp(
-  companyName: string,
-  candidates: readonly { slug: string; canonicalName: string }[],
-  maxItems: number,
-  targetKey: string | null,
-): Promise<{ benchmarks: PreparedCompBenchmark[]; jobs: Omit<NormalizedJob, 'companyId'>[]; resolvedSlug: string | null; resolvedName: string | null }> {
-  const benchmarks: PreparedCompBenchmark[] = [];
-  const jobs: Omit<NormalizedJob, 'companyId'>[] = [];
-  let resolvedSlug: string | null = candidates[0]?.slug ?? null;
-  let resolvedName: string | null = candidates[0]?.canonicalName ?? companyName.trim();
-
-  const client = new Client({ name: 'renaski-comp-client', version: '1.0.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(LEVELS_PUBLIC_MCP_URL));
-  try {
-    await client.connect(transport);
-    for (const cand of candidates) {
-      try {
-        const searchRes = await client.callTool(
-          { name: 'search-companies', arguments: { searchText: cand.canonicalName, limit: 5 } },
-          { timeout: PROVIDER_TIMEOUT_MS },
-        );
-        const parsed = JSON.parse(extractMcpText(searchRes)) as unknown;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const first = parsed[0] as { name?: string; slug?: string };
-          if (typeof first.slug === 'string' && first.slug.trim()) {
-            resolvedSlug = first.slug.trim();
-            if (typeof first.name === 'string' && first.name.trim()) resolvedName = first.name.trim();
-            break;
-          }
-        }
-      } catch {
-        // Continue to next candidate
-      }
-    }
-
-    if (resolvedSlug) {
-      for (const jobFamilySlug of ['software-engineer', 'product-manager', 'data-scientist']) {
-        try {
-          const rawPoints = await client.callTool(
-            { name: 'search-raw-data-points', arguments: { jobFamilySlug, companySlug: resolvedSlug } },
-            { timeout: PROVIDER_TIMEOUT_MS },
-          );
-          const parsedPoints = parseExternalCompText(extractMcpText(rawPoints), {
-            defaultCompany: resolvedName,
-            defaultSource: 'levels_fyi',
-            employerKeyOverride: targetKey,
-          });
-          benchmarks.push(...parsedPoints.benchmarks);
-        } catch {
-          // Best-effort per job family
-        }
-      }
-
-      try {
-        const jobsRes = await client.callTool(
-          {
-            name: 'search-jobs',
-            arguments: { query: 'engineer product data', companySlugs: [resolvedSlug], limit: Math.min(25, maxItems) },
-          },
-          { timeout: PROVIDER_TIMEOUT_MS },
-        );
-        const jobsJson = JSON.parse(extractMcpText(jobsRes)) as { jobs?: Record<string, unknown>[] };
-        const rawJobList = Array.isArray(jobsJson?.jobs) ? jobsJson.jobs : [];
-        const enrichedRows: Record<string, unknown>[] = [];
-        for (let i = 0; i < rawJobList.length; i++) {
-          const row = { ...rawJobList[i]! };
-          if (i < 5 && typeof row.jobId === 'string') {
-            try {
-              const detailRes = await client.callTool(
-                { name: 'get-job', arguments: { jobId: row.jobId } },
-                { timeout: PROVIDER_TIMEOUT_MS },
-              );
-              const detail = JSON.parse(extractMcpText(detailRes)) as Record<string, unknown>;
-              if (typeof detail.description === 'string' && detail.description.trim()) {
-                row.description = detail.description;
-              }
-            } catch {
-              // Keep summary row if detail call fails
-            }
-          }
-          enrichedRows.push(row);
-        }
-        const parsedJobs = parseExternalRecords(enrichedRows, {
-          defaultCompany: resolvedName,
-          defaultSource: 'levels_fyi',
-          employerKeyOverride: targetKey,
-        });
-        benchmarks.push(...parsedJobs.benchmarks);
-        jobs.push(...parsedJobs.jobs);
-      } catch {
-        // Best-effort job search
-      }
-    }
-  } catch {
-    // MCP server unreachable; caller falls back to .md HTTP endpoints
-  } finally {
-    await client.close().catch(() => undefined);
-  }
-
-  return { benchmarks, jobs, resolvedSlug, resolvedName };
+  return actor.trim().replace(/\//g, '~');
 }
 
 /**
- * Queries public keyless compensation & open-job endpoints:
- * - If a custom JSON `baseUrl` or injected test `io` is provided, queries that JSON endpoint first.
- * - Queries Levels.fyi Official Free MCP (`https://mcp.levels.fyi/`) and Levels.fyi
- *   Official LLM Markdown endpoints (`/companies/{slug}/salaries.md` & `.../software-engineer.md`),
- *   with automatic company alias/typo resolution (e.g. `reskify` -> `riskified`).
+ * Queries the public compensation JSON endpoint the person set. With the
+ * preset address and no injected `io` nothing is asked: that path used to read
+ * Levels.fyi, and the preset Ratelys address was never called.
  */
 export async function fetchRatelysComp(
   companyName: string,
@@ -268,6 +158,9 @@ export async function fetchRatelysComp(
   const targetKey = employerKey(companyName) || companyName.trim().toLowerCase() || null;
   const isInjectedIo = opts.io !== undefined;
   const isCustomBaseUrl = Boolean(opts.baseUrl && opts.baseUrl !== DEFAULT_RATELYS_URL);
+  if (namesLevelsFyi(baseUrl)) {
+    throw new CompProviderError('Levels.fyi is not read by a sync', 'ratelys', 'refused', 'levels-fyi');
+  }
 
   if (isInjectedIo || isCustomBaseUrl) {
     let url: URL;
@@ -310,73 +203,12 @@ export async function fetchRatelysComp(
     }
   }
 
-  const candidates = resolveCompanySlugCandidates(companyName);
-  const seenBenchmarks = new Set<string>();
-  const benchmarks: PreparedCompBenchmark[] = [];
-  const seenJobs = new Set<string>();
-  const jobs: Omit<NormalizedJob, 'companyId'>[] = [];
-
-  const pushBenchmark = (b: PreparedCompBenchmark) => {
-    if (!seenBenchmarks.has(b.dedupKey)) {
-      seenBenchmarks.add(b.dedupKey);
-      benchmarks.push(b);
-    }
-  };
-  const pushJob = (j: Omit<NormalizedJob, 'companyId'>) => {
-    if (!seenJobs.has(j.externalId)) {
-      seenJobs.add(j.externalId);
-      jobs.push(j);
-    }
-  };
-
-  // 1. Query Levels.fyi Official Free MCP Server (salaries + open jobs)
-  const mcpRes = await fetchLevelsPublicMcp(companyName, candidates, limit, targetKey);
-  for (const b of mcpRes.benchmarks) pushBenchmark(b);
-  for (const j of mcpRes.jobs) pushJob(j);
-
-  // 2. Query Levels.fyi Official LLM Markdown endpoints (/companies/{slug}/salaries/software-engineer.md & /salaries.md)
-  const slugsToTry = [
-    ...(mcpRes.resolvedSlug ? [{ slug: mcpRes.resolvedSlug, canonicalName: mcpRes.resolvedName ?? companyName.trim() }] : []),
-    ...candidates,
-  ];
-  const triedSlugs = new Set<string>();
-
-  for (const cand of slugsToTry) {
-    if (triedSlugs.has(cand.slug)) continue;
-    triedSlugs.add(cand.slug);
-
-    const mdUrls = [
-      `https://www.levels.fyi/companies/${encodeURIComponent(cand.slug)}/salaries/software-engineer.md`,
-      `https://www.levels.fyi/companies/${encodeURIComponent(cand.slug)}/salaries.md`,
-    ];
-    let foundOnSlug = false;
-    for (const mdUrl of mdUrls) {
-      try {
-        const res = await io.http(mdUrl, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; RenaskiCompBot/1.0)',
-            Accept: 'text/markdown,text/plain,*/*',
-          },
-        });
-        if (!res.ok) continue;
-        const text = await res.text();
-        const parsedMd = parseLevelsMarkdown(text, {
-          defaultCompany: cand.canonicalName,
-          sourceUrl: mdUrl.replace(/\.md$/, ''),
-          employerKeyOverride: targetKey,
-        });
-        if (parsedMd.length > 0) {
-          foundOnSlug = true;
-          for (const b of parsedMd) pushBenchmark(b);
-        }
-      } catch {
-        // Try next URL
-      }
-    }
-    if (foundOnSlug) break;
-  }
-
-  return { benchmarks, jobs, skipped: 0 };
+  throw new CompProviderError(
+    'No public compensation endpoint is set: enter one under Providers, or use an import',
+    'ratelys',
+    'refused',
+    'no-endpoint',
+  );
 }
 
 /**
@@ -398,11 +230,13 @@ export async function fetchApifyComp(
   if (!token) {
     throw new CompProviderError('Apify token is missing', 'apify', 'auth');
   }
-  const actor = opts.actor?.trim() || DEFAULT_APIFY_ACTOR;
+  const actor = opts.actor?.trim() ?? '';
+  if (!actor) throw new CompProviderError('Name an Apify actor under Providers', 'apify', 'refused', 'no-actor');
+  if (namesLevelsFyi(actor)) throw new CompProviderError('An actor that reads Levels.fyi is not run', 'apify', 'refused', 'levels-fyi');
   const mode = opts.mode ?? 'rest';
   const maxItems = opts.maxItems ?? 100;
   const io = opts.io ?? liveCompProviderIo;
-  const defaultSource: CompSource = opts.defaultSource ?? (actor.toLowerCase().includes('levels') ? 'levels_fyi' : 'apify');
+  const defaultSource: CompSource = opts.defaultSource ?? 'apify';
 
   const inputPayload = {
     company: companyName.trim(),

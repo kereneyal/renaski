@@ -33,6 +33,8 @@ export function formatStaleMessage(
   items: readonly StaleApplicationItem[],
   days: number,
   { address, timeZone }: { address: string | null; timeZone: string },
+  /** Applications still waiting that an earlier reminder already listed: counted in one line, not listed again. */
+  earlier = 0,
 ): MessageLine[] {
   const lines = items.map((i): MessageLine => {
     const said = {
@@ -44,5 +46,10 @@ export function formatStaleMessage(
     const text = i.appliedWith ? t('stale.lineWith', { ...said, resume: i.appliedWith }) : t('stale.line', said);
     return { text: `• ${text}`, link: dashboardLink(address, jobHref(i.jobId)) ?? safeHref(i.url) };
   });
-  return [{ text: t('stale.header', { n: items.length, days }), link: null }, ...lines];
+  if (earlier === 0) return [{ text: t('stale.header', { n: items.length, days }), link: null }, ...lines];
+  return [
+    { text: t('stale.headerNew', { n: items.length, days }), link: null },
+    ...lines,
+    { text: t('stale.stillWaiting', { n: earlier }), link: null },
+  ];
 }

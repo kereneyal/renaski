@@ -228,8 +228,30 @@ export interface AppleAcceptanceFacts {
   signedSha256: string;
   stapledCodeDirectoryHash: string | null;
   signedCodeDirectoryHash: string | null;
-  /** Apple's log for the submission (`notarytool log`): its job id, status, the digest of the file it judged, its issues. */
-  log: { jobId: string; status: string; sha256: string; issues: number } | null;
+  /**
+   * Where the signed image's facts come from. `file` (the default): the signed image itself, read from the run folder.
+   * `apple-log`: that file was stapled in place and is gone, so its digest is the one the run ledger measured and its
+   * code directory the one Apple's log lists for the file it judged; the stapled app's code directory must then also
+   * be the one Apple's log lists for the app, of this architecture.
+   */
+  signedFrom?: 'file' | 'apple-log';
+  /** The code-directory hash of `Renaski.app` inside the stapled image (read in `apple-log` mode). */
+  stapledAppCodeDirectoryHash?: string | null;
+  /**
+   * Apple's log for the submission (`notarytool log`): its job id, status, the digest of the file it judged, its issues;
+   * and, from its ticket contents, the name it was submitted under, that file's code directory, and the app's
+   * architecture and code directory (each null when the log does not list it).
+   */
+  log: {
+    jobId: string;
+    status: string;
+    sha256: string;
+    issues: number;
+    archiveFilename?: string | null;
+    dmgCodeDirectoryHash?: string | null;
+    appArch?: string | null;
+    appCodeDirectoryHash?: string | null;
+  } | null;
   logSha256: string;
   stapleValidates: boolean;
   /** Gatekeeper accepted the stapled image as "Notarized Developer ID". */
@@ -241,14 +263,19 @@ export interface AppleAcceptanceFacts {
  * the measured signed image, the stapled image has that image's code directory (so the same contents and signature,
  * with the ticket added), its staple validates and Gatekeeper accepts it as notarized.
  */
-export function appleAcceptanceProblems(arch: ReleaseArch, f: AppleAcceptanceFacts, measured: string | undefined): string[] {
+export function appleAcceptanceProblems(arch: ReleaseArch, f: AppleAcceptanceFacts, measured: string | undefined, expectedName?: string): string[] {
   const out: string[] = [];
+  const byLog = f.signedFrom === 'apple-log';
   if (f.signedSha256 !== measured) out.push(`the ${arch} image Apple accepted is not the one its run ledger measured`);
   if (!f.log) out.push(`the ${arch} acceptance log could not be read`);
   else {
     if (f.log.status !== 'Accepted') out.push(`Apple's log for the ${arch} image says ${JSON.stringify(f.log.status)}, not Accepted`);
     if (f.log.sha256 !== f.signedSha256) out.push(`the ${arch} acceptance log is for another file than the signed image`);
     if (f.log.issues > 0) out.push(`Apple's log for the ${arch} image lists ${f.log.issues} issue(s)`);
+    // The name and the architecture Apple saw: a log of the other architecture never stands for this one.
+    if (expectedName && (byLog || f.log.archiveFilename != null) && f.log.archiveFilename !== expectedName) out.push(`Apple's log for the ${arch} image is of ${JSON.stringify(f.log.archiveFilename ?? null)}, not ${expectedName}`);
+    if ((byLog || f.log.appArch != null) && f.log.appArch !== MACHO_ARCH[arch]) out.push(`Apple's log for the ${arch} image lists the app as ${JSON.stringify(f.log.appArch ?? null)}, not ${MACHO_ARCH[arch]}`);
+    if (byLog && (!f.log.appCodeDirectoryHash || f.log.appCodeDirectoryHash !== f.stapledAppCodeDirectoryHash)) out.push(`the ${arch} stapled image's app is not the app Apple's log lists (its code directory differs)`);
   }
   if (!f.signedCodeDirectoryHash || !f.stapledCodeDirectoryHash || f.signedCodeDirectoryHash !== f.stapledCodeDirectoryHash) out.push(`the ${arch} stapled image is not the signed image with a ticket added (its code directory differs)`);
   if (f.stapledSha256 === f.signedSha256) out.push(`the ${arch} image given as stapled is the signed image itself, with no ticket`);
@@ -256,6 +283,41 @@ export function appleAcceptanceProblems(arch: ReleaseArch, f: AppleAcceptanceFac
   if (!f.gatekeeperNotarized) out.push(`Gatekeeper does not accept the ${arch} image as notarized`);
   return out;
 }
+
+/**
+ * Apple's notarization log (`notarytool log <id>`) read into what the acceptance check needs, or null when it is not one.
+ * The submitted file's code directory is the ticket entry whose path is the submitted name itself; the app's is the one
+ * for `<name>/Renaski.app`, which must name exactly one architecture. Nothing is taken from a name alone: every value is
+ * compared again by appleAcceptanceProblems.
+ */
+export function parseAcceptanceLog(bytes: Buffer): AppleAcceptanceFacts['log'] {
+  let j: { jobId?: unknown; status?: unknown; sha256?: unknown; issues?: unknown; archiveFilename?: unknown; ticketContents?: unknown };
+  try {
+    j = JSON.parse(bytes.toString('utf8')) as typeof j;
+  } catch {
+    return null;
+  }
+  if (!j || typeof j !== 'object' || typeof j.jobId !== 'string' || typeof j.status !== 'string' || typeof j.sha256 !== 'string') return null;
+  const name = typeof j.archiveFilename === 'string' ? j.archiveFilename : null;
+  const tickets = Array.isArray(j.ticketContents) ? (j.ticketContents as unknown[]).filter((t): t is { path: string; cdhash?: unknown; arch?: unknown } => !!t && typeof t === 'object' && typeof (t as { path?: unknown }).path === 'string') : [];
+  const cd = (t: { cdhash?: unknown } | undefined): string | null => (t && typeof t.cdhash === 'string' && /^[0-9a-f]{40,64}$/.test(t.cdhash) ? t.cdhash : null);
+  const dmg = name ? tickets.filter((t) => t.path === name) : [];
+  const apps = name ? tickets.filter((t) => t.path === `${name}/Renaski.app`) : [];
+  const appArchs = [...new Set(apps.map((t) => (typeof t.arch === 'string' ? t.arch : null)))];
+  return {
+    jobId: j.jobId,
+    status: j.status,
+    sha256: j.sha256,
+    issues: Array.isArray(j.issues) ? j.issues.length : 0,
+    archiveFilename: name,
+    dmgCodeDirectoryHash: dmg.length === 1 ? cd(dmg[0]) : null,
+    appArch: apps.length === 1 && appArchs.length === 1 ? appArchs[0]! : null,
+    appCodeDirectoryHash: apps.length === 1 ? cd(apps[0]) : null,
+  };
+}
+
+/** The architecture name Apple's log and `lipo` give each release architecture. */
+const MACHO_ARCH: Record<ReleaseArch, string> = { arm64: 'arm64', x64: 'x86_64' };
 
 export const appleAcceptedRecord = (f: AppleAcceptanceFacts): AppleAcceptedRecord => ({ signedDmgSha256: f.signedSha256, codeDirectoryHash: f.signedCodeDirectoryHash ?? '', submission: f.log?.jobId ?? '', logSha256: f.logSha256 });
 
@@ -423,7 +485,7 @@ export function artifactSetProblems(input: SetInput): SetVerdict {
         const f = input.acceptance?.[arch];
         if (!f) problems.push(`the ${arch} image is a stapled image, but its acceptance was not checked (give --accepted-image and --acceptance-log)`);
         else {
-          problems.push(...appleAcceptanceProblems(arch, f, imageOf(run)));
+          problems.push(...appleAcceptanceProblems(arch, f, imageOf(run), dmgName(m.version, arch)));
           if (f.stapledSha256 !== r.dmgSha256) problems.push(`the ${arch} stapled image checked is not the one the set carries`);
           const want = appleAcceptedRecord(f);
           if (want.signedDmgSha256 !== r.appleAccepted.signedDmgSha256 || want.codeDirectoryHash !== r.appleAccepted.codeDirectoryHash || want.submission !== r.appleAccepted.submission || want.logSha256 !== r.appleAccepted.logSha256) problems.push(`the ${arch} acceptance is not the one the set was sealed with`);

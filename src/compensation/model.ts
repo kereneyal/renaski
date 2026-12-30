@@ -14,7 +14,9 @@ import type { NormalizedJob } from '../types';
  * Normalizes salary & leveling records (Base, RSUs/Equity, Bonus, Total Comp,
  * Level, Years of Experience, Location) from:
  * 1. Public APIs (Ratelys open API / JSON endpoints)
- * 2. Apify Actors (REST API or MCP server, e.g. parseforge/levels-fyi-scraper)
+ * 2. Apify Actors (REST API or MCP server) — never one that reads Levels.fyi
+ *    (`namesLevelsFyi`): its terms forbid automated access and building a
+ *    dataset from its data without a written agreement.
  * 3. Imported CSV / JSON datasets (Levels.fyi, Glassdoor, LinkedIn, Ratelys)
  * 4. Manual benchmark entries
  *
@@ -30,12 +32,24 @@ export type CompSource = (typeof COMP_SOURCES)[number];
 export const APIFY_MODES = ['rest', 'mcp'] as const;
 export type ApifyMode = (typeof APIFY_MODES)[number];
 
-export const DEFAULT_APIFY_ACTOR = 'parseforge/levels-fyi-scraper';
+/** No actor is preset: the person names one. A Levels.fyi scraper is refused (`namesLevelsFyi`). */
+export const DEFAULT_APIFY_ACTOR = '';
 export const DEFAULT_RATELYS_URL = 'https://api.ratelys.com/v1/compensations';
 
 const MAX_TEXT = 300;
 const MAX_URL = 2_000;
 const MAX_MONEY = 100_000_000;
+const ACTOR_ID = /^[a-z0-9._~/-]+$/i;
+
+/**
+ * Whether a text names Levels.fyi: an actor id ("parseforge/levels-fyi-scraper"),
+ * an address on its hosts, or the name itself. No sync path may read from it
+ * (its terms, sections 1(d) and 2(b)(c)); an import of the person's own file is
+ * not a read and is not asked this.
+ */
+export function namesLevelsFyi(text: string | null | undefined): boolean {
+  return /levels[\s._~-]*fyi/i.test(text ?? '');
+}
 
 export const CompSyncConfigSchema = z.object({
   autoSync: z.boolean().default(false),
@@ -45,17 +59,27 @@ export const CompSyncConfigSchema = z.object({
     .trim()
     .max(MAX_URL)
     .default(DEFAULT_RATELYS_URL)
-    .transform((v) => safeHref(v) ?? DEFAULT_RATELYS_URL),
+    .transform((v) => {
+      const href = safeHref(v);
+      return href && !namesLevelsFyi(href) ? href : DEFAULT_RATELYS_URL;
+    }),
   apifyEnabled: z.boolean().default(false),
   apifyMode: z.enum(APIFY_MODES).default('rest'),
   apifyActor: z
     .string()
     .trim()
-    .min(1)
     .max(MAX_TEXT)
     .default(DEFAULT_APIFY_ACTOR)
-    .transform((v) => (/^[a-z0-9._~/-]+$/i.test(v) ? v : DEFAULT_APIFY_ACTOR)),
+    .transform((v) => (ACTOR_ID.test(v) && !namesLevelsFyi(v) ? v : DEFAULT_APIFY_ACTOR)),
   importJobs: z.boolean().default(true),
+  /** Rows from Levels.fyi stay stored but leave every view and summary (reversible). */
+  hideLevelsFyi: z.boolean().default(true),
+  /**
+   * Rows and jobs that Sync saved before it stopped reading Levels.fyi, under
+   * another label: an inference, not a certainty (see `inferredLevelsFyiRows`).
+   * Hidden by default, stored all the same, shown again by unticking.
+   */
+  hideInferredLevelsFyi: z.boolean().default(true),
   maxItemsPerSync: z.number().int().min(5).max(500).default(100),
 });
 
@@ -70,13 +94,17 @@ export function parseCompSyncConfig(raw: unknown): CompSyncConfig {
   return parsed.success ? parsed.data : defaultCompSyncConfig();
 }
 
-/** Ready-to-copy MCP configuration snippet for Claude Desktop / Cursor / MCP clients. */
-export function mcpConfigSnippet(actor: string = DEFAULT_APIFY_ACTOR): string {
-  const safeActor = /^[a-z0-9._~/-]+$/i.test(actor.trim()) ? actor.trim() : DEFAULT_APIFY_ACTOR;
+/**
+ * Ready-to-copy MCP configuration snippet for Claude Desktop / Cursor / MCP
+ * clients, or null when no usable actor is named.
+ */
+export function mcpConfigSnippet(actor: string): string | null {
+  const safeActor = actor.trim();
+  if (!ACTOR_ID.test(safeActor) || namesLevelsFyi(safeActor)) return null;
   return JSON.stringify(
     {
       mcpServers: {
-        'levels-fyi-scraper': {
+        'apify-actor': {
           command: 'npx',
           args: ['-y', '@apify/cli', 'actor:run', safeActor, '--pipe'],
           env: {
@@ -88,6 +116,45 @@ export function mcpConfigSnippet(actor: string = DEFAULT_APIFY_ACTOR): string {
     null,
     2,
   );
+}
+
+/** A stored row that is certainly Levels.fyi's: labelled so, or at one of its addresses. */
+/**
+ * Until this change, Sync with Apify off had one road to a job or a LinkedIn
+ * figure: the Levels.fyi MCP's job search, which labelled its rows by the
+ * posting's own host. So a `linkedin` row, and a job in the Sync source, saved
+ * before this moment most likely came from Levels.fyi. That is an inference
+ * from the code paths and the timestamps, not something a row records.
+ */
+export const LEVELS_FYI_SYNC_ENDED = new Date('2026-12-31T00:00:00Z');
+
+/** The pay rows that inference covers (a plain object, so it stays testable). */
+export function inferredLevelsFyiRows(): { source: 'linkedin'; createdAt: { lt: Date } } {
+  return { source: 'linkedin', createdAt: { lt: LEVELS_FYI_SYNC_ENDED } };
+}
+
+/** The jobs Sync stored before that moment (the IMPORT source `comp-sync`). */
+export function inferredLevelsFyiJobs(): {
+  company: { atsType: 'IMPORT'; atsToken: 'comp-sync' };
+  fetchedAt: { lt: Date };
+} {
+  return { company: { atsType: 'IMPORT', atsToken: 'comp-sync' }, fetchedAt: { lt: LEVELS_FYI_SYNC_ENDED } };
+}
+
+export function isLevelsFyiRow(row: { source: string; sourceUrl: string | null }): boolean {
+  return row.source === 'levels_fyi' || namesLevelsFyi(row.sourceUrl);
+}
+
+/**
+ * A provider's reply without anything that came from Levels.fyi: a row whose
+ * source or address names it, an open job on its hosts. A third party's
+ * relay of Levels.fyi data is still Levels.fyi data, so a sync never stores it.
+ */
+export function withoutLevelsFyi(payload: ParsedExternalPayload): { payload: ParsedExternalPayload; dropped: number } {
+  const benchmarks = payload.benchmarks.filter((b) => !isLevelsFyiRow(b));
+  const jobs = payload.jobs.filter((j) => !namesLevelsFyi(j.url));
+  const dropped = payload.benchmarks.length - benchmarks.length + (payload.jobs.length - jobs.length);
+  return { payload: { ...payload, benchmarks, jobs }, dropped };
 }
 
 const optionalText = (max: number) =>
@@ -455,128 +522,6 @@ export function parseExternalRecords(
   }
 
   return { benchmarks, jobs, skipped };
-}
-
-const KNOWN_COMPANY_SLUGS: readonly { slug: string; canonicalName: string; aliases: readonly string[] }[] = [
-  { slug: 'riskified', canonicalName: 'Riskified', aliases: ['reskify', 'riskify', 'riskfied', 'reskified'] },
-  { slug: 'monday-com', canonicalName: 'Monday.com', aliases: ['monday', 'mondaycom', 'monday.com'] },
-  { slug: 'check-point', canonicalName: 'Check Point', aliases: ['checkpoint', 'check point software'] },
-  { slug: 'palo-alto-networks', canonicalName: 'Palo Alto Networks', aliases: ['palo alto', 'paloalto', 'panw'] },
-  { slug: 'wix', canonicalName: 'Wix', aliases: ['wix.com', 'wixcom'] },
-  { slug: 'appsflyer', canonicalName: 'AppsFlyer', aliases: ['apps flyer', 'appflyer'] },
-  { slug: 'cyberark', canonicalName: 'CyberArk', aliases: ['cyber ark'] },
-  { slug: 'sentinelone', canonicalName: 'SentinelOne', aliases: ['sentinel one', 'sentinel 1'] },
-  { slug: 'mobileye', canonicalName: 'Mobileye', aliases: ['mobile eye'] },
-  { slug: 'gong', canonicalName: 'Gong', aliases: ['gong.io', 'gongio'] },
-  { slug: 'snyk', canonicalName: 'Snyk', aliases: ['snik'] },
-  { slug: 'jfrog', canonicalName: 'JFrog', aliases: ['j frog'] },
-  { slug: 'taboola', canonicalName: 'Taboola', aliases: ['tabola'] },
-  { slug: 'outbrain', canonicalName: 'Outbrain', aliases: ['out brain'] },
-  { slug: 'fiverr', canonicalName: 'Fiverr', aliases: ['fiver'] },
-  { slug: 'lemonade', canonicalName: 'Lemonade', aliases: [] },
-  { slug: 'rapyd', canonicalName: 'Rapyd', aliases: ['rapid'] },
-  { slug: 'melio', canonicalName: 'Melio', aliases: ['melio payments'] },
-  { slug: 'wiz', canonicalName: 'Wiz', aliases: ['wiz.io', 'wizio'] },
-  { slug: 'papaya-global', canonicalName: 'Papaya Global', aliases: ['papaya'] },
-  { slug: 'payoneer', canonicalName: 'Payoneer', aliases: [] },
-  { slug: 'moon-active', canonicalName: 'Moon Active', aliases: ['moonactive'] },
-  { slug: 'lightricks', canonicalName: 'Lightricks', aliases: ['light tricks'] },
-  { slug: 'similarweb', canonicalName: 'Similarweb', aliases: ['similar web'] },
-  { slug: 'walkme', canonicalName: 'WalkMe', aliases: ['walk me'] },
-  { slug: 'fireblocks', canonicalName: 'Fireblocks', aliases: ['fire blocks'] },
-  { slug: 'starkware', canonicalName: 'StarkWare', aliases: ['stark ware'] },
-  { slug: 'armis', canonicalName: 'Armis', aliases: ['armis security'] },
-  { slug: 'cato-networks', canonicalName: 'Cato Networks', aliases: ['cato'] },
-  { slug: 'vast-data', canonicalName: 'VAST Data', aliases: ['vast'] },
-  { slug: 'cyera', canonicalName: 'Cyera', aliases: [] },
-  { slug: 'claroty', canonicalName: 'Claroty', aliases: [] },
-  { slug: 'transmit-security', canonicalName: 'Transmit Security', aliases: ['transmit'] },
-  { slug: 'orca-security', canonicalName: 'Orca Security', aliases: ['orca'] },
-  { slug: 'aqua-security', canonicalName: 'Aqua Security', aliases: ['aqua'] },
-  { slug: 'hibob', canonicalName: 'HiBob', aliases: ['hi bob', 'bob'] },
-  { slug: 'deel', canonicalName: 'Deel', aliases: ['letsdeel'] },
-  { slug: 'tipalti', canonicalName: 'Tipalti', aliases: [] },
-  { slug: 'guesty', canonicalName: 'Guesty', aliases: [] },
-  { slug: 'verbit', canonicalName: 'Verbit', aliases: [] },
-  { slug: 'playtika', canonicalName: 'Playtika', aliases: [] },
-  { slug: 'ironsource', canonicalName: 'ironSource', aliases: ['iron source'] },
-  { slug: 'stripe', canonicalName: 'Stripe', aliases: ['strpe'] },
-  { slug: 'datadog', canonicalName: 'Datadog', aliases: ['data dog'] },
-  { slug: 'google', canonicalName: 'Google', aliases: ['alphabet', 'gogle'] },
-  { slug: 'facebook', canonicalName: 'Meta', aliases: ['meta', 'meta platforms'] },
-  { slug: 'amazon', canonicalName: 'Amazon', aliases: ['aws', 'amazon web services'] },
-  { slug: 'microsoft', canonicalName: 'Microsoft', aliases: ['msft'] },
-  { slug: 'apple', canonicalName: 'Apple', aliases: [] },
-  { slug: 'nvidia', canonicalName: 'Nvidia', aliases: ['nvda'] },
-  { slug: 'openai', canonicalName: 'OpenAI', aliases: ['open ai'] },
-  { slug: 'anthropic', canonicalName: 'Anthropic', aliases: [] },
-];
-
-function editDistance(a: string, b: string): number {
-  if (a === b) return 0;
-  if (a.length === 0) return b.length;
-  if (b.length === 0) return a.length;
-  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diag = prev[0]!;
-    prev[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const up = prev[j]!;
-      const left = prev[j - 1]!;
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      prev[j] = Math.min(up + 1, left + 1, diag + cost);
-      diag = up;
-    }
-  }
-  return prev[b.length]!;
-}
-
-/**
- * Resolves a user-typed company name (including typos like `reskify` -> `riskified`)
- * into ranked Levels.fyi / Ratelys company slug candidates.
- */
-export function resolveCompanySlugCandidates(rawName: string): { slug: string; canonicalName: string }[] {
-  const cleaned = (cleanEmployer(rawName) ?? rawName).trim();
-  const lower = cleaned.toLowerCase();
-  const directSlug = lower.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  if (!directSlug) return [];
-
-  const out: { slug: string; canonicalName: string }[] = [];
-  const seen = new Set<string>();
-  const push = (slug: string, canonicalName: string) => {
-    if (!slug || seen.has(slug)) return;
-    seen.add(slug);
-    out.push({ slug, canonicalName });
-  };
-
-  for (const entry of KNOWN_COMPANY_SLUGS) {
-    if (
-      entry.slug === directSlug ||
-      entry.canonicalName.toLowerCase() === lower ||
-      entry.aliases.includes(lower) ||
-      entry.aliases.includes(directSlug)
-    ) {
-      push(entry.slug, entry.canonicalName);
-    }
-  }
-
-  if (directSlug.length >= 4) {
-    let best: { slug: string; canonicalName: string; dist: number } | null = null;
-    for (const entry of KNOWN_COMPANY_SLUGS) {
-      const candidates = [entry.slug, entry.canonicalName.toLowerCase(), ...entry.aliases];
-      for (const c of candidates) {
-        const dist = editDistance(directSlug, c.replace(/[^a-z0-9]+/g, '-'));
-        const maxAllowed = directSlug.length >= 7 ? 2 : 1;
-        if (dist <= maxAllowed && (!best || dist < best.dist)) {
-          best = { slug: entry.slug, canonicalName: entry.canonicalName, dist };
-        }
-      }
-    }
-    if (best) push(best.slug, best.canonicalName);
-  }
-
-  push(directSlug, cleaned);
-  return out;
 }
 
 /**

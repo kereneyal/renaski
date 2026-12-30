@@ -4,6 +4,9 @@ import { recordEvent } from '../audit/store';
 import { prisma } from '../db';
 import { employerKey } from '../employer';
 import { parseLocation } from '../location';
+import { formatNumber } from '../i18n/format';
+import { t } from '../i18n/t';
+import type { MessageKey } from '../i18n/catalog';
 import { logger } from '../logger';
 import { readSecretJson, SECRET_ACCOUNTS, updateSecretJson } from '../secrets/vault';
 import { SETTINGS_ID } from '../settings';
@@ -14,19 +17,68 @@ import {
   parseCompSyncConfig,
   prepareCompBenchmark,
   summarizeCompanyComp,
+  withoutLevelsFyi,
   type CompBenchmarkFields,
   type CompBenchmarkItem,
   type CompanyCompSummary,
   type CompSyncConfig,
   type PreparedCompBenchmark,
+  inferredLevelsFyiJobs,
+  inferredLevelsFyiRows,
 } from './model';
-import { fetchApifyComp, fetchRatelysComp, type CompProviderIo } from './providers';
+import { CompProviderError, fetchApifyComp, fetchRatelysComp, type CompProviderIo, type CompRefusal } from './providers';
 
 /*
  * Single writer for `comp_benchmark`, `AppSettings.compSync`, and
  * `SECRET_ACCOUNTS.compCredentials`. Every mutation records an event in the
  * activity log (`event`).
+ *
+ * Every reader of `comp_benchmark` goes through `visibleWhere`: while
+ * `compSync.hideLevelsFyi` is on (the default), a row that is certainly
+ * Levels.fyi's (`model.ts:isLevelsFyiRow`) stays stored and leaves the lists,
+ * the company summaries and the offer comparison. Switching it off shows them
+ * again; nothing is deleted or rewritten.
  */
+
+/** Same rule as `isLevelsFyiRow`, as a query. A NULL address is kept (SQL NOT would drop it). */
+export const LEVELS_FYI_ROWS: Prisma.CompBenchmarkWhereInput = {
+  OR: [{ source: 'levels_fyi' }, { sourceUrl: { contains: 'levels.fyi', mode: 'insensitive' } }],
+};
+
+const visibleWhere = async (): Promise<Prisma.CompBenchmarkWhereInput> => {
+  const cfg = await getCompSyncConfig();
+  const hide: Prisma.CompBenchmarkWhereInput[] = [];
+  if (cfg.hideLevelsFyi) {
+    hide.push({ source: { not: 'levels_fyi' } }, { OR: [{ sourceUrl: null }, { NOT: { sourceUrl: { contains: 'levels.fyi', mode: 'insensitive' } } }] });
+  }
+  if (cfg.hideInferredLevelsFyi) hide.push({ NOT: inferredLevelsFyiRows() });
+  return hide.length > 0 ? { AND: hide } : {};
+};
+
+/** How many stored rows are Levels.fyi's (shown or hidden). */
+export async function countLevelsFyiRows(): Promise<number> {
+  return prisma.compBenchmark.count({ where: LEVELS_FYI_ROWS });
+}
+
+/** What the inference covers (`model.ts:inferredLevelsFyiRows` / `Jobs`), shown or hidden. */
+export async function countInferredLevelsFyi(): Promise<{ rows: number; jobs: number }> {
+  const [rows, jobs] = await Promise.all([
+    prisma.compBenchmark.count({ where: inferredLevelsFyiRows() }),
+    prisma.job.count({ where: inferredLevelsFyiJobs() }),
+  ]);
+  return { rows, jobs };
+}
+
+/** The job lists' filter: null while the inferred jobs are shown. */
+export async function hiddenInferredJobs(): Promise<Prisma.JobWhereInput | null> {
+  return (await getCompSyncConfig()).hideInferredLevelsFyi ? { NOT: inferredLevelsFyiJobs() } : null;
+}
+
+const REFUSAL: Record<CompRefusal, MessageKey> = {
+  'no-endpoint': 'comp.sync.refused.noEndpoint',
+  'levels-fyi': 'comp.sync.refused.levelsFyi',
+  'no-actor': 'comp.sync.refused.noActor',
+};
 
 const APIFY_ENV_VAR = 'APIFY_TOKEN';
 
@@ -215,7 +267,7 @@ export async function deleteCompBenchmark(id: number): Promise<boolean> {
 export async function listCompBenchmarks(
   filter: { employerKey?: string; q?: string; source?: string; limit?: number } = {},
 ): Promise<CompBenchmarkItem[]> {
-  const where: Prisma.CompBenchmarkWhereInput = {};
+  const where: Prisma.CompBenchmarkWhereInput = { AND: [await visibleWhere()] };
   if (filter.employerKey) where.employerKey = filter.employerKey;
   if (filter.source) where.source = filter.source;
   if (filter.q && filter.q.trim().length > 0) {
@@ -238,6 +290,7 @@ export async function listCompBenchmarks(
 export async function compCompanies(): Promise<{ employerKey: string; companyName: string; count: number }[]> {
   const rows = await prisma.compBenchmark.groupBy({
     by: ['employerKey'],
+    where: await visibleWhere(),
     _count: true,
     _max: { companyName: true },
     orderBy: { employerKey: 'asc' },
@@ -263,7 +316,7 @@ export async function getCompanyCompSummaries(
   const out = new Map<string, CompanyCompSummary>();
   if (uniqueKeys.length === 0) return out;
   const rows = await prisma.compBenchmark.findMany({
-    where: { employerKey: { in: uniqueKeys } },
+    where: { AND: [{ employerKey: { in: uniqueKeys } }, await visibleWhere()] },
     orderBy: [{ totalCompUsd: 'desc' }, { id: 'desc' }],
   });
   const byKey = new Map<string, CompBenchmarkItem[]>();
@@ -349,11 +402,14 @@ export interface SyncCompResult {
   jobsImported: number;
   providersRun: string[];
   errors: string[];
+  /** What a provider declined to do, worded for the person (no request was made). */
+  refusals: string[];
 }
 
 /**
  * Runs enabled external compensation & job providers (Ratelys Public API and/or
  * Apify REST/MCP) for `companyName`, persists benchmarks and optional open jobs.
+ * Nothing from Levels.fyi is read or kept (`withoutLevelsFyi`).
  */
 export async function syncCompanyCompensation(
   companyName: string,
@@ -370,6 +426,13 @@ export async function syncCompanyCompensation(
   const jobs: Omit<NormalizedJob, 'companyId'>[] = [];
   const providersRun: string[] = [];
   const errors: string[] = [];
+  const refusals: string[] = [];
+  const failed = (err: unknown, fallback: string): void => {
+    if (err instanceof CompProviderError && err.refusal) {
+      const words = t(REFUSAL[err.refusal]);
+      if (!refusals.includes(words)) refusals.push(words);
+    } else errors.push(err instanceof Error ? err.message : fallback);
+  };
 
   if (cfg.ratelysEnabled) {
     providersRun.push('ratelys');
@@ -382,7 +445,7 @@ export async function syncCompanyCompensation(
       benchmarks.push(...res.benchmarks);
       jobs.push(...res.jobs);
     } catch (err) {
-      errors.push(err instanceof Error ? err.message : 'Ratelys sync failed');
+      failed(err, 'Ratelys sync failed');
     }
   }
 
@@ -399,15 +462,19 @@ export async function syncCompanyCompensation(
       benchmarks.push(...res.benchmarks);
       jobs.push(...res.jobs);
     } catch (err) {
-      errors.push(err instanceof Error ? err.message : 'Apify sync failed');
+      failed(err, 'Apify sync failed');
     }
   } else if (cfg.apifyEnabled && !token) {
     errors.push('Apify is enabled, but APIFY_TOKEN is not configured');
   }
 
-  const saved = await saveCompBenchmarks(benchmarks, opts.actor ?? 'user');
+  // A provider may relay Levels.fyi data; it is never stored (its terms, 2(b)(c)).
+  const kept = withoutLevelsFyi({ benchmarks, jobs, skipped: 0 });
+  if (kept.dropped > 0) refusals.push(t('comp.sync.levelsFyiLeftOut', { count: formatNumber(kept.dropped) }));
+  const saved = await saveCompBenchmarks(kept.payload.benchmarks, opts.actor ?? 'user');
+  const keptJobs = kept.payload.jobs;
   const jobsImported =
-    cfg.importJobs && jobs.length > 0 ? await ingestExternalJobs(jobs, targetEmployerKey || undefined) : 0;
+    cfg.importJobs && keptJobs.length > 0 ? await ingestExternalJobs(keptJobs, targetEmployerKey || undefined) : 0;
 
   return {
     companyName: trimmed,
@@ -416,6 +483,7 @@ export async function syncCompanyCompensation(
     jobsImported,
     providersRun,
     errors,
+    refusals,
   };
 }
 

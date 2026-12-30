@@ -16,6 +16,7 @@ import { listResearch, toResearchRecord } from '../../research/store';
 import { getCompanyCompSummaries } from '../../compensation/store';
 import { isExpired } from '../../research/model';
 import { employerKey } from '../../employer';
+import { emitFeatureUsedTelemetry } from '../../telemetry/hooks';
 import { toStringArray } from '../../text-utils';
 import { dayIn } from '../applications-export';
 import { dayOf } from '../today';
@@ -330,6 +331,7 @@ interviewsRoute.post('/interviews/:id/prep', onceGuard((c) => `interview-prep:${
     const draft = await draftInterviewPrep(input, undefined, { jobId: round.jobId });
     if (!draft) return flashRedirect(back, 'err', t('interviews.prep.failed'));
     await savePrep(id, round.jobId, draft, refs);
+    void emitFeatureUsedTelemetry('interview_prep');
     return flashRedirect(back, 'ok', t('interviews.prep.generated'));
   } catch {
     return flashRedirect(back, 'err', t('interviews.prep.failed'));

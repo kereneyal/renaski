@@ -2,14 +2,17 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AMBIGUOUS_NAMES,
+  CITY_LIKE_NAMES,
   COUNTRIES,
   PLACE_ALIASES,
   REGIONS,
   SUBDIVISION_CODES,
+  SUBDIVISION_OWNERS,
   codeOfFlag,
   codesOfFlags,
   countriesOf,
   findCountry,
+  subdivisionNames,
   flagOf,
   groupsOf,
   isCountryCode,
@@ -145,5 +148,27 @@ describe('flags and normalisation', () => {
     assert.equal(normalizePlace('Cluj-Napoca'), 'cluj napoca');
     assert.equal(normalizePlace('New York'), 'new york');
     assert.equal(normalizePlace("St. John's"), 'st johns');
+  });
+});
+
+describe('subdivisions owned by more than one country', () => {
+  it('lists every owner of a code, abbreviating or not', () => {
+    assert.deepEqual(SUBDIVISION_OWNERS.get('WA'), ['US', 'AU']);
+    assert.deepEqual(SUBDIVISION_OWNERS.get('ON'), ['CA']);
+    assert.equal(SUBDIVISION_OWNERS.get('VIC'), undefined, 'Victoria is a city of Canada too: left out');
+    assert.equal(SUBDIVISION_CODES.get('WA'), 'US', 'an Australian code never stands alone');
+  });
+
+  it('spells a subdivision by its code', () => {
+    assert.deepEqual(subdivisionNames('US', 'GA'), ['Georgia']);
+    assert.deepEqual(subdivisionNames('AU', 'WA'), ['Western Australia']);
+    assert.deepEqual(subdivisionNames('AU', 'XX'), []);
+  });
+
+  it('knows the names that are also a city', () => {
+    for (const name of ['new york', 'washington', 'singapore', 'luxembourg', 'mexico']) {
+      assert.ok(CITY_LIKE_NAMES.has(name), name);
+    }
+    for (const name of ['ontario', 'venezuela', 'ohio', 'germany']) assert.ok(!CITY_LIKE_NAMES.has(name), name);
   });
 });

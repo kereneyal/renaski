@@ -2,6 +2,7 @@
 import { readBreakdown } from '../../fit/weighted';
 import { linkedClaimIds } from '../../fit/claim-links';
 import { linkedClaims } from '../../fit/store';
+import { emitFeatureUsedTelemetry } from '../../telemetry/hooks';
 import { Hono } from 'hono';
 import { randomUUID } from 'node:crypto';
 import {
@@ -14,7 +15,7 @@ import { jobSpend, typicalCost } from '../../ai-ledger';
 import { costHintText, jobSpendText } from '../../ai-spend';
 import { spendHint } from '../cost-hint';
 import { latestLetterReviews } from '../../claim-review/store';
-import { getCompanyCompSummary } from '../../compensation/store';
+import { getCompanyCompSummary, hiddenInferredJobs } from '../../compensation/store';
 import { readFindings, reviewedHash } from '../../claim-review/model';
 import type { ClaimReviewView } from '../pages/claim-review-block';
 import { displayZone } from '../display-zone';
@@ -310,7 +311,9 @@ jobsRoute.get('/jobs', async (c) => {
   // "Muted companies" or an unmute. A row that names nobody is never hidden.
   const hiddenKeys = muted === '1' ? [] : await mutedKeys();
   const unmuted = withoutMuted(hiddenKeys);
-  const hide: Prisma.JobWhereInput[] = unmuted ? [unmuted] : [];
+  // Jobs Sync stored while it read Levels.fyi stay stored and out of the list (compensation settings).
+  const inferred = await hiddenInferredJobs();
+  const hide: Prisma.JobWhereInput[] = [...(unmuted ? [unmuted] : []), ...(inferred ? [inferred] : [])];
   if (hide.length > 0) {
     const existing = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
     where.AND = [...existing, ...hide];
@@ -391,8 +394,11 @@ jobsRoute.get('/jobs', async (c) => {
     prisma.job.count({
       where: {
         status: { not: JobStatus.DISMISSED },
-        ...(opportunityViewWhere({ view: 'unreviewed', explicitStatus: false, profileId: null, minFitScore: 0 }) ?? {}),
-        ...(unmuted ?? {}),
+        AND: [
+          opportunityViewWhere({ view: 'unreviewed', explicitStatus: false, profileId: null, minFitScore: 0 }) ?? {},
+          unmuted ?? {},
+          inferred ?? {},
+        ],
       },
     }),
   ]);
@@ -859,6 +865,8 @@ jobsRoute.post('/jobs/:id/status', async (c) => {
     await prisma.$transaction([personsChangeMark(), update]);
   }
   if (sentPack) await markPackSent(id, new Date());
+  if (parsed.data.status === 'SAVED') void emitFeatureUsedTelemetry('job_saved');
+  if (parsed.data.status === 'APPLIED') void emitFeatureUsedTelemetry('job_applied');
   return c.redirect(jobHref(id, formTab(form.tab)), 303);
 });
 

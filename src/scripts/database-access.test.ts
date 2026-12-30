@@ -26,6 +26,7 @@ const GUARDED = new Set([
   'first-run-drill.ts',
   'manual-company-drill.ts',
   'restore-drill.ts',
+  'restore-forward-drill.ts',
   'source-catalog-drill.ts',
 ]);
 

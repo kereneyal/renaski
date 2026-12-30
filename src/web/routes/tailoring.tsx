@@ -14,6 +14,7 @@ import { idParam } from '../params';
 import { shownMatch } from '../job-tabs';
 import { TailoringPage } from '../pages/tailoring';
 import { prepareFeedbackPrompt } from '../../telemetry/feedback';
+import { emitFeatureUsedTelemetry } from '../../telemetry/hooks';
 import { TailoringDraftPage, type DraftResult } from '../pages/tailoring-draft';
 
 // ADR 1032: a job's tailoring workspace — the latest comparison's keyword gaps,
@@ -119,6 +120,7 @@ tailoringRoute.post('/jobs/:id/tailoring/draft', async (c) => {
   const draft = assembleDraft({ selections, skillTerms, gapTerms: ctx.gapTerms, items: ctx.careerItems });
   const result: DraftResult = { draft, selections, skillTerms };
   const offers = groupCandidates(draftCandidates(gapsFor(ctx), ctx.careerItems));
+  void emitFeatureUsedTelemetry('tailoring');
   return c.html(<TailoringDraftPage job={ctx.job} matchId={ctx.matchId} offers={offers} skillTerms={backedTerms(gapsFor(ctx), ctx.careerItems)} result={result} />);
 });
 
@@ -130,6 +132,7 @@ tailoringRoute.post('/jobs/:id/tailoring/draft.md', async (c) => {
   const { selections, skillTerms } = await readSelection(c);
   const draft = assembleDraft({ selections, skillTerms, gapTerms: ctx.gapTerms, items: ctx.careerItems });
   const body = draftMarkdown(draft, { title: ctx.job.title, company: ctx.job.company });
+  void emitFeatureUsedTelemetry('pack_export');
   return c.body(body, 200, {
     'content-type': 'text/markdown; charset=utf-8',
     'content-disposition': `attachment; filename="tailoring-draft-${id}.md"`,

@@ -422,7 +422,10 @@ welcomeRoute.post('/welcome/resume/save', resumeUploadLimit(PROFILE_STEP), async
     return flashRedirect(PROFILE_STEP, 'err', t('welcome.flash.pickResume'));
   }
   const upload = await readResumeUpload(form);
-  if ('error' in upload) return flashRedirect(PROFILE_STEP, 'err', upload.error);
+  if ('error' in upload) {
+    void emitOnboardingTelemetry('onboarding.recoverable_error', { step: 'profile', error_code: 'fetch_parse' }, 'first_use');
+    return flashRedirect(PROFILE_STEP, 'err', upload.error);
+  }
   await createResume({ name: nameFromFilename(upload.sourceFilename), ...upload });
   return flashRedirect(PROFILE_STEP, 'ok', t('qs.resume.savedLocally'));
 });
@@ -433,7 +436,10 @@ welcomeRoute.post('/welcome/resume', resumeUploadLimit(PROFILE_STEP), onceGuard(
   let resume: ResumeSummary | null = null;
   if (form.file instanceof File && form.file.size > 0) {
     const upload = await readResumeUpload(form);
-    if ('error' in upload) return flashRedirect(PROFILE_STEP, 'err', upload.error);
+    if ('error' in upload) {
+    void emitOnboardingTelemetry('onboarding.recoverable_error', { step: 'profile', error_code: 'fetch_parse' }, 'first_use');
+    return flashRedirect(PROFILE_STEP, 'err', upload.error);
+  }
     resume = await createResume({ name: nameFromFilename(upload.sourceFilename), ...upload });
   } else {
     const id = idParam(form.resumeId);

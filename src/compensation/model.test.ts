@@ -17,8 +17,13 @@ import {
   parseExternalRecords,
   parseExternalCompText,
   extractObjectList,
-  resolveCompanySlugCandidates,
   parseLevelsMarkdown,
+  namesLevelsFyi,
+  isLevelsFyiRow,
+  withoutLevelsFyi,
+  inferredLevelsFyiRows,
+  inferredLevelsFyiJobs,
+  LEVELS_FYI_SYNC_ENDED,
   percentile,
   summarizeCompanyComp,
   compareOfferToMarket,
@@ -33,12 +38,16 @@ describe('compensation model & normalization', () => {
     assert.equal(cfg.ratelysUrl, DEFAULT_RATELYS_URL);
     assert.equal(cfg.ratelysEnabled, true);
     assert.equal(cfg.apifyEnabled, false);
+    assert.equal(cfg.hideLevelsFyi, true);
+    assert.equal(parseCompSyncConfig({ hideLevelsFyi: false }).hideLevelsFyi, false);
+    assert.equal(cfg.hideInferredLevelsFyi, true);
+    assert.equal(parseCompSyncConfig({ hideInferredLevelsFyi: false }).hideInferredLevelsFyi, false);
 
     const parsed = parseCompSyncConfig({
       autoSync: true,
       apifyEnabled: true,
       apifyMode: 'mcp',
-      apifyActor: 'parseforge/levels-fyi-scraper',
+      apifyActor: 'example/comp-actor',
       maxItemsPerSync: 50,
     });
     assert.equal(parsed.autoSync, true);
@@ -46,9 +55,12 @@ describe('compensation model & normalization', () => {
     assert.equal(parsed.maxItemsPerSync, 50);
     assert.ok(CompSyncConfigSchema.safeParse(parsed).success);
 
-    const snippet = mcpConfigSnippet('parseforge/levels-fyi-scraper');
-    assert.ok(snippet.includes('parseforge/levels-fyi-scraper'));
-    assert.ok(snippet.includes('APIFY_TOKEN'));
+    assert.equal(parsed.apifyActor, 'example/comp-actor');
+    const snippet = mcpConfigSnippet('example/comp-actor');
+    assert.ok(snippet?.includes('example/comp-actor'));
+    assert.ok(snippet?.includes('APIFY_TOKEN'));
+    assert.equal(mcpConfigSnippet(''), null);
+    assert.equal(mcpConfigSnippet('parseforge/levels-fyi-scraper'), null);
   });
 
   it('parses money values and prepares compensation benchmarks with deduplication keys', () => {
@@ -205,11 +217,7 @@ describe('compensation model & normalization', () => {
     assert.equal(cmp.cashVsMedianBasePct, 10);
   });
 
-  it('resolves fuzzy company slugs and parses Levels.fyi markdown tables', () => {
-    const reskify = resolveCompanySlugCandidates('reskify');
-    assert.equal(reskify[0]!.slug, 'riskified');
-    assert.equal(reskify[0]!.canonicalName, 'Riskified');
-
+  it('parses Levels.fyi markdown tables the person imports', () => {
     const md = [
       '# Levels.fyi – Riskified Software Engineer Salaries',
       '### Compensation Components',
@@ -240,5 +248,53 @@ describe('compensation model & normalization', () => {
     assert.equal(parsed[1]!.stockAnnual, 12000);
     assert.equal(parsed[1]!.bonusAnnual, 10000);
     assert.equal(parsed[1]!.totalComp, 174000);
+  });
+
+  it('names Levels.fyi in an actor, an address or a name', () => {
+    for (const text of ['parseforge/levels-fyi-scraper', 'https://mcp.levels.fyi/', 'https://www.levels.fyi/companies/x', 'Levels.fyi', 'levelsfyi']) {
+      assert.equal(namesLevelsFyi(text), true, text);
+    }
+    for (const text of ['example/comp-actor', 'https://api.ratelys.com/v1', 'Senior levels', null, '']) {
+      assert.equal(namesLevelsFyi(text), false, String(text));
+    }
+  });
+
+  it('a stored Levels.fyi actor or endpoint reads as none', () => {
+    const cfg = parseCompSyncConfig({ apifyActor: 'parseforge/levels-fyi-scraper', ratelysUrl: 'https://mcp.levels.fyi/' });
+    assert.equal(cfg.apifyActor, '');
+    assert.equal(cfg.ratelysUrl, DEFAULT_RATELYS_URL);
+  });
+
+  it('leaves out what a provider relays from Levels.fyi, and keeps the rest', () => {
+    const relayed = parseExternalRecords(
+      [
+        { company: 'Stripe', title: 'Engineer', baseSalary: 200000, source: 'levels.fyi' },
+        { company: 'Stripe', title: 'Engineer', baseSalary: 210000, url: 'https://www.levels.fyi/companies/stripe/salaries' },
+        { company: 'Stripe', title: 'Engineer', baseSalary: 190000, source: 'glassdoor' },
+      ],
+      { defaultCompany: 'Stripe', defaultSource: 'apify' },
+    );
+    const kept = withoutLevelsFyi(relayed);
+    assert.equal(kept.payload.benchmarks.length, 1);
+    assert.equal(kept.payload.benchmarks[0]!.source, 'glassdoor');
+    assert.equal(kept.dropped, relayed.benchmarks.length + relayed.jobs.length - 1);
+  });
+
+  it('a stored row is Levels.fyi by its label or its address, and only then', () => {
+    assert.equal(isLevelsFyiRow({ source: 'levels_fyi', sourceUrl: null }), true);
+    assert.equal(isLevelsFyiRow({ source: 'linkedin', sourceUrl: 'https://www.levels.fyi/companies/x/salaries' }), true);
+    assert.equal(isLevelsFyiRow({ source: 'linkedin', sourceUrl: 'https://www.linkedin.com/jobs/view/1' }), false);
+    assert.equal(isLevelsFyiRow({ source: 'manual', sourceUrl: null }), false);
+  });
+});
+
+describe('what Sync saved while it read Levels.fyi (an inference)', () => {
+  it('names LinkedIn-labelled rows and comp-sync jobs from before the cut-off, nothing else', () => {
+    assert.equal(LEVELS_FYI_SYNC_ENDED.toISOString(), '2026-12-31T00:00:00.000Z');
+    assert.deepEqual(inferredLevelsFyiRows(), { source: 'linkedin', createdAt: { lt: LEVELS_FYI_SYNC_ENDED } });
+    assert.deepEqual(inferredLevelsFyiJobs(), {
+      company: { atsType: 'IMPORT', atsToken: 'comp-sync' },
+      fetchedAt: { lt: LEVELS_FYI_SYNC_ENDED },
+    });
   });
 });

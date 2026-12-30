@@ -46,6 +46,12 @@ for the app and its database. It never ends a process by force. If something
 still runs from Renaski's folder, Setup names it and asks you to close Renaski,
 or to sign out of Windows and back in, then choose Retry.
 
+Setup is a 32-bit program; the check runs 64-bit PowerShell, because the
+32-bit one cannot read where a 64-bit Renaski runs from, and when Windows does
+not answer it says so and changes nothing (#314). The uninstaller of 2.64.1
+and earlier still has the blind check: close Renaski yourself before you
+update from it or uninstall it.
+
 ## How secrets are kept
 
 A random 256-bit key, protected by Windows (DPAPI, through Electron's

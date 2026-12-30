@@ -317,9 +317,12 @@ function factItem(line: string): DraftItem | null {
   return { kind: 'context', text: clip(line), evidenceLevel: 'gap', employer: null, role: null, startDate: null, endDate: null, context: null, metrics: [], skills: [], sourceQuote: clip(line) };
 }
 
-/** The normalised text that makes two items the same fact; keeps the first seen. */
+/**
+ * The normalised text that makes two items the same fact; keeps the first seen. Letters, marks and digits
+ * of every script count (#213): an a–z-only key read two different Hebrew items as one and dropped the second.
+ */
 function dedupeKey(item: DraftItem): string {
-  return `${item.kind}:${item.text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
+  return `${item.kind}:${item.text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()}`;
 }
 
 function dedupeItems(items: readonly DraftItem[]): DraftItem[] {

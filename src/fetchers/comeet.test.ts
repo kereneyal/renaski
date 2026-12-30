@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { comeetJob, comeetSkipped, isComeetRow } from './comeet';
-import { mapComeetPositionToCandidate } from '../discover/comeet';
+import { comeetLocationText, comeetWorkplace, mapComeetPositionToCandidate } from '../discover/comeet';
+import { parseLocation } from '../location';
+import { onsiteAtResidence } from '../jobs/verdict-merge';
 
 const TOKEN = 'B3.006::3B6128EB2219FA019FA19FAB222166B22';
 
@@ -56,4 +58,41 @@ test('a position with no date takes the read time and says it is undated', () =>
   const job = comeetJob(c, at);
   assert.equal(job.postedAt.getTime(), at.getTime());
   assert.equal(job.undated, true);
+});
+
+test('job 458: a Hybrid position Comeet also marks is_remote is stored Hybrid, in its country once', () => {
+  // The shape Alice's board answered on 2026-12-30 (uid and address left out).
+  const c = mapComeetPositionToCandidate(
+    {
+      uid: 'C1.D2',
+      name: 'Director of Product',
+      workplace_type: 'Hybrid',
+      location: { name: 'Ramat Gan, IL', city: 'Ramat Gan', country: 'IL', state: 'Tel Aviv District', is_remote: true },
+      url_active_page: 'https://x.example/jobs/C1.D2',
+    },
+    { companyId: 7, companyName: 'Example', boardToken: TOKEN },
+  );
+  assert.ok(c);
+  assert.equal(c.workplace, 'HYBRID');
+  const job = comeetJob(c, new Date('2026-12-30T05:45:00Z'));
+  assert.equal(job.location, 'Ramat Gan, IL');
+  assert.equal(job.locationHints?.workplace, 'HYBRID');
+  const place = parseLocation(job.location, job.locationHints);
+  assert.equal(place.workplace, 'HYBRID');
+  assert.deepEqual(place.countries, ['IL']);
+  // With the arrangement right, the model's "wrong country" for a search that
+  // lives in, hunts in and accepts hybrid in Israel is overruled by code.
+  const profile = { countries: ['IL'], regions: [], workplace: ['REMOTE', 'HYBRID', 'ONSITE'], residence: 'IL' };
+  const flags = { red_flags: ['onsite-required-wrong-country', 'domain-mismatch', 'no-salary-listed'] };
+  assert.equal(onsiteAtResidence(place, profile as never, flags), true);
+  assert.equal(onsiteAtResidence({ ...place, workplace: 'REMOTE' }, profile as never, flags), false);
+
+  assert.equal(comeetWorkplace('Remote', true, 'Tel Aviv'), 'REMOTE');
+  assert.equal(comeetWorkplace('On-site', false, 'Tel Aviv'), 'ONSITE');
+  assert.equal(comeetWorkplace(null, true, 'Tel Aviv'), 'REMOTE');
+  assert.equal(comeetWorkplace(undefined, null, 'Remote, Israel'), 'REMOTE');
+  assert.equal(comeetWorkplace('', false, 'Tel Aviv'), 'UNKNOWN');
+  assert.equal(comeetLocationText(['TLV', 'Tel Aviv-Yafo', 'IL']), 'TLV, Tel Aviv-Yafo, IL');
+  assert.equal(comeetLocationText(['Israel', 'Israel']), 'Israel');
+  assert.equal(comeetLocationText(['London, UK']), 'London, UK');
 });

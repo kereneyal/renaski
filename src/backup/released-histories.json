@@ -1,0 +1,1296 @@
+{
+  "about": "The migrations each released version carried, by the newest one: how a backup made before its header listed them (2.64.x and earlier) is matched to its history (ADR 1082). Read from the private repository at each release commit; never edited by hand.",
+  "histories": {
+    "20261203150000_assisted_apply_foundation": {
+      "releases": [
+        "2.63.12"
+      ],
+      "migrations": [
+        {
+          "name": "20260427043433_baseline_phase2",
+          "checksum": "743b0220328b0c568b49d20b651cd4aa623040e7d350571ed43d5de3c5977405"
+        },
+        {
+          "name": "20260427043733_add_aggregator_ats",
+          "checksum": "5a107a90f8b608c644135b345ae854ee1800c51bea29dc617e64a0601046001b"
+        },
+        {
+          "name": "20260427044216_add_classifier_mode",
+          "checksum": "da0a831059d0154db554140cf6c79772da498211a7b2c68c5f6dda4288d3bdee"
+        },
+        {
+          "name": "20260427045438_add_application_tracking",
+          "checksum": "fddd5a6d0fed40b6b84e56d836b2e7fbc3b5545c7ce6a0d695c420c7f94e8cbb"
+        },
+        {
+          "name": "20260427050442_add_hn_parser",
+          "checksum": "e3b54d820a08672e71a36bcbab637304b84e380a955a174d2105de52abd330fe"
+        },
+        {
+          "name": "20260427163739_add_disabled_sources",
+          "checksum": "fbd2ad95a6e2b67513c470b65316fb5f8aac3ae91a7d3572f60e020403388038"
+        },
+        {
+          "name": "20260427164226_add_discovery",
+          "checksum": "6f4eceb5f8a96202d7a0bff05b9889a47d9ae7a70c154f2a04fe667da4694c3d"
+        },
+        {
+          "name": "20260427174126_add_role_types",
+          "checksum": "4a8d647fc0d89951af56e14124020f315129a538b866eb0ffaaf590bc5bdfe45"
+        },
+        {
+          "name": "20260427175125_add_workable_smartrecruiters",
+          "checksum": "85ba6143c7ff0cee0777bf2bfc47c0bb09e6e2b044183c29c64c6c07ee160271"
+        },
+        {
+          "name": "20260427175829_add_wwr_golangprojects",
+          "checksum": "ef0d6eb451e31c883de53827b141eb0f9245d283d2161bbae2e9b75990da03fe"
+        },
+        {
+          "name": "20260427193140_add_priority_rules",
+          "checksum": "cd648e7af56958a346aee83570228f3c85fcefb1cfda9660bef514ab04a89ecb"
+        },
+        {
+          "name": "20260429203142_add_jobicy",
+          "checksum": "f7e5863f7d96a5a8e605a171481723bddd0afa183b1ef22b1093cc514f095ebb"
+        },
+        {
+          "name": "20260429220551_add_hn_jobs",
+          "checksum": "5e796fb17eb9519c14ec98301ec2f045b4bd6c41b24993893a70f638083b0424"
+        },
+        {
+          "name": "20260827111637_add_workingnomads_himalayas",
+          "checksum": "8f526e356ef91d20fedd06b261b82c2b5d4d4c08b2a8237b9e006f9788f9c733"
+        },
+        {
+          "name": "20260827122249_add_fetching_enabled",
+          "checksum": "5a7f4fdfabde4c32a028814a286eae88f3b9bdb339c3f201aaf46bb7ff9fabac"
+        },
+        {
+          "name": "20260828001131_add_resumes",
+          "checksum": "f3aa7b4b4009cc9e7d6169c2e65888e19d3937af5e300d82abbb4160b72ae36a"
+        },
+        {
+          "name": "20260828005706_add_manual_jobs_verification",
+          "checksum": "5fce5c53fc9046c3727f23e20573400bf85e391ccddcf7ad235286e74508de53"
+        },
+        {
+          "name": "20260828143057_add_match_snapshot",
+          "checksum": "8b15cfe1140e4424d970266dfb86cb33b0f96dafd7a825bce4840dd5bdd19ebd"
+        },
+        {
+          "name": "20260828204953_add_resume_hidden",
+          "checksum": "a45585dbe061e004e4908c79d905d1c9f885776cf31b5ff23ae672840f73d93d"
+        },
+        {
+          "name": "20260828230000_add_match_breakdown_and_candidate_facts",
+          "checksum": "dad49e5e1f451c7543005a4e2d2d317c7704953e6b7b7df389aaa48e5c4e6e10"
+        },
+        {
+          "name": "20260829031500_add_match_cautions",
+          "checksum": "1e298abc782d18fef86731bc62579e1122b6379204abf1464e9d6a2160b6d839"
+        },
+        {
+          "name": "20260829213000_add_ai_engine",
+          "checksum": "a8802e85d6107e7948851ee02a1d4943413c7c8ccd8cf2ac568c9b82f4ac868b"
+        },
+        {
+          "name": "20260830120000_add_ai_engine_chain",
+          "checksum": "6251b680f16fb7a8c7f91445b6b38e67967a8de688c525cb2479e20c7fb1f547"
+        },
+        {
+          "name": "20260830160000_add_ai_usage",
+          "checksum": "e99dbc7c14adc51c1873b1da9cefc82d014af429c1e69551dad9d43f9688607c"
+        },
+        {
+          "name": "20260831120000_add_resume_primary_skills",
+          "checksum": "928406f9a8914b37cff3d40e5263992a7e42fb03e890e5fc67991e3a0e8c7ac5"
+        },
+        {
+          "name": "20260831130000_add_job_liveness",
+          "checksum": "eb8429d966cd47f4109c0fa1071cb378e292e327a8c33817a5b2bd2689668ac4"
+        },
+        {
+          "name": "20260831150000_add_recruitee",
+          "checksum": "850401e6732e6194b047de79e6b843d9c57b1731085d10c10904aa98abfb31f5"
+        },
+        {
+          "name": "20260831151000_add_breezy",
+          "checksum": "5fe8e45c5fe1999ce56507877f2d2efb1c335e46149e411f1b1536597f43a835"
+        },
+        {
+          "name": "20260831152000_add_bamboohr",
+          "checksum": "eb0ebc2544bc102e68bb08e5605adaddf46640dd2c98d480336c192315d7188c"
+        },
+        {
+          "name": "20260831153000_add_pinpoint",
+          "checksum": "9e21b95c8e26a45ed0a1278432527c529d9541bc2bb99957d87d957b55224fea"
+        },
+        {
+          "name": "20260831154000_add_rippling",
+          "checksum": "26b5c21f0d9dc67358c21f1ac002894ef50c64132a1c8087cf7f97251a43f84f"
+        },
+        {
+          "name": "20260831155000_add_fourdayweek",
+          "checksum": "e6fb1447100c85787d03bc96d16be5f92613d31cddafba5e8800d324da276ea4"
+        },
+        {
+          "name": "20260831160000_add_simhash_dedup",
+          "checksum": "cd620ac219fb64e1930e3aad19e5a1d035067f9461d64db89939a6ef78791144"
+        },
+        {
+          "name": "20260831170000_add_source_health",
+          "checksum": "4d546659fe47cb28d0846ad6640c4b154e3110a2129605b46b3e11a84f556ccb"
+        },
+        {
+          "name": "20260831180000_add_cover_letter",
+          "checksum": "78031ed5bd6ce03952e5b3f90feb2e743363598c3939d5ea72bdae20a1d9a477"
+        },
+        {
+          "name": "20260831190000_add_cover_angles",
+          "checksum": "4eeeaa56c1b7970ad26d171b43e139051bb307fd229616cdb90dc7a3a9fc542f"
+        },
+        {
+          "name": "20260901040000_add_stage_events",
+          "checksum": "b930670b993f827845ac91753cef155c36209d2390494e4a1f5f3a6073f97083"
+        },
+        {
+          "name": "20260901130000_add_pipeline_stages",
+          "checksum": "121f9c927cccd706db589b24df6531c389c67b6d19c4ddbab0f52a139decfc8a"
+        },
+        {
+          "name": "20260901175000_normalize_table_names",
+          "checksum": "acc7100c9b89034721d3662d8b0f7be7c7e17786334e5156e71175d9b56ebdf4"
+        },
+        {
+          "name": "20260901190000_rename_sequences",
+          "checksum": "179b4254eba5bf79c3b55f3abb7e55f149c2c8197000063ba1ce1b0b9d260b25"
+        },
+        {
+          "name": "20260901220000_add_setup_completed_at",
+          "checksum": "36bdea02079c0ff9e6efd4ca1fec976e4d560a7de08d33ae4abec94f0a42b072"
+        },
+        {
+          "name": "20260902090000_add_ai_keys",
+          "checksum": "7f0e54b4c11bd788dd9a75c9d37dd1f27148dc31224dcf420c0cc2252782c1fa"
+        },
+        {
+          "name": "20260902120000_add_profile_resume",
+          "checksum": "3b7b400a53229cf971bb661ea167d58decf113c9bfee06e7c101a6a3219cdc61"
+        },
+        {
+          "name": "20260902140000_add_job_score_and_active_profiles",
+          "checksum": "e67c625ef9d5bc32dc9e551f0d601097be91c914af358244afda2c02fd51048f"
+        },
+        {
+          "name": "20260902160000_add_applied_resume",
+          "checksum": "50abf06b3c82c07947039f7bbd4b90840a9b0ad76bb06723fad96fd78f8829d1"
+        },
+        {
+          "name": "20260902180000_add_resume_review",
+          "checksum": "bcb4342965bf5ebacc1efb1f5ce8f9629133946fa47930398bb0ea33938423d4"
+        },
+        {
+          "name": "20260902200000_add_resume_answers",
+          "checksum": "5f4795423a3ab532b8e81ad55990c9baf9ba0b82dde9a0732d77b1fc67973600"
+        },
+        {
+          "name": "20260903120000_add_job_location_fields",
+          "checksum": "60ba3ed520391d776a06e02044a07c2f0a6f0d78fe307007eff07312853c43f6"
+        },
+        {
+          "name": "20260903170000_add_profile_countries",
+          "checksum": "ef78f3be7645c39b17fe7c2364454411b6f42182ca48461db62b9b71050932d8"
+        },
+        {
+          "name": "20260903190000_add_dou",
+          "checksum": "f936c186bd9c661a7169cef97229594b86b227c00f4908c6fbced0340c607089"
+        },
+        {
+          "name": "20260903200000_add_djinni",
+          "checksum": "1842ff17802a260e88e8612d3c205ce912e628945712b970862712e8cc991087"
+        },
+        {
+          "name": "20260903210000_add_solidjobs",
+          "checksum": "bd1e436dbd454522a6739360862c18d3c523662259713ca056220f79369b1a25"
+        },
+        {
+          "name": "20260903220000_add_devitjobs",
+          "checksum": "60a82ddd39312383cd1c12ba25ca87c88065dcb05e0f62d3f1036c6ff79c81d0"
+        },
+        {
+          "name": "20260903230000_add_landingjobs",
+          "checksum": "b32f5346e1dcf075c091727ee62259cbd8c6baa2d7cef88729f5e13fd7995bb6"
+        },
+        {
+          "name": "20260903233000_add_jobtech",
+          "checksum": "72eef6cd61a657249111c2e124240bfc85397a8f7f2743718e859cbbadb288e4"
+        },
+        {
+          "name": "20260903234500_add_personio",
+          "checksum": "2c287205764c337654c0dd50d3d39285ce2a125ed4326d24d913069e3f16904c"
+        },
+        {
+          "name": "20260903235500_add_teamtailor",
+          "checksum": "34cbbf560027c5812b08fff695536b4ae9d05d889d4334931d4c88bd3def7dcf"
+        },
+        {
+          "name": "20260904000000_add_profile_eligibility",
+          "checksum": "0e76f93442ddb74ca05cf5506236d98a35a7cd15b587f9a45a7ccad39af629fe"
+        },
+        {
+          "name": "20260904010000_add_salary_currency",
+          "checksum": "f213d4a4037cb7a3e9becaeb06c744937583fe83a119d8de14766c1ee6d6e070"
+        },
+        {
+          "name": "20260904020000_add_source_keys",
+          "checksum": "149b6eb32d69f7360398e2d23f5bb29e605d460d254ac3d737f27accc8f6d586"
+        },
+        {
+          "name": "20260904030000_add_adzuna",
+          "checksum": "d018e4c2823ffe90f6751d07322c73bf6fbaeff4685fa1b918728079f0bba040"
+        },
+        {
+          "name": "20260904040000_add_france_travail",
+          "checksum": "ebb119705a446d8017c3714a119f3d467277c34f47f9ba9d908e034f01149064"
+        },
+        {
+          "name": "20260904050000_add_instance_id",
+          "checksum": "00da2061720130a5d278b093bea5c8168a33b51f9721720c770946a73aa52d4e"
+        },
+        {
+          "name": "20260904060000_add_schedule",
+          "checksum": "cff73cb3aa2333aa64c1c6d687928731202da4fddb675c87f6bab27ef5a8afe2"
+        },
+        {
+          "name": "20260904070000_add_company_watchlist",
+          "checksum": "b7dc5ec6bac1225658b7d196f1ecb5e8b7afe099f52e238048633a97ae0defab"
+        },
+        {
+          "name": "20260904080000_add_change_watch",
+          "checksum": "27fbc8ba8407e022c2a5afb59465e6fc1b340b8d47c3894f8a1dc8e6e70e525d"
+        },
+        {
+          "name": "20260904090000_add_resume_structure",
+          "checksum": "44da45de89fed4fcb97af544ff3f8285b3a217a96e4336423b67bc356a01222b"
+        },
+        {
+          "name": "20260905160000_notification_targets",
+          "checksum": "58e57bd22ab1d6f598e468e5374fe404f37eafe90e311fd94648993c9e629b5f"
+        },
+        {
+          "name": "20260905210000_posting_refresh",
+          "checksum": "b645fa33fe76f0f43d86f099936d99d377d64a6222ffbbc876c07c3889c3ffc1"
+        },
+        {
+          "name": "20260906120000_posting_brief",
+          "checksum": "5e1f1cb125cf9433c6d9386b70880b71c9afa50cc163ab59a38de8ca0a087240"
+        },
+        {
+          "name": "20260908183000_resume_industries",
+          "checksum": "9ebc5314d96bb85ad1a0589bd5871fe3f4e5d4c44ec4f530b515384aa336f21c"
+        },
+        {
+          "name": "20260909090000_screening",
+          "checksum": "323ee75c2229d923f0c87488e55bb789090081985c768183b55126f4a03f9542"
+        },
+        {
+          "name": "20260909120000_screening_versions_and_adjustment",
+          "checksum": "cddd1d88e03bb5d691c282d68fac33c100f2f84bcd6128f12a047e947bb608fc"
+        },
+        {
+          "name": "20260909150000_screening_posting_text",
+          "checksum": "6a3fe961b455c79fd09e0d9065964571257f73924b7c4e45f64d0de5c7e843df"
+        },
+        {
+          "name": "20260909180000_screening_comparison",
+          "checksum": "77791ee5d635b79508ce6329bcae7c6ea1d7ff43ab9261a55cfd7095684f3834"
+        },
+        {
+          "name": "20260910130000_fk_indexes_and_unique_destinations",
+          "checksum": "1548210a0bcc88c9cd4db530e70ee15fda154df88aee245011438657b4a48434"
+        },
+        {
+          "name": "20260913170000_match_resume_name",
+          "checksum": "336adbc53fa6b01c9e97fd28796f2e3a48d026da5481c9f1c10c04f822855ea6"
+        },
+        {
+          "name": "20260920120000_posting_brief_unique",
+          "checksum": "d115698f25301c9cc85d9807a642ca366a8cbfc10ecd432d37bfd774fa8737d1"
+        },
+        {
+          "name": "20260925120000_page_change_pending",
+          "checksum": "2cdda5bb93b0ba031f25a4d6cc31dac59952458e807089814a65fa8a5e90ffd3"
+        },
+        {
+          "name": "20260928120000_funnel_day",
+          "checksum": "01bdedec1acc1e4fd26ed5a360eb8b49011a658163b09396b7ca5bc3df9bc19a"
+        },
+        {
+          "name": "20260928160000_ai_call",
+          "checksum": "3b6441843fcde649fa4f70d09933b6e36ffeabcc34b95cd8e8d86cd34d63d716"
+        },
+        {
+          "name": "20260928180000_update_check",
+          "checksum": "30a5a8f9596a9569c5f85cfd0799f2e3f1f23212c30d80b5dcd3973c3c6faad7"
+        },
+        {
+          "name": "20260928200000_company_mute",
+          "checksum": "96e2f56635edae9f36f22fed545de0dc6fd96158386d9e64c72a33a9da46b093"
+        },
+        {
+          "name": "20260928210000_browser_page",
+          "checksum": "def2b7c44908ebfc1760883a7b10b227db9fa31693771f42d8f770998375927c"
+        },
+        {
+          "name": "20260928220000_crawl_delay",
+          "checksum": "9d959569d5932cd93d67cdb4dc05cdc7382959aaa5e887ce285cba32af9cac7c"
+        },
+        {
+          "name": "20260928230000_company_validator",
+          "checksum": "8439446ee3d2180a4319fa3f7070f7800ed44a5f10898d18e251a378906d2c88"
+        },
+        {
+          "name": "20260929000000_openai_base_url",
+          "checksum": "a07a9b848f3406e1207eaa86b334cba25faf8eeb73e4538ca34378d5b41db14c"
+        },
+        {
+          "name": "20260929010000_local_api",
+          "checksum": "6594795cbdd102704e6a9dd2d1eae333502467b877ce204e57d15f119cf85891"
+        },
+        {
+          "name": "20260929020000_applicant_letter",
+          "checksum": "1c9011a0766ab00dfc15f5b24260552dc598e92b4d6da23611af6d7d205d52a7"
+        },
+        {
+          "name": "20261005000000_app_settings_locale",
+          "checksum": "301758791da6aee3d0746d6d54edc8a64a548fc91f2d2d0bf76e6cb5d48e6f32"
+        },
+        {
+          "name": "20261005000000_application_pack",
+          "checksum": "2de710e562d54504a895220ba896696734167ee76364fbdb2ea95e99fa4841d5"
+        },
+        {
+          "name": "20261005100000_import_source",
+          "checksum": "a3b7f1aa415b595b41bd2d4db5b2743b4d3ec1a61e0b8676a051803e77aa9a17"
+        },
+        {
+          "name": "20261005110000_folder_source",
+          "checksum": "717722c60f39dfb8e972cd6c73646583506b27b04fdcca3c31517e5a78736723"
+        },
+        {
+          "name": "20261006100000_job_source_file",
+          "checksum": "0c2da88316b4326e1b19f5214ae2e4f9bba0dc209de657a07c74f997fd3c561e"
+        },
+        {
+          "name": "20261010100000_source_file_rows_read",
+          "checksum": "fb150efab45abba716fe119a018c37e55d4fe45b6d6c2cbd807e263ee576fd31"
+        },
+        {
+          "name": "20261010110000_saved_posting_reread",
+          "checksum": "a6727408d12665fb9585619f02b162fc7c484de454e1006d446d2046116e37bd"
+        },
+        {
+          "name": "20261010120000_pack_failed_told",
+          "checksum": "39958150a4d5a4bf1000768515b6e9b54335894f5ae7f49a5a887016edd7646c"
+        },
+        {
+          "name": "20261011100000_folder_json_misfits_rejudged",
+          "checksum": "3483ff34c1b2eb6969d7d5305480dc367157148ef5e4b8c3383f53c181bb6d97"
+        },
+        {
+          "name": "20261011160000_folder_short_pdfs_rejudged",
+          "checksum": "80dca17606dea0c6f1e32200fa40372014aeb87a1a62c28036bd0ce5bddca854"
+        },
+        {
+          "name": "20261012100000_pack_switched_on_at",
+          "checksum": "15ed10fdfde7748dcfde4ef9d3daac9e5c23971e22083b9d825a6b69afd40186"
+        },
+        {
+          "name": "20261018100000_wwr_titles_without_company",
+          "checksum": "0391b67e6c3642d617c8b5cd7686f7b6ac6112b5a68ae25266e2c24c0a55f733"
+        },
+        {
+          "name": "20261018100500_source_file_gone",
+          "checksum": "5dfbfdb7a4a8f696c94116ca5a5a85de5ba65c3e671f98bbdb971d2ee5218f3d"
+        },
+        {
+          "name": "20261018110000_source_file_rules",
+          "checksum": "6e8cf1f78bfc21a8683c3a1fe56ed4e82ddd521d97dc0523c19838e344dbc914"
+        },
+        {
+          "name": "20261018143700_ai_call_pack",
+          "checksum": "ff5ce6552832b551027bb68d3663443b778f3c1f0a67a280decbb833a2c1deaa"
+        },
+        {
+          "name": "20261018143800_app_settings_dashboard_url",
+          "checksum": "cd35263b5cd5f1813a919b60066c5e9f7b12ee7841fbbeaa2c501f1c864cd74a"
+        },
+        {
+          "name": "20261018145800_job_posted_at_known",
+          "checksum": "542ccb2a51fee5831a81b39683dd90391ef91214a256abf5097904b6ca84785c"
+        },
+        {
+          "name": "20261018145900_dismissed_posting",
+          "checksum": "6f72ad835893663e560f0c1e7df9584bda74ad736b16a3780a02cfd305470cdf"
+        },
+        {
+          "name": "20261018152300_engine_trial",
+          "checksum": "f07e30ff63a7277aee82aab21e1e81e7b53f48aca80160712e7f6cb5d1d0a195"
+        },
+        {
+          "name": "20261019142217_company_last_fetched_at",
+          "checksum": "b3f95973ed2aba891683a853b23b26b6f0a6f5420a5a500c9e486e38d4fbb65b"
+        },
+        {
+          "name": "20261019143127_engine_trial_same_model",
+          "checksum": "4ffdd164c2d97fcb96e41d22330160f8224428f26311925374982eea53711f8b"
+        },
+        {
+          "name": "20261019143717_cover_letter_addressee",
+          "checksum": "8c2ab8b15a868193b90b9190cac10f853b031e899eaa4f6a8e231f52e0e257da"
+        },
+        {
+          "name": "20261019143719_resume_upload_file",
+          "checksum": "7aba82de8dbf99f56a86182e68a7739a97e2556a9ad5218ac63afdf55e8ec04b"
+        },
+        {
+          "name": "20261022080000_event_and_approval",
+          "checksum": "fed4f5574a13c345135923403b46606489ec81cfe7b795f5362ad90b79322c93"
+        },
+        {
+          "name": "20261022090000_claim_store",
+          "checksum": "0b0a34317eb8364d7be2d79040c76b78635ed3277a8080f697fe527fc1193fb1"
+        },
+        {
+          "name": "20261022120000_profile_preferences",
+          "checksum": "69dfdb1afcefbc4b779a170dbbdebaaa277173dfcf44b974de1f7cd892735370"
+        },
+        {
+          "name": "20261022130000_task",
+          "checksum": "1d2221b2180236cda26c93e0ff2012777a24bd08a4fc248a8847d11bec005ae9"
+        },
+        {
+          "name": "20261022140000_fit_weights",
+          "checksum": "565a3af80aacc48f1d5871fb9a36c5b8441b3464e633a2394c1089f94809cd8f"
+        },
+        {
+          "name": "20261022150000_answers",
+          "checksum": "ceaa6d9caf0245e4017563fb7ead2a92e597fac2c3d0e92e778c2c7eb673535b"
+        },
+        {
+          "name": "20261022160000_research_facts",
+          "checksum": "05406e7b9c66fa481fb7c6d84edc5b8c61e650b5eaa74390c4574c1af762aea2"
+        },
+        {
+          "name": "20261022170000_contacts",
+          "checksum": "bb30bd80bb15e3da25526d5078bb5cc4e752f438c4017416c6c3b840b994e3fd"
+        },
+        {
+          "name": "20261022180000_interviews_offers",
+          "checksum": "d946bd66b72f1fbee63b87f1b59453f89fb1746e35a81eccc4b3b322468d71fc"
+        },
+        {
+          "name": "20261022190000_job_documents",
+          "checksum": "9dd04849fa4955baca25f9d8fb8c0be4ee46261995e1597dc698e7023c6b9a41"
+        },
+        {
+          "name": "20261022200000_data_lifecycle",
+          "checksum": "8ccf725c9ad6389342b39b1ba899c30c0658ededf5de493695affd5c4858a5af"
+        },
+        {
+          "name": "20261022210000_claim_review",
+          "checksum": "30e1262d140fd02c14c80dd814d9c9e016f2211354c03cf49992dca0d713eb3d"
+        },
+        {
+          "name": "20261023220000_notices",
+          "checksum": "34ca7aa18de9f8ac02425f5e00044565e2ee992dc79b19f8daa1fab6be6a4fe7"
+        },
+        {
+          "name": "20261024030000_follow_ups",
+          "checksum": "a96113239e60ac6d9b57f3caa57837e93005f3a9672386605d9d95fc11a14910"
+        },
+        {
+          "name": "20261024040000_duplicate_review",
+          "checksum": "3bfc8770b1f03121f82b635ed672cffabff782ca587e450a20cc9d544f5c0116"
+        },
+        {
+          "name": "20261024050000_saved_searches",
+          "checksum": "21f775cd11c887cfe299e4bbe427cefd25fe4e1d25f8190ee07d6ca8b0b615d2"
+        },
+        {
+          "name": "20261024060000_target_companies",
+          "checksum": "fa074c8f6d1eef9cba0a916c11eea456f9628cb2af41705da1593f5a0f868afe"
+        },
+        {
+          "name": "20261024070000_gmail_scan_settings",
+          "checksum": "c303189f9c6bcb3d1154a73d9813083547c319b29af9a1b7f0b207265c092e89"
+        },
+        {
+          "name": "20261025060000_career_master",
+          "checksum": "df8a9a5932b422b3dd97c5a22bfb581c420c20c832beffb83d0e924fff9ac717"
+        },
+        {
+          "name": "20261027184402_interview_followup_tasks",
+          "checksum": "a5f3c35e45f8d13ac01a7bc2435660b42afbbfd6506256cd5d8d7495778cea75"
+        },
+        {
+          "name": "20261027235109_interview_prep_pack",
+          "checksum": "e1b0e896b374f5aaeeb647ad8a0a6f23df0914e28d02c0a1171af2b68eecb571"
+        },
+        {
+          "name": "20261028053642_interview_answer_rehearsal",
+          "checksum": "d00ee481657a631acfb17ce3033f5e38c3763668850f3b99236d06d4892b5a36"
+        },
+        {
+          "name": "20261028060112_speakapp_interview_inbox",
+          "checksum": "31040a1d1728f28981cf8905d0aab99c68c3508acc90bbc9a98e5baafed83300"
+        },
+        {
+          "name": "20261102070000_welcome_skipped",
+          "checksum": "5def6efbae860731558f50b449d981b17a576ef4d0e08e790f000d1059493073"
+        },
+        {
+          "name": "20261103090000_comp_benchmarks",
+          "checksum": "d7a51c90ad236127853feccf55485b52388222c1425d5a6771e81fcc1aba64a4"
+        },
+        {
+          "name": "20261104010000_linkedin_profile_scan",
+          "checksum": "be6eb9a808620ecee3c4fab1ebea72d11e1c40c24c4778eb73163a67bb0a4c69"
+        },
+        {
+          "name": "20261106090000_monitor_seen_at",
+          "checksum": "0e835bd7ecc53a4e30d6471463f564de1cd8a9ab6d7163e3d76d560ef6204395"
+        },
+        {
+          "name": "20261106100000_pending_content_changed_at",
+          "checksum": "8aef0c8e8d1b9858ab7774b8504114a1688b876ef651481796b768efff8f29bf"
+        },
+        {
+          "name": "20261107090000_source_catalog",
+          "checksum": "41a9c8effede7145aecee026f888ccb030128adaac69f299528d2ff408e44fae"
+        },
+        {
+          "name": "20261109180000_interview_storytelling",
+          "checksum": "89401672fb5b21306ba435f9eacf1254da51dcbb4ab366541ca18c7a7f5a115e"
+        },
+        {
+          "name": "20261109200000_interview_practice",
+          "checksum": "bcf0b11aa5b0dc3f8fb02400a1245feb9759cad18326c11c69a35f2c0f09db2b"
+        },
+        {
+          "name": "20261111180000_hiring_brief",
+          "checksum": "ef8aadc4acd7174f2e1be1af577d13691ef8fb70b55acb8052898d2c9e5ac7e0"
+        },
+        {
+          "name": "20261112100000_adaptive_ai",
+          "checksum": "24a6acd92e5b881299d4bef59f49e1beaac8c56f56bbc080331f91500b9dfd92"
+        },
+        {
+          "name": "20261130223500_add_job_discovery",
+          "checksum": "c8d98d3a29f05231c2477ef7f5a17401bce0d435df50dcef7fbe4f7b76dba306"
+        },
+        {
+          "name": "20261201130000_migrate_monday_to_ashby",
+          "checksum": "3a1adb29344e0554e6e796425b114124f957894f502ac91160a120cfcae50d2b"
+        },
+        {
+          "name": "20261201200000_discover_fit_scoring",
+          "checksum": "6180682ea169e48a6c53ed1ee17413da32051566554dce656539c9160ee2737a"
+        },
+        {
+          "name": "20261202090000_discover_deep_eval",
+          "checksum": "d0c7f5eb5bfa275fa17ea08eb1c8ab1c3bd6545a9c7e4107ef640aae95995c36"
+        },
+        {
+          "name": "20261203090000_discover_scheduling_digest",
+          "checksum": "37b1d1f910de5ad2e49f141405c174f4f61c1b661c7a839b9655df62acb135cd"
+        },
+        {
+          "name": "20261203120000_discover_adaptive_learning",
+          "checksum": "59ddf1b1a51c5d3503fd0188892ed0f91e5d71e9c7f432fe1ed0a54a1446d146"
+        },
+        {
+          "name": "20261203150000_assisted_apply_foundation",
+          "checksum": "35fc720960f4d2170ef8c339897954d830092098afcfc42b072a45851ac8c8d9"
+        }
+      ]
+    },
+    "20261225220000_auto_scoring": {
+      "releases": [
+        "2.64.0",
+        "2.64.1"
+      ],
+      "migrations": [
+        {
+          "name": "20260427043433_baseline_phase2",
+          "checksum": "743b0220328b0c568b49d20b651cd4aa623040e7d350571ed43d5de3c5977405"
+        },
+        {
+          "name": "20260427043733_add_aggregator_ats",
+          "checksum": "5a107a90f8b608c644135b345ae854ee1800c51bea29dc617e64a0601046001b"
+        },
+        {
+          "name": "20260427044216_add_classifier_mode",
+          "checksum": "da0a831059d0154db554140cf6c79772da498211a7b2c68c5f6dda4288d3bdee"
+        },
+        {
+          "name": "20260427045438_add_application_tracking",
+          "checksum": "fddd5a6d0fed40b6b84e56d836b2e7fbc3b5545c7ce6a0d695c420c7f94e8cbb"
+        },
+        {
+          "name": "20260427050442_add_hn_parser",
+          "checksum": "e3b54d820a08672e71a36bcbab637304b84e380a955a174d2105de52abd330fe"
+        },
+        {
+          "name": "20260427163739_add_disabled_sources",
+          "checksum": "fbd2ad95a6e2b67513c470b65316fb5f8aac3ae91a7d3572f60e020403388038"
+        },
+        {
+          "name": "20260427164226_add_discovery",
+          "checksum": "6f4eceb5f8a96202d7a0bff05b9889a47d9ae7a70c154f2a04fe667da4694c3d"
+        },
+        {
+          "name": "20260427174126_add_role_types",
+          "checksum": "4a8d647fc0d89951af56e14124020f315129a538b866eb0ffaaf590bc5bdfe45"
+        },
+        {
+          "name": "20260427175125_add_workable_smartrecruiters",
+          "checksum": "85ba6143c7ff0cee0777bf2bfc47c0bb09e6e2b044183c29c64c6c07ee160271"
+        },
+        {
+          "name": "20260427175829_add_wwr_golangprojects",
+          "checksum": "ef0d6eb451e31c883de53827b141eb0f9245d283d2161bbae2e9b75990da03fe"
+        },
+        {
+          "name": "20260427193140_add_priority_rules",
+          "checksum": "cd648e7af56958a346aee83570228f3c85fcefb1cfda9660bef514ab04a89ecb"
+        },
+        {
+          "name": "20260429203142_add_jobicy",
+          "checksum": "f7e5863f7d96a5a8e605a171481723bddd0afa183b1ef22b1093cc514f095ebb"
+        },
+        {
+          "name": "20260429220551_add_hn_jobs",
+          "checksum": "5e796fb17eb9519c14ec98301ec2f045b4bd6c41b24993893a70f638083b0424"
+        },
+        {
+          "name": "20260827111637_add_workingnomads_himalayas",
+          "checksum": "8f526e356ef91d20fedd06b261b82c2b5d4d4c08b2a8237b9e006f9788f9c733"
+        },
+        {
+          "name": "20260827122249_add_fetching_enabled",
+          "checksum": "5a7f4fdfabde4c32a028814a286eae88f3b9bdb339c3f201aaf46bb7ff9fabac"
+        },
+        {
+          "name": "20260828001131_add_resumes",
+          "checksum": "f3aa7b4b4009cc9e7d6169c2e65888e19d3937af5e300d82abbb4160b72ae36a"
+        },
+        {
+          "name": "20260828005706_add_manual_jobs_verification",
+          "checksum": "5fce5c53fc9046c3727f23e20573400bf85e391ccddcf7ad235286e74508de53"
+        },
+        {
+          "name": "20260828143057_add_match_snapshot",
+          "checksum": "8b15cfe1140e4424d970266dfb86cb33b0f96dafd7a825bce4840dd5bdd19ebd"
+        },
+        {
+          "name": "20260828204953_add_resume_hidden",
+          "checksum": "a45585dbe061e004e4908c79d905d1c9f885776cf31b5ff23ae672840f73d93d"
+        },
+        {
+          "name": "20260828230000_add_match_breakdown_and_candidate_facts",
+          "checksum": "dad49e5e1f451c7543005a4e2d2d317c7704953e6b7b7df389aaa48e5c4e6e10"
+        },
+        {
+          "name": "20260829031500_add_match_cautions",
+          "checksum": "1e298abc782d18fef86731bc62579e1122b6379204abf1464e9d6a2160b6d839"
+        },
+        {
+          "name": "20260829213000_add_ai_engine",
+          "checksum": "a8802e85d6107e7948851ee02a1d4943413c7c8ccd8cf2ac568c9b82f4ac868b"
+        },
+        {
+          "name": "20260830120000_add_ai_engine_chain",
+          "checksum": "6251b680f16fb7a8c7f91445b6b38e67967a8de688c525cb2479e20c7fb1f547"
+        },
+        {
+          "name": "20260830160000_add_ai_usage",
+          "checksum": "e99dbc7c14adc51c1873b1da9cefc82d014af429c1e69551dad9d43f9688607c"
+        },
+        {
+          "name": "20260831120000_add_resume_primary_skills",
+          "checksum": "928406f9a8914b37cff3d40e5263992a7e42fb03e890e5fc67991e3a0e8c7ac5"
+        },
+        {
+          "name": "20260831130000_add_job_liveness",
+          "checksum": "eb8429d966cd47f4109c0fa1071cb378e292e327a8c33817a5b2bd2689668ac4"
+        },
+        {
+          "name": "20260831150000_add_recruitee",
+          "checksum": "850401e6732e6194b047de79e6b843d9c57b1731085d10c10904aa98abfb31f5"
+        },
+        {
+          "name": "20260831151000_add_breezy",
+          "checksum": "5fe8e45c5fe1999ce56507877f2d2efb1c335e46149e411f1b1536597f43a835"
+        },
+        {
+          "name": "20260831152000_add_bamboohr",
+          "checksum": "eb0ebc2544bc102e68bb08e5605adaddf46640dd2c98d480336c192315d7188c"
+        },
+        {
+          "name": "20260831153000_add_pinpoint",
+          "checksum": "9e21b95c8e26a45ed0a1278432527c529d9541bc2bb99957d87d957b55224fea"
+        },
+        {
+          "name": "20260831154000_add_rippling",
+          "checksum": "26b5c21f0d9dc67358c21f1ac002894ef50c64132a1c8087cf7f97251a43f84f"
+        },
+        {
+          "name": "20260831155000_add_fourdayweek",
+          "checksum": "e6fb1447100c85787d03bc96d16be5f92613d31cddafba5e8800d324da276ea4"
+        },
+        {
+          "name": "20260831160000_add_simhash_dedup",
+          "checksum": "cd620ac219fb64e1930e3aad19e5a1d035067f9461d64db89939a6ef78791144"
+        },
+        {
+          "name": "20260831170000_add_source_health",
+          "checksum": "4d546659fe47cb28d0846ad6640c4b154e3110a2129605b46b3e11a84f556ccb"
+        },
+        {
+          "name": "20260831180000_add_cover_letter",
+          "checksum": "78031ed5bd6ce03952e5b3f90feb2e743363598c3939d5ea72bdae20a1d9a477"
+        },
+        {
+          "name": "20260831190000_add_cover_angles",
+          "checksum": "4eeeaa56c1b7970ad26d171b43e139051bb307fd229616cdb90dc7a3a9fc542f"
+        },
+        {
+          "name": "20260901040000_add_stage_events",
+          "checksum": "b930670b993f827845ac91753cef155c36209d2390494e4a1f5f3a6073f97083"
+        },
+        {
+          "name": "20260901130000_add_pipeline_stages",
+          "checksum": "121f9c927cccd706db589b24df6531c389c67b6d19c4ddbab0f52a139decfc8a"
+        },
+        {
+          "name": "20260901175000_normalize_table_names",
+          "checksum": "acc7100c9b89034721d3662d8b0f7be7c7e17786334e5156e71175d9b56ebdf4"
+        },
+        {
+          "name": "20260901190000_rename_sequences",
+          "checksum": "179b4254eba5bf79c3b55f3abb7e55f149c2c8197000063ba1ce1b0b9d260b25"
+        },
+        {
+          "name": "20260901220000_add_setup_completed_at",
+          "checksum": "36bdea02079c0ff9e6efd4ca1fec976e4d560a7de08d33ae4abec94f0a42b072"
+        },
+        {
+          "name": "20260902090000_add_ai_keys",
+          "checksum": "7f0e54b4c11bd788dd9a75c9d37dd1f27148dc31224dcf420c0cc2252782c1fa"
+        },
+        {
+          "name": "20260902120000_add_profile_resume",
+          "checksum": "3b7b400a53229cf971bb661ea167d58decf113c9bfee06e7c101a6a3219cdc61"
+        },
+        {
+          "name": "20260902140000_add_job_score_and_active_profiles",
+          "checksum": "e67c625ef9d5bc32dc9e551f0d601097be91c914af358244afda2c02fd51048f"
+        },
+        {
+          "name": "20260902160000_add_applied_resume",
+          "checksum": "50abf06b3c82c07947039f7bbd4b90840a9b0ad76bb06723fad96fd78f8829d1"
+        },
+        {
+          "name": "20260902180000_add_resume_review",
+          "checksum": "bcb4342965bf5ebacc1efb1f5ce8f9629133946fa47930398bb0ea33938423d4"
+        },
+        {
+          "name": "20260902200000_add_resume_answers",
+          "checksum": "5f4795423a3ab532b8e81ad55990c9baf9ba0b82dde9a0732d77b1fc67973600"
+        },
+        {
+          "name": "20260903120000_add_job_location_fields",
+          "checksum": "60ba3ed520391d776a06e02044a07c2f0a6f0d78fe307007eff07312853c43f6"
+        },
+        {
+          "name": "20260903170000_add_profile_countries",
+          "checksum": "ef78f3be7645c39b17fe7c2364454411b6f42182ca48461db62b9b71050932d8"
+        },
+        {
+          "name": "20260903190000_add_dou",
+          "checksum": "f936c186bd9c661a7169cef97229594b86b227c00f4908c6fbced0340c607089"
+        },
+        {
+          "name": "20260903200000_add_djinni",
+          "checksum": "1842ff17802a260e88e8612d3c205ce912e628945712b970862712e8cc991087"
+        },
+        {
+          "name": "20260903210000_add_solidjobs",
+          "checksum": "bd1e436dbd454522a6739360862c18d3c523662259713ca056220f79369b1a25"
+        },
+        {
+          "name": "20260903220000_add_devitjobs",
+          "checksum": "60a82ddd39312383cd1c12ba25ca87c88065dcb05e0f62d3f1036c6ff79c81d0"
+        },
+        {
+          "name": "20260903230000_add_landingjobs",
+          "checksum": "b32f5346e1dcf075c091727ee62259cbd8c6baa2d7cef88729f5e13fd7995bb6"
+        },
+        {
+          "name": "20260903233000_add_jobtech",
+          "checksum": "72eef6cd61a657249111c2e124240bfc85397a8f7f2743718e859cbbadb288e4"
+        },
+        {
+          "name": "20260903234500_add_personio",
+          "checksum": "2c287205764c337654c0dd50d3d39285ce2a125ed4326d24d913069e3f16904c"
+        },
+        {
+          "name": "20260903235500_add_teamtailor",
+          "checksum": "34cbbf560027c5812b08fff695536b4ae9d05d889d4334931d4c88bd3def7dcf"
+        },
+        {
+          "name": "20260904000000_add_profile_eligibility",
+          "checksum": "0e76f93442ddb74ca05cf5506236d98a35a7cd15b587f9a45a7ccad39af629fe"
+        },
+        {
+          "name": "20260904010000_add_salary_currency",
+          "checksum": "f213d4a4037cb7a3e9becaeb06c744937583fe83a119d8de14766c1ee6d6e070"
+        },
+        {
+          "name": "20260904020000_add_source_keys",
+          "checksum": "149b6eb32d69f7360398e2d23f5bb29e605d460d254ac3d737f27accc8f6d586"
+        },
+        {
+          "name": "20260904030000_add_adzuna",
+          "checksum": "d018e4c2823ffe90f6751d07322c73bf6fbaeff4685fa1b918728079f0bba040"
+        },
+        {
+          "name": "20260904040000_add_france_travail",
+          "checksum": "ebb119705a446d8017c3714a119f3d467277c34f47f9ba9d908e034f01149064"
+        },
+        {
+          "name": "20260904050000_add_instance_id",
+          "checksum": "00da2061720130a5d278b093bea5c8168a33b51f9721720c770946a73aa52d4e"
+        },
+        {
+          "name": "20260904060000_add_schedule",
+          "checksum": "cff73cb3aa2333aa64c1c6d687928731202da4fddb675c87f6bab27ef5a8afe2"
+        },
+        {
+          "name": "20260904070000_add_company_watchlist",
+          "checksum": "b7dc5ec6bac1225658b7d196f1ecb5e8b7afe099f52e238048633a97ae0defab"
+        },
+        {
+          "name": "20260904080000_add_change_watch",
+          "checksum": "27fbc8ba8407e022c2a5afb59465e6fc1b340b8d47c3894f8a1dc8e6e70e525d"
+        },
+        {
+          "name": "20260904090000_add_resume_structure",
+          "checksum": "44da45de89fed4fcb97af544ff3f8285b3a217a96e4336423b67bc356a01222b"
+        },
+        {
+          "name": "20260905160000_notification_targets",
+          "checksum": "58e57bd22ab1d6f598e468e5374fe404f37eafe90e311fd94648993c9e629b5f"
+        },
+        {
+          "name": "20260905210000_posting_refresh",
+          "checksum": "b645fa33fe76f0f43d86f099936d99d377d64a6222ffbbc876c07c3889c3ffc1"
+        },
+        {
+          "name": "20260906120000_posting_brief",
+          "checksum": "5e1f1cb125cf9433c6d9386b70880b71c9afa50cc163ab59a38de8ca0a087240"
+        },
+        {
+          "name": "20260908183000_resume_industries",
+          "checksum": "9ebc5314d96bb85ad1a0589bd5871fe3f4e5d4c44ec4f530b515384aa336f21c"
+        },
+        {
+          "name": "20260909090000_screening",
+          "checksum": "323ee75c2229d923f0c87488e55bb789090081985c768183b55126f4a03f9542"
+        },
+        {
+          "name": "20260909120000_screening_versions_and_adjustment",
+          "checksum": "cddd1d88e03bb5d691c282d68fac33c100f2f84bcd6128f12a047e947bb608fc"
+        },
+        {
+          "name": "20260909150000_screening_posting_text",
+          "checksum": "6a3fe961b455c79fd09e0d9065964571257f73924b7c4e45f64d0de5c7e843df"
+        },
+        {
+          "name": "20260909180000_screening_comparison",
+          "checksum": "77791ee5d635b79508ce6329bcae7c6ea1d7ff43ab9261a55cfd7095684f3834"
+        },
+        {
+          "name": "20260910130000_fk_indexes_and_unique_destinations",
+          "checksum": "1548210a0bcc88c9cd4db530e70ee15fda154df88aee245011438657b4a48434"
+        },
+        {
+          "name": "20260913170000_match_resume_name",
+          "checksum": "336adbc53fa6b01c9e97fd28796f2e3a48d026da5481c9f1c10c04f822855ea6"
+        },
+        {
+          "name": "20260920120000_posting_brief_unique",
+          "checksum": "d115698f25301c9cc85d9807a642ca366a8cbfc10ecd432d37bfd774fa8737d1"
+        },
+        {
+          "name": "20260925120000_page_change_pending",
+          "checksum": "2cdda5bb93b0ba031f25a4d6cc31dac59952458e807089814a65fa8a5e90ffd3"
+        },
+        {
+          "name": "20260928120000_funnel_day",
+          "checksum": "01bdedec1acc1e4fd26ed5a360eb8b49011a658163b09396b7ca5bc3df9bc19a"
+        },
+        {
+          "name": "20260928160000_ai_call",
+          "checksum": "3b6441843fcde649fa4f70d09933b6e36ffeabcc34b95cd8e8d86cd34d63d716"
+        },
+        {
+          "name": "20260928180000_update_check",
+          "checksum": "30a5a8f9596a9569c5f85cfd0799f2e3f1f23212c30d80b5dcd3973c3c6faad7"
+        },
+        {
+          "name": "20260928200000_company_mute",
+          "checksum": "96e2f56635edae9f36f22fed545de0dc6fd96158386d9e64c72a33a9da46b093"
+        },
+        {
+          "name": "20260928210000_browser_page",
+          "checksum": "def2b7c44908ebfc1760883a7b10b227db9fa31693771f42d8f770998375927c"
+        },
+        {
+          "name": "20260928220000_crawl_delay",
+          "checksum": "9d959569d5932cd93d67cdb4dc05cdc7382959aaa5e887ce285cba32af9cac7c"
+        },
+        {
+          "name": "20260928230000_company_validator",
+          "checksum": "8439446ee3d2180a4319fa3f7070f7800ed44a5f10898d18e251a378906d2c88"
+        },
+        {
+          "name": "20260929000000_openai_base_url",
+          "checksum": "a07a9b848f3406e1207eaa86b334cba25faf8eeb73e4538ca34378d5b41db14c"
+        },
+        {
+          "name": "20260929010000_local_api",
+          "checksum": "6594795cbdd102704e6a9dd2d1eae333502467b877ce204e57d15f119cf85891"
+        },
+        {
+          "name": "20260929020000_applicant_letter",
+          "checksum": "1c9011a0766ab00dfc15f5b24260552dc598e92b4d6da23611af6d7d205d52a7"
+        },
+        {
+          "name": "20261005000000_app_settings_locale",
+          "checksum": "301758791da6aee3d0746d6d54edc8a64a548fc91f2d2d0bf76e6cb5d48e6f32"
+        },
+        {
+          "name": "20261005000000_application_pack",
+          "checksum": "2de710e562d54504a895220ba896696734167ee76364fbdb2ea95e99fa4841d5"
+        },
+        {
+          "name": "20261005100000_import_source",
+          "checksum": "a3b7f1aa415b595b41bd2d4db5b2743b4d3ec1a61e0b8676a051803e77aa9a17"
+        },
+        {
+          "name": "20261005110000_folder_source",
+          "checksum": "717722c60f39dfb8e972cd6c73646583506b27b04fdcca3c31517e5a78736723"
+        },
+        {
+          "name": "20261006100000_job_source_file",
+          "checksum": "0c2da88316b4326e1b19f5214ae2e4f9bba0dc209de657a07c74f997fd3c561e"
+        },
+        {
+          "name": "20261010100000_source_file_rows_read",
+          "checksum": "fb150efab45abba716fe119a018c37e55d4fe45b6d6c2cbd807e263ee576fd31"
+        },
+        {
+          "name": "20261010110000_saved_posting_reread",
+          "checksum": "a6727408d12665fb9585619f02b162fc7c484de454e1006d446d2046116e37bd"
+        },
+        {
+          "name": "20261010120000_pack_failed_told",
+          "checksum": "39958150a4d5a4bf1000768515b6e9b54335894f5ae7f49a5a887016edd7646c"
+        },
+        {
+          "name": "20261011100000_folder_json_misfits_rejudged",
+          "checksum": "3483ff34c1b2eb6969d7d5305480dc367157148ef5e4b8c3383f53c181bb6d97"
+        },
+        {
+          "name": "20261011160000_folder_short_pdfs_rejudged",
+          "checksum": "80dca17606dea0c6f1e32200fa40372014aeb87a1a62c28036bd0ce5bddca854"
+        },
+        {
+          "name": "20261012100000_pack_switched_on_at",
+          "checksum": "15ed10fdfde7748dcfde4ef9d3daac9e5c23971e22083b9d825a6b69afd40186"
+        },
+        {
+          "name": "20261018100000_wwr_titles_without_company",
+          "checksum": "0391b67e6c3642d617c8b5cd7686f7b6ac6112b5a68ae25266e2c24c0a55f733"
+        },
+        {
+          "name": "20261018100500_source_file_gone",
+          "checksum": "5dfbfdb7a4a8f696c94116ca5a5a85de5ba65c3e671f98bbdb971d2ee5218f3d"
+        },
+        {
+          "name": "20261018110000_source_file_rules",
+          "checksum": "6e8cf1f78bfc21a8683c3a1fe56ed4e82ddd521d97dc0523c19838e344dbc914"
+        },
+        {
+          "name": "20261018143700_ai_call_pack",
+          "checksum": "ff5ce6552832b551027bb68d3663443b778f3c1f0a67a280decbb833a2c1deaa"
+        },
+        {
+          "name": "20261018143800_app_settings_dashboard_url",
+          "checksum": "cd35263b5cd5f1813a919b60066c5e9f7b12ee7841fbbeaa2c501f1c864cd74a"
+        },
+        {
+          "name": "20261018145800_job_posted_at_known",
+          "checksum": "542ccb2a51fee5831a81b39683dd90391ef91214a256abf5097904b6ca84785c"
+        },
+        {
+          "name": "20261018145900_dismissed_posting",
+          "checksum": "6f72ad835893663e560f0c1e7df9584bda74ad736b16a3780a02cfd305470cdf"
+        },
+        {
+          "name": "20261018152300_engine_trial",
+          "checksum": "f07e30ff63a7277aee82aab21e1e81e7b53f48aca80160712e7f6cb5d1d0a195"
+        },
+        {
+          "name": "20261019142217_company_last_fetched_at",
+          "checksum": "b3f95973ed2aba891683a853b23b26b6f0a6f5420a5a500c9e486e38d4fbb65b"
+        },
+        {
+          "name": "20261019143127_engine_trial_same_model",
+          "checksum": "4ffdd164c2d97fcb96e41d22330160f8224428f26311925374982eea53711f8b"
+        },
+        {
+          "name": "20261019143717_cover_letter_addressee",
+          "checksum": "8c2ab8b15a868193b90b9190cac10f853b031e899eaa4f6a8e231f52e0e257da"
+        },
+        {
+          "name": "20261019143719_resume_upload_file",
+          "checksum": "7aba82de8dbf99f56a86182e68a7739a97e2556a9ad5218ac63afdf55e8ec04b"
+        },
+        {
+          "name": "20261022080000_event_and_approval",
+          "checksum": "fed4f5574a13c345135923403b46606489ec81cfe7b795f5362ad90b79322c93"
+        },
+        {
+          "name": "20261022090000_claim_store",
+          "checksum": "0b0a34317eb8364d7be2d79040c76b78635ed3277a8080f697fe527fc1193fb1"
+        },
+        {
+          "name": "20261022120000_profile_preferences",
+          "checksum": "69dfdb1afcefbc4b779a170dbbdebaaa277173dfcf44b974de1f7cd892735370"
+        },
+        {
+          "name": "20261022130000_task",
+          "checksum": "1d2221b2180236cda26c93e0ff2012777a24bd08a4fc248a8847d11bec005ae9"
+        },
+        {
+          "name": "20261022140000_fit_weights",
+          "checksum": "565a3af80aacc48f1d5871fb9a36c5b8441b3464e633a2394c1089f94809cd8f"
+        },
+        {
+          "name": "20261022150000_answers",
+          "checksum": "ceaa6d9caf0245e4017563fb7ead2a92e597fac2c3d0e92e778c2c7eb673535b"
+        },
+        {
+          "name": "20261022160000_research_facts",
+          "checksum": "05406e7b9c66fa481fb7c6d84edc5b8c61e650b5eaa74390c4574c1af762aea2"
+        },
+        {
+          "name": "20261022170000_contacts",
+          "checksum": "bb30bd80bb15e3da25526d5078bb5cc4e752f438c4017416c6c3b840b994e3fd"
+        },
+        {
+          "name": "20261022180000_interviews_offers",
+          "checksum": "d946bd66b72f1fbee63b87f1b59453f89fb1746e35a81eccc4b3b322468d71fc"
+        },
+        {
+          "name": "20261022190000_job_documents",
+          "checksum": "9dd04849fa4955baca25f9d8fb8c0be4ee46261995e1597dc698e7023c6b9a41"
+        },
+        {
+          "name": "20261022200000_data_lifecycle",
+          "checksum": "8ccf725c9ad6389342b39b1ba899c30c0658ededf5de493695affd5c4858a5af"
+        },
+        {
+          "name": "20261022210000_claim_review",
+          "checksum": "30e1262d140fd02c14c80dd814d9c9e016f2211354c03cf49992dca0d713eb3d"
+        },
+        {
+          "name": "20261023220000_notices",
+          "checksum": "34ca7aa18de9f8ac02425f5e00044565e2ee992dc79b19f8daa1fab6be6a4fe7"
+        },
+        {
+          "name": "20261024030000_follow_ups",
+          "checksum": "a96113239e60ac6d9b57f3caa57837e93005f3a9672386605d9d95fc11a14910"
+        },
+        {
+          "name": "20261024040000_duplicate_review",
+          "checksum": "3bfc8770b1f03121f82b635ed672cffabff782ca587e450a20cc9d544f5c0116"
+        },
+        {
+          "name": "20261024050000_saved_searches",
+          "checksum": "21f775cd11c887cfe299e4bbe427cefd25fe4e1d25f8190ee07d6ca8b0b615d2"
+        },
+        {
+          "name": "20261024060000_target_companies",
+          "checksum": "fa074c8f6d1eef9cba0a916c11eea456f9628cb2af41705da1593f5a0f868afe"
+        },
+        {
+          "name": "20261024070000_gmail_scan_settings",
+          "checksum": "c303189f9c6bcb3d1154a73d9813083547c319b29af9a1b7f0b207265c092e89"
+        },
+        {
+          "name": "20261025060000_career_master",
+          "checksum": "df8a9a5932b422b3dd97c5a22bfb581c420c20c832beffb83d0e924fff9ac717"
+        },
+        {
+          "name": "20261027184402_interview_followup_tasks",
+          "checksum": "a5f3c35e45f8d13ac01a7bc2435660b42afbbfd6506256cd5d8d7495778cea75"
+        },
+        {
+          "name": "20261027235109_interview_prep_pack",
+          "checksum": "e1b0e896b374f5aaeeb647ad8a0a6f23df0914e28d02c0a1171af2b68eecb571"
+        },
+        {
+          "name": "20261028053642_interview_answer_rehearsal",
+          "checksum": "d00ee481657a631acfb17ce3033f5e38c3763668850f3b99236d06d4892b5a36"
+        },
+        {
+          "name": "20261028060112_speakapp_interview_inbox",
+          "checksum": "31040a1d1728f28981cf8905d0aab99c68c3508acc90bbc9a98e5baafed83300"
+        },
+        {
+          "name": "20261102070000_welcome_skipped",
+          "checksum": "5def6efbae860731558f50b449d981b17a576ef4d0e08e790f000d1059493073"
+        },
+        {
+          "name": "20261103090000_comp_benchmarks",
+          "checksum": "d7a51c90ad236127853feccf55485b52388222c1425d5a6771e81fcc1aba64a4"
+        },
+        {
+          "name": "20261104010000_linkedin_profile_scan",
+          "checksum": "be6eb9a808620ecee3c4fab1ebea72d11e1c40c24c4778eb73163a67bb0a4c69"
+        },
+        {
+          "name": "20261106090000_monitor_seen_at",
+          "checksum": "0e835bd7ecc53a4e30d6471463f564de1cd8a9ab6d7163e3d76d560ef6204395"
+        },
+        {
+          "name": "20261106100000_pending_content_changed_at",
+          "checksum": "8aef0c8e8d1b9858ab7774b8504114a1688b876ef651481796b768efff8f29bf"
+        },
+        {
+          "name": "20261107090000_source_catalog",
+          "checksum": "41a9c8effede7145aecee026f888ccb030128adaac69f299528d2ff408e44fae"
+        },
+        {
+          "name": "20261109180000_interview_storytelling",
+          "checksum": "89401672fb5b21306ba435f9eacf1254da51dcbb4ab366541ca18c7a7f5a115e"
+        },
+        {
+          "name": "20261109200000_interview_practice",
+          "checksum": "bcf0b11aa5b0dc3f8fb02400a1245feb9759cad18326c11c69a35f2c0f09db2b"
+        },
+        {
+          "name": "20261111180000_hiring_brief",
+          "checksum": "ef8aadc4acd7174f2e1be1af577d13691ef8fb70b55acb8052898d2c9e5ac7e0"
+        },
+        {
+          "name": "20261112100000_adaptive_ai",
+          "checksum": "24a6acd92e5b881299d4bef59f49e1beaac8c56f56bbc080331f91500b9dfd92"
+        },
+        {
+          "name": "20261130223500_add_job_discovery",
+          "checksum": "c8d98d3a29f05231c2477ef7f5a17401bce0d435df50dcef7fbe4f7b76dba306"
+        },
+        {
+          "name": "20261201130000_migrate_monday_to_ashby",
+          "checksum": "3a1adb29344e0554e6e796425b114124f957894f502ac91160a120cfcae50d2b"
+        },
+        {
+          "name": "20261201200000_discover_fit_scoring",
+          "checksum": "6180682ea169e48a6c53ed1ee17413da32051566554dce656539c9160ee2737a"
+        },
+        {
+          "name": "20261202090000_discover_deep_eval",
+          "checksum": "d0c7f5eb5bfa275fa17ea08eb1c8ab1c3bd6545a9c7e4107ef640aae95995c36"
+        },
+        {
+          "name": "20261203090000_discover_scheduling_digest",
+          "checksum": "37b1d1f910de5ad2e49f141405c174f4f61c1b661c7a839b9655df62acb135cd"
+        },
+        {
+          "name": "20261203120000_discover_adaptive_learning",
+          "checksum": "59ddf1b1a51c5d3503fd0188892ed0f91e5d71e9c7f432fe1ed0a54a1446d146"
+        },
+        {
+          "name": "20261203150000_assisted_apply_foundation",
+          "checksum": "35fc720960f4d2170ef8c339897954d830092098afcfc42b072a45851ac8c8d9"
+        },
+        {
+          "name": "20261220090000_gmail_review_item",
+          "checksum": "2043f77ac57d7343a07b8284f81f945933051295dbf1cdba655b4dda7b8f9bef"
+        },
+        {
+          "name": "20261221090000_gmail_import_state",
+          "checksum": "4d54dbd9036ddac7b971f47cdd78eed14f0f74a7d7befb8a12afde72e646f67d"
+        },
+        {
+          "name": "20261222090000_gmail_import_job",
+          "checksum": "c771b00a5901a35714463ace40c53b8182ccf685e81032e75f3edf7619e52d32"
+        },
+        {
+          "name": "20261222100000_gmail_import_ack",
+          "checksum": "6d0563800dfbf0540aa47c0fb8a6ed45abcd222fae05ba315f8378c54bec71c1"
+        },
+        {
+          "name": "20261222110000_gmail_import_preview",
+          "checksum": "e81d6cee0de148d131c38b9af4440d62d0bc2fd12a365d59d111c3b33d3a58fc"
+        },
+        {
+          "name": "20261223090000_preferred_name",
+          "checksum": "4a27eaef94386951401741165e654b585ff78345a1269a80f37a719d42712859"
+        },
+        {
+          "name": "20261223100000_job_status_history",
+          "checksum": "a6465f0a7317b831055acafa3804ad61cdef99077990d51935e570a96bb2821f"
+        },
+        {
+          "name": "20261224070000_ai_health_reset",
+          "checksum": "27c0babc3a05e3d8fd5be4087b236ef61382e723aaf3e3f1d69196e3d2991e3b"
+        },
+        {
+          "name": "20261224090000_pack_ceiling_waived",
+          "checksum": "d03cb1f16c5383e924a7d595e1eddaec716bef4eee79a4e3f5e26c0f94a9ae2c"
+        },
+        {
+          "name": "20261224120000_update_state",
+          "checksum": "eacf5fa568a26fad7f7a37275b46a35f40b599b2fe0f36b10fbc88bd4372f3e1"
+        },
+        {
+          "name": "20261224160000_job_title_matching",
+          "checksum": "ad2cc88b7fd7841b46d48a205dabb2d7d670965b9647b51f4f9db839dcd11b30"
+        },
+        {
+          "name": "20261224220000_telemetry_foundation",
+          "checksum": "20536219676332ec5f9fb769d1e2f7a2ea8164ce1008b9cea6f60ccca6e5d116"
+        },
+        {
+          "name": "20261225080000_service_feedback",
+          "checksum": "24f35df235fef8ee99f793b8a2e45fc9c168e8ed778436fb9c1d67bf87513d4e"
+        },
+        {
+          "name": "20261225090000_job_manual_edits",
+          "checksum": "8c2368135dd7b51bb01748a0e6278b37120f4cdeb52c14f45e394f5d7fdba5b9"
+        },
+        {
+          "name": "20261225220000_auto_scoring",
+          "checksum": "aa156690830459c350b0735bd3b53a46d235f6606e687aabec100d9fcb99cec5"
+        }
+      ]
+    }
+  }
+}

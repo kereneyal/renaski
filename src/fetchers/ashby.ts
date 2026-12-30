@@ -101,9 +101,24 @@ export function mapAshbyJob(j: AshbyJob, companyId: number): NormalizedJob {
     postedAt: parseDate(j.publishedAt),
     locationHints: {
       countries: country ? [country.code] : [],
-      workplace: j.isRemote ? 'REMOTE' : workplaceFromText(j.workplaceType ?? ''),
+      workplace: ashbyWorkplace(j.workplaceType, j.isRemote),
     },
   } satisfies NormalizedJob;
+}
+
+/**
+ * The arrangement an Ashby posting states. `workplaceType` is the board's own
+ * answer and wins; `isRemote` is only a fallback. Ashby sets `isRemote: true`
+ * on Hybrid roles too (April's Tel Aviv product role, read 2026-12-30), and
+ * reading it first stored them Remote, the same fault Comeet had on job 458.
+ */
+export function ashbyWorkplace(
+  workplaceType: string | null | undefined,
+  isRemote: boolean | null | undefined,
+): ReturnType<typeof workplaceFromText> {
+  const stated = workplaceType ? workplaceFromText(workplaceType) : 'UNKNOWN';
+  if (stated !== 'UNKNOWN') return stated;
+  return isRemote === true ? 'REMOTE' : 'UNKNOWN';
 }
 
 function parseDate(s: string): Date {

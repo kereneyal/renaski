@@ -58,10 +58,20 @@ type Worded<N extends RunName, R> = { stats: Partial<Record<Exclude<CountsOf<Sta
 export async function recordCronRun<N extends RunName, R extends { stats: object }>(
   name: N,
   fn: () => Promise<R & Worded<N, R>>,
+  /**
+   * A scheduled summary: run only if no run of `name` started on this beat
+   * (`claimBeat`). A run that stands down writes no row and returns null.
+   */
+  { oncePerBeatMs }: { oncePerBeatMs?: number } = {},
 ): Promise<CronStats | null> {
-  const run = await prisma.cronRun.create({
-    data: { name, status: CronRunStatus.RUNNING },
-  });
+  const run =
+    oncePerBeatMs === undefined
+      ? await prisma.cronRun.create({ data: { name, status: CronRunStatus.RUNNING } })
+      : await claimBeat(name, new Date(), oncePerBeatMs);
+  if (run === null) {
+    logger.info({ name }, 'cron-run: already ran on this beat; standing down');
+    return null;
+  }
 
   try {
     // One correlation ID per run (ADR 1003): the events the run writes read as one story.
@@ -111,6 +121,59 @@ export async function lastSuccessfulRunAt(name: RunName): Promise<Date | null> {
     select: { startedAt: true },
   });
   return row?.startedAt ?? null;
+}
+
+/** The advisory-lock class of a beat claim, apart from the fetch lock's keys. */
+const BEAT_LOCK_CLASS = 0x5245_4e41; // "RENA"
+
+/** A run name as the second half of the lock key: a stable 31-bit number. */
+function beatLockKey(name: string): number {
+  let h = 0;
+  for (const ch of name) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  return h & 0x7fff_ffff;
+}
+
+/**
+ * Start a run of `name` unless one already started on this hour's beat and
+ * did not fail (it finished, or is still going). The check and the new row
+ * are one transaction under a transaction-scoped advisory lock, so two
+ * workers on the same database that reach the beat in the same second are
+ * serialised: the second waits for the first's row to commit, sees it, and
+ * stands down. A restart inside the hour stands down the same way. Returns
+ * the new RUNNING row, or null. `db` is for the test of two workers.
+ */
+export async function claimBeat(name: RunName, now: Date, withinMs: number, db: typeof prisma = prisma): Promise<{ id: number } | null> {
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BEAT_LOCK_CLASS}::int, ${beatLockKey(name)}::int)`;
+    const taken = await tx.cronRun.findFirst({
+      where: { name, status: { in: [CronRunStatus.OK, CronRunStatus.RUNNING] }, startedAt: { gt: new Date(now.getTime() - withinMs) } },
+      select: { id: true },
+    });
+    if (taken !== null) return null;
+    return tx.cronRun.create({ data: { name, status: CronRunStatus.RUNNING }, select: { id: true } });
+  });
+}
+
+/** How many recent runs `lastStatsWith` looks back over for a key. */
+const STATS_LOOKBACK = 50;
+
+/**
+ * The stats of the latest successful run of `name` that wrote `key`: what a
+ * summary said last time (`notify/repeat-policy.ts`), kept on the run row so
+ * it survives a restart and a failed run leaves it as it was.
+ */
+export async function lastStatsWith(name: RunName, key: string): Promise<Record<string, unknown> | null> {
+  const rows = await prisma.cronRun.findMany({
+    where: { name, status: CronRunStatus.OK },
+    orderBy: { startedAt: 'desc' },
+    take: STATS_LOOKBACK,
+    select: { stats: true },
+  });
+  for (const row of rows) {
+    const stats = row.stats;
+    if (stats !== null && typeof stats === 'object' && !Array.isArray(stats) && key in stats) return stats as Record<string, unknown>;
+  }
+  return null;
 }
 
 function extractStats(ret: unknown): CronStats | null {

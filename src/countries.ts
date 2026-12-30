@@ -45,6 +45,9 @@ export const REGIONS: readonly Region[] = Object.entries(data.groups).map(([code
 /** Only these countries abbreviate subdivisions in job postings ("Austin, TX", "Toronto, ON"). */
 const ABBREVIATING_COUNTRIES = ['US', 'CA'];
 
+/** Countries that are one city: "London, Singapore" lists two hubs. */
+const CITY_STATES = ['SG', 'HK', 'LU', 'MC', 'MO', 'KW', 'QA', 'BH'];
+
 /** "USA", "EMEA", "SF": at this length an all-caps spelling is an abbreviation, not a word. */
 const SHORT_ALIAS_LENGTH = 4;
 
@@ -112,6 +115,25 @@ export const UPPERCASE_ALIASES: ReadonlySet<string> = buildUppercaseAliases();
 
 /** Two-letter subdivision abbreviations, per abbreviating country ("TX" → US). */
 export const SUBDIVISION_CODES: ReadonlyMap<string, string> = buildSubdivisionCodes();
+
+/**
+ * Every country that owns a subdivision abbreviation, abbreviating or not:
+ * "WA" is Washington and Western Australia, so a city decides ("Perth, WA").
+ */
+export const SUBDIVISION_OWNERS: ReadonlyMap<string, readonly string[]> = buildSubdivisionOwners();
+
+/** The spelled names of one subdivision ("US", "GA" → ["Georgia"]). */
+export function subdivisionNames(country: string, code: string): readonly string[] {
+  return data.subdivisions[country]?.[code] ?? [];
+}
+
+/**
+ * Spellings that also name a city, or open a city's name: "New York",
+ * "Washington" (Washington DC), "Singapore", "Mexico" (Mexico City). Such a
+ * word after another city is one more place in a list, never the state or
+ * country that city sits in ("Berlin; London; New York").
+ */
+export const CITY_LIKE_NAMES: ReadonlySet<string> = buildCityLikeNames();
 
 /** Normalised demonym → country ("polish" → PL). */
 export const DEMONYMS: ReadonlyMap<string, string> = new Map(
@@ -293,4 +315,26 @@ export function flagOf(code: string): string {
 /** Display name for a country or region code; the code itself when unknown. */
 export function placeLabel(code: string): string {
   return byCode.get(code)?.name ?? regionByCode.get(code)?.label ?? code;
+}
+
+function buildSubdivisionOwners(): Map<string, string[]> {
+  const map = new Map<string, string[]>();
+  for (const [country, subdivisions] of Object.entries(data.subdivisions)) {
+    for (const abbr of Object.keys(subdivisions)) {
+      map.set(abbr, [...(map.get(abbr) ?? []), country]);
+    }
+  }
+  return map;
+}
+
+function buildCityLikeNames(): Set<string> {
+  const cities = [
+    ...COUNTRIES.flatMap((c) => c.cities),
+    ...COUNTRIES.filter((c) => CITY_STATES.includes(c.code)).flatMap((c) => [c.name, ...c.names]),
+  ].map(normalizePlace);
+  const names = [
+    ...COUNTRIES.flatMap((c) => [c.name, ...c.names]),
+    ...Object.values(data.subdivisions).flatMap((s) => Object.values(s).flat()),
+  ].map(normalizePlace);
+  return new Set(names.filter((n) => cities.some((city) => city === n || city.startsWith(`${n} `))));
 }

@@ -27,7 +27,7 @@
     {"code": "RO", "name": "Romania", "flag": "🇷🇴", "names": ["România", "Румунія"], "demonyms": ["Romanian"], "cities": ["Bucharest", "București", "Cluj-Napoca", "Cluj", "Iasi", "Iași", "Timisoara", "Timișoara", "Brasov", "Brașov"]},
     {"code": "SK", "name": "Slovakia", "flag": "🇸🇰", "names": ["Slovensko", "Словаччина"], "demonyms": ["Slovak"], "cities": ["Bratislava", "Kosice", "Košice"]},
     {"code": "SI", "name": "Slovenia", "flag": "🇸🇮", "names": ["Slovenija", "Словенія"], "demonyms": ["Slovenian"], "cities": ["Ljubljana", "Maribor"]},
-    {"code": "ES", "name": "Spain", "flag": "🇪🇸", "names": ["España", "Іспанія"], "demonyms": ["Spanish"], "cities": ["Madrid", "Barcelona", "Valencia", "Seville", "Sevilla", "Malaga", "Málaga", "Bilbao", "Zaragoza"]},
+    {"code": "ES", "name": "Spain", "flag": "🇪🇸", "names": ["España", "Іспанія"], "demonyms": ["Spanish"], "cities": ["Madrid", "Barcelona", "Valencia", "Seville", "Sevilla", "Malaga", "Málaga", "Bilbao", "Zaragoza", "Santiago de Compostela"]},
     {"code": "SE", "name": "Sweden", "flag": "🇸🇪", "names": ["Sverige", "Швеція"], "demonyms": ["Swedish"], "cities": ["Stockholm", "Gothenburg", "Göteborg", "Malmö", "Malmo", "Uppsala"]},
     {"code": "IS", "name": "Iceland", "flag": "🇮🇸", "names": ["Ísland", "Ісландія"], "demonyms": ["Icelandic"], "cities": ["Reykjavik", "Reykjavík"]},
     {"code": "LI", "name": "Liechtenstein", "flag": "🇱🇮", "names": ["Ліхтенштейн"], "demonyms": ["Liechtensteiner"], "cities": ["Vaduz"]},
@@ -59,6 +59,7 @@
     {"code": "AR", "name": "Argentina", "flag": "🇦🇷", "names": ["Аргентина"], "demonyms": ["Argentine", "Argentinian"], "cities": ["Buenos Aires", "Mendoza", "Rosario"]},
     {"code": "CL", "name": "Chile", "flag": "🇨🇱", "names": ["Чилі"], "demonyms": ["Chilean"], "cities": ["Santiago", "Valparaiso", "Valparaíso"]},
     {"code": "CO", "name": "Colombia", "flag": "🇨🇴", "names": ["Колумбія"], "demonyms": ["Colombian"], "cities": ["Bogota", "Bogotá", "Medellin", "Medellín", "Cali"]},
+    {"code": "VE", "name": "Venezuela", "flag": "🇻🇪", "names": ["Венесуела"], "demonyms": ["Venezuelan"], "cities": ["Caracas", "Maracaibo", "Barquisimeto"]},
     {"code": "PE", "name": "Peru", "flag": "🇵🇪", "names": ["Perú", "Перу"], "demonyms": ["Peruvian"], "cities": ["Lima"]},
     {"code": "UY", "name": "Uruguay", "flag": "🇺🇾", "names": ["Уругвай"], "demonyms": ["Uruguayan"], "cities": ["Montevideo"]},
     {"code": "EC", "name": "Ecuador", "flag": "🇪🇨", "names": ["Еквадор"], "demonyms": ["Ecuadorian"], "cities": ["Quito", "Guayaquil"]},
@@ -98,7 +99,7 @@
     "BE": {"WAL": ["Walloon Region", "Wallonia"], "VLG": ["Flanders"]},
     "DK": {"82": ["Midtjylland", "Central Denmark Region"]},
     "BR": {"SC": ["Santa Catarina"]},
-    "AU": {"NSW": ["New South Wales"], "QLD": ["Queensland"]}
+    "AU": {"NSW": ["New South Wales"], "QLD": ["Queensland"], "WA": ["Western Australia"], "SA": ["South Australia"], "NT": ["Northern Territory"], "TAS": ["Tasmania"], "ACT": ["Australian Capital Territory"]}
   },
   "groups": {
     "EU": {"label": "European Union", "flag": "🇪🇺", "aliases": ["EU", "European Union", "EU27", "EU-27"], "countries": ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"]},
@@ -110,8 +111,8 @@
     "CEE": {"label": "Central & Eastern Europe", "aliases": ["CEE", "Central and Eastern Europe", "Central & Eastern Europe", "Eastern Europe", "Central Europe"], "countries": ["PL", "CZ", "SK", "HU", "RO", "BG", "HR", "SI", "LT", "LV", "EE", "UA", "MD", "RS", "BA", "MK", "ME", "AL"]},
     "UK_IE": {"label": "UK & Ireland", "aliases": [], "countries": ["GB", "IE"]},
     "NORTH_AMERICA": {"label": "North America", "aliases": ["North America", "North American", "NA", "NAMER"], "countries": ["US", "CA", "MX"]},
-    "AMERICAS": {"label": "Americas", "aliases": ["Americas", "AMER"], "countries": ["US", "CA", "MX", "BR", "AR", "CL", "CO", "PE", "UY", "EC", "BO", "PY", "CR", "PA", "GT", "HN", "SV", "DO", "PR"]},
-    "LATAM": {"label": "Latin America", "aliases": ["LATAM", "LatAm", "Latin America", "South America", "Central America"], "countries": ["MX", "BR", "AR", "CL", "CO", "PE", "UY", "EC", "BO", "PY", "CR", "PA", "GT", "HN", "SV", "DO", "PR"]},
+    "AMERICAS": {"label": "Americas", "aliases": ["Americas", "AMER"], "countries": ["US", "CA", "MX", "BR", "AR", "CL", "CO", "VE", "PE", "UY", "EC", "BO", "PY", "CR", "PA", "GT", "HN", "SV", "DO", "PR"]},
+    "LATAM": {"label": "Latin America", "aliases": ["LATAM", "LatAm", "Latin America", "South America", "Central America"], "countries": ["MX", "BR", "AR", "CL", "CO", "VE", "PE", "UY", "EC", "BO", "PY", "CR", "PA", "GT", "HN", "SV", "DO", "PR"]},
     "EMEA": {"label": "EMEA", "aliases": ["EMEA", "Middle East", "Africa"], "countries": ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB", "UA", "MD", "RS", "BA", "ME", "MK", "AL", "TR", "GE", "AM", "AZ", "IL", "AE", "ZA", "NG", "KE", "EG", "MA"]},
     "APAC": {"label": "Asia-Pacific", "aliases": ["APAC", "Asia Pacific", "Asia-Pacific", "Asia", "Oceania", "Australasia"], "countries": ["AU", "NZ", "JP", "KR", "SG", "IN", "PH", "ID", "MY", "TH", "VN", "CN", "TW", "HK", "BD", "PK", "KZ"]},
     "WORLDWIDE": {"label": "Worldwide", "flag": "🌍", "aliases": ["Worldwide", "Anywhere", "Anywhere in the World", "Global", "Globally", "Any location", "Any country"], "countries": []}

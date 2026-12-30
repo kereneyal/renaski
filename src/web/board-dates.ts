@@ -1,6 +1,7 @@
 import type { JobStatus } from '../generated/prisma/client';
 import { appliedColumnOf, isAppliedColumn, type BoardColumnKey } from './jobs-board';
 import { isPrepStage } from './stage-config';
+import { dayIn } from './applications-export';
 
 /*
  * When a card entered the column it stands in (jobs board, feature 4), pure.
@@ -11,7 +12,10 @@ import { isPrepStage } from './stage-config';
  *   - an applied column: the last stage change that brought the job into it
  *     from another column (job_stage_event, backfilled rows excluded, as on
  *     /applications); Applied with no such row, the apply day.
- * Anything else is null, which the card words as "Date unavailable".
+ * Anything else is null. `cardDate` then falls back to the day the job was
+ * stored (`Job.fetchedAt`, written once at insert), worded as "Added to
+ * Renaski on …" and never as the day it entered the column; with no
+ * believable storing day either, the card says "Date unavailable".
  */
 
 export interface StatusChange {
@@ -64,4 +68,32 @@ export function columnEntry(input: EntryInput): Date | null {
   if (input.statusEvents.length === 0 && input.fetchedAt >= input.historySince) return input.fetchedAt;
   if (column === 'ALERTED') return input.alertedAt;
   return null;
+}
+
+/** What a card's date line says: when it entered its column, or only when it was stored. */
+export type CardDate = { kind: 'entered'; at: Date } | { kind: 'added'; at: Date } | null;
+
+/**
+ * The card's date: the column entry when a fact gives it, else the storing
+ * day, which is a fact about the job and not about its status. A storing day
+ * (or an entry) after `now` is not believed (a clock that was wrong), so the card says no
+ * date rather than a wrong one.
+ */
+export function cardDate(input: EntryInput, now: Date): CardDate {
+  const believable = (at: Date) => at.getTime() <= now.getTime();
+  const entered = columnEntry(input);
+  if (entered) return believable(entered) ? { kind: 'entered', at: entered } : null;
+  return believable(input.fetchedAt) ? { kind: 'added', at: input.fetchedAt } : null;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Whole calendar days from `since` to `now` in the dashboard's zone, so a card
+ * dated yesterday never reads "today" because fewer than 24 hours passed.
+ */
+export function calendarDaysSince(since: Date, now: Date, timeZone: string): number {
+  const a = Date.parse(`${dayIn(since, timeZone)}T00:00:00Z`);
+  const b = Date.parse(`${dayIn(now, timeZone)}T00:00:00Z`);
+  return Math.max(0, Math.round((b - a) / DAY_MS));
 }

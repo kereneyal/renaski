@@ -1,7 +1,7 @@
 import { logger } from '../logger';
 import { checkPostingUrl, fetchPublicUrl } from '../jobs/posting-url';
 import { looksLikeChallenge } from '../watchlist/scan';
-import { decideChange } from '../watchlist/page-hash';
+import { decideChange, type ContentWatch } from '../watchlist/page-hash';
 import { stagePageChange } from '../watchlist/page-changes';
 import { conditionalHeaders, rememberResponse } from './conditional';
 import type { NormalizedJob } from '../types';
@@ -41,6 +41,8 @@ export interface CareerPageCompany {
   atsToken: string;
   lastContentHash: string | null;
   lastContentAlertAt: Date | null;
+  /** `Company.contentWatch`, read through `readContentWatch`. */
+  contentWatch: ContentWatch | null;
 }
 
 export async function fetchCareerPage(company: CareerPageCompany): Promise<NormalizedJob[]> {
@@ -62,11 +64,14 @@ export async function fetchCareerPage(company: CareerPageCompany): Promise<Norma
   const decision = decideChange(company, html, new Date());
   const base = { companyId: company.id, companyName: company.name, url };
   if (decision.kind === 'first') {
-    // No previous text to differ from: remember it and say nothing.
-    stagePageChange({ ...base, kind: 'first', hash: decision.hash });
+    // No previous lines to differ from: remember them and say nothing.
+    stagePageChange({ ...base, kind: 'first', hash: decision.hash, lines: decision.lines });
     logger.info({ company: company.name }, 'career-page: first read, nothing to report');
+  } else if (decision.kind === 'unchanged' && company.contentWatch?.pending) {
+    // The page is back to what was last reported: the change waiting to be sent is no news any more.
+    stagePageChange({ ...base, kind: 'reverted' });
   } else if (decision.kind === 'changed') {
-    stagePageChange({ ...base, kind: 'changed', hash: decision.hash });
+    stagePageChange({ ...base, kind: 'changed', hash: decision.hash, change: decision.change });
   } else if (decision.kind === 'held') {
     stagePageChange({ ...base, kind: 'held' });
     logger.info({ company: company.name }, 'career-page: changed again inside the daily window; still pending');

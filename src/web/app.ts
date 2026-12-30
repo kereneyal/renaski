@@ -13,7 +13,10 @@ import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
 import { config } from '../config';
 import { logger } from '../logger';
-import { emitErrorTelemetry } from '../telemetry/hooks';
+import {
+  emitErrorTelemetry,
+  emitSessionStartedTelemetry,
+} from '../telemetry/hooks';
 import { KeyUnavailableError } from '../secrets/store';
 import { originGuard } from './origin-guard';
 import { desktopGuard } from './desktop-guard';
@@ -34,6 +37,7 @@ import { localAiRoute } from './routes/local-ai';
 import { applicationsRoute } from './routes/applications';
 import { todayRoute } from './routes/today';
 import { followUpsRoute } from './routes/followups';
+import { assistantRoute } from './routes/assistant';
 import { duplicatesRoute } from './routes/duplicates';
 import { sourceHubRoute } from './routes/source-hub';
 import { savedSearchesRoute } from './routes/saved-searches';
@@ -156,6 +160,24 @@ if (config.WEB_BASIC_AUTH) {
  */
 app.use('*', originGuard());
 
+app.use('*', async (c, next) => {
+  await next();
+  const contentType = c.res.headers.get('content-type') ?? '';
+  if (
+    c.req.method === 'GET' &&
+    c.res.status === 200 &&
+    contentType.includes('text/html') &&
+    !c.req.header('hx-request') &&
+    !c.req.path.endsWith('/state') &&
+    !c.req.path.startsWith('/static/') &&
+    !c.req.path.startsWith('/api/') &&
+    c.req.path !== '/health' &&
+    !c.req.path.startsWith('/favicon')
+  ) {
+    void emitSessionStartedTelemetry(c.req.path);
+  }
+});
+
 /**
  * The progress endpoints the pages poll — a fetch tick, a comparison, a
  * watchlist resolve, a screening batch — answer the state at this instant
@@ -247,6 +269,7 @@ app.route('/', packRoute);
 app.route('/', applicationsRoute);
 app.route('/', todayRoute);
 app.route('/', followUpsRoute);
+app.route('/', assistantRoute);
 app.route('/', duplicatesRoute);
 app.route('/', sourceHubRoute);
 app.route('/', savedSearchesRoute);

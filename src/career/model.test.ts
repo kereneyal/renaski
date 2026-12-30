@@ -216,6 +216,17 @@ test('draftItemsFromText: no item is pre-marked reviewed, and duplicates collaps
   assert.equal(doubled.filter((i) => i.kind === 'role').length, 1);
 });
 
+test('draftItemsFromText: two different non-Latin items are both kept; the same one twice collapses (#213)', () => {
+  const block = (header: string) => `## ${header}\n2020-2021 - Remote\nOutcomes and proof Shipped\nVerified | ok\n`;
+  const src = (...headers: string[]) => `## SECTION 4\n## Detailed Role Records\n${headers.map(block).join('')}`;
+  const roles = (text: string) => draftItemsFromText(text).filter((i) => i.kind === 'role');
+  assert.equal(roles(src('אקמה | מנהלת צוות של 12', 'ביתא | מנהלת תקציב של 12')).length, 2);
+  assert.equal(roles(src('Ακμή | Μηχανικός', 'Βήτα | Μηχανικός')).length, 2);
+  assert.equal(roles(src('אקמה | מנהלת צוות', 'אקמה | מנהלת צוות')).length, 1);
+  // The same text in two Unicode forms is one fact.
+  assert.equal(roles(src('Café | Chef', 'Cafe\u0301 | Chef')).length, 1);
+});
+
 test('itemNames: matches a skill verbatim and a whole word inside the text', () => {
   assert.equal(itemNames({ skills: ['Ledger'], text: 'x' }, 'ledger'), true);
   assert.equal(itemNames({ skills: [], text: 'Direct ledger systems experience' }, 'ledger'), true);

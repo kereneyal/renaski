@@ -99,3 +99,19 @@ test('searchFamilies reads each picked title once, unknown ids ignored', () => {
   assert.deepEqual(searchFamilies({ titleIds: ['senior-backend-engineer', 'staff-software-engineer', 'no-such-title', 'account-executive'] }), ['engineering', 'sales']);
   assert.deepEqual(searchFamilies({ titleIds: null }), []);
 });
+
+test('a search that names only Europe hunts in every European country', () => {
+  const europe = [
+    board('BerlinOffice', 'eu-product', [{ country: 'DE', roles: 12, remote: 2 }]),
+    board('LisbonOffice', 'eu-product', [{ country: 'PT', roles: 5, remote: 0 }]),
+    ...CATALOG,
+  ];
+  const onlyEurope = boardsForSearches([search('EU', { regions: ['EUROPE'], workplace: ['ONSITE'] })], europe, { tracked: new Set() });
+  assert.deepEqual(names(onlyEurope), ['BerlinOffice', 'LisbonOffice']);
+  const withCountry = boardsForSearches(
+    [search('PT + Europe', { countries: ['PT'], regions: ['EUROPE'], workplace: ['ONSITE'] })],
+    europe,
+    { tracked: new Set() },
+  );
+  assert.deepEqual(names(withCountry), ['LisbonOffice'], 'a named country keeps the broad group out, as before');
+});

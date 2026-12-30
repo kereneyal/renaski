@@ -8,7 +8,7 @@ import { listResearch, toResearchRecord } from '../../research/store';
 import { isExpired } from '../../research/model';
 import { AUDIENCES, audienceFor, isAudience, rewardedCompetencies, type Audience } from '../../stories/audiences';
 import { postingTerms, rankStories } from '../../stories/match';
-import { DELIVERIES, PACK_CANDIDATES, PACK_LANGUAGES, carryEdits, draftStoryPack, focusTermsFor, reassessStory, storiesBlock, supportOf, type Delivery, type PackCandidate, type PackLanguage } from '../../stories/pack';
+import { DELIVERIES, PACK_CANDIDATES, PACK_LANGUAGES, carryEdits, draftStoryPack, focusTermsFor, reassessStory, storiesBlock, supportOf, type Delivery, type PackCandidate, type PackFailure, type PackLanguage } from '../../stories/pack';
 import { awaitingAnswer, draftNextTurn, draftPracticeFeedback, firstQuestion, readAnswer, type PracticeContext } from '../../stories/practice';
 import { StoryPracticePage } from '../pages/story-practice';
 import { ANSWER_LENGTHS, type AnswerLength } from '../../stories/quality';
@@ -16,11 +16,23 @@ import { StoryPackError, deletePack, latestHiringBrief, saveHiringBrief, deleteP
 import { StoryPackPage, type StoryPackContext } from '../pages/story-pack';
 import { briefForPack, draftHiringBrief, evidenceShown } from '../../stories/hiring-brief';
 import { clearFlashCookie, flashRedirect, parseFlashCookie } from '../flash';
+import { emitFeatureUsedTelemetry } from '../../telemetry/hooks';
 import { onceGuard } from '../once-guard';
 import { idParam } from '../params';
 import { prepareFeedbackPrompt } from '../../telemetry/feedback';
+import type { MessageKey } from '../../i18n/catalog';
 import { t } from '../../i18n/t';
 import { currentLocale } from '../../i18n/locale';
+
+/** What the person reads when no pack came back: the reason the code could tell, never the reply. */
+const PACK_FAILURE_MESSAGE = {
+  no_answer: 'storyPack.flash.failedNoAnswer',
+  cut_off: 'storyPack.flash.failedCutOff',
+  malformed: 'storyPack.flash.failedMalformed',
+  shape: 'storyPack.flash.failedShape',
+  language: 'storyPack.flash.failedLanguage',
+  empty: 'storyPack.flash.failedEmpty',
+} as const satisfies Record<PackFailure, MessageKey>;
 
 /*
  * The interview story pack (ADR 1057): Interview Context → Story Matching →
@@ -150,8 +162,9 @@ storyPackRoute.post('/interviews/:id/stories', onceGuard((c) => `story-pack:${c.
       evidence: context.evidence,
       hiringBrief: hiringBrief ? briefForPack(hiringBrief.brief) : [],
     };
-    const draft = await draftStoryPack(input, context.terms, undefined, { jobId: round.jobId });
-    if (!draft) return flashRedirect(back, 'err', t('storyPack.flash.failed'));
+    let reason: PackFailure = 'no_answer';
+    const draft = await draftStoryPack(input, context.terms, undefined, { jobId: round.jobId }, (r) => { reason = r; });
+    if (!draft) return flashRedirect(back, 'err', t(PACK_FAILURE_MESSAGE[reason]));
     const usable = new Set(candidates.map((s) => s.id));
     const pack = carryEdits(previous?.pack ?? null, draft.pack, usable);
     const storyIds = pack.stories.map((s) => s.storyId);
@@ -167,6 +180,7 @@ storyPackRoute.post('/interviews/:id/stories', onceGuard((c) => `story-pack:${c.
       pack,
       refs: { jobId: round.jobId, storyIds: candidates.map((s) => s.id), careerItemIds, researchIds: research.map((r) => r.id) },
     });
+    void emitFeatureUsedTelemetry('story_bank');
     return flashRedirect(back, 'ok', t('storyPack.flash.generated'));
   } catch {
     return flashRedirect(back, 'err', t('storyPack.flash.failed'));
